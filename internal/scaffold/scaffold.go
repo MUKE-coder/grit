@@ -123,7 +123,7 @@ type Options struct {
 // DefaultVersion is the fallback string written into scaffolded README/docs
 // when Options.Version is empty. Kept in sync with cmd/grit/main.go's
 // version variable on release.
-const DefaultVersion = "3.584.1"
+const DefaultVersion = "3.585.0"
 
 // Normalize maps legacy boolean flags to the new Architecture enum.
 // Call this after constructing Options from CLI flags.
@@ -682,6 +682,12 @@ func Run(opts Options) error {
 	if err := writeMediaFiles(root, opts); err != nil {
 		return err
 	}
+	// The upload scanner, beside the media pipeline it backs up: the
+	// re-encode destroys a payload in a JPEG, PNG or WebP, and this is what
+	// covers every other type.
+	if err := writeScanFiles(root, opts); err != nil {
+		return err
+	}
 	// The browser half of realtime: one shared socket, reconnection, and
 	// the React Query bindings. The hub has shipped for a long time with
 	// nothing on the client able to consume it.
@@ -1007,6 +1013,12 @@ func RunSingle(opts Options) error {
 		return err
 	}
 	if err := writeMediaFiles(root, opts); err != nil {
+		return err
+	}
+	// The upload scanner, beside the media pipeline it backs up: the
+	// re-encode destroys a payload in a JPEG, PNG or WebP, and this is what
+	// covers every other type.
+	if err := writeScanFiles(root, opts); err != nil {
 		return err
 	}
 	if err := writeStorageFiles(root, opts); err != nil {

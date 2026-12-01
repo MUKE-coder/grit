@@ -11,6 +11,7 @@ func storageStoreGo() string {
 	return `package storage
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -138,7 +139,7 @@ func DetectContentType(r io.ReadSeeker, declared string) (string, error) {
 	}
 	declared = bareType(declared)
 
-	if detected == "text/html" || detected == "image/svg+xml" {
+	if detected == "text/html" || detected == "image/svg+xml" || isSVGMarkup(head[:n]) {
 		return "", fmt.Errorf("%w: %s", ErrFileTypeNotAllowed, detected)
 	}
 	if strings.HasPrefix(declared, "image/") && !strings.HasPrefix(detected, "image/") {
@@ -148,6 +149,34 @@ func DetectContentType(r io.ReadSeeker, declared string) (string, error) {
 		return detected, nil
 	}
 	return declared, nil
+}
+
+// isSVGMarkup reports whether these bytes are SVG.
+//
+// This exists because the check above could not do its job. It tested
+// detected == "image/svg+xml", and http.DetectContentType never returns that:
+// the WHATWG sniffing standard it implements classifies SVG as text/xml. So
+// the arm written to refuse SVG had never once executed.
+//
+// SVG was refused anyway, by the rule two lines down that rejects a file
+// claiming to be an image whose bytes are not one, which is why nothing ever
+// looked wrong. A defence working by accident through an unrelated rule is a
+// defence that disappears the moment somebody relaxes that rule, and the
+// message it produced said "content does not match its declared type" for a
+// file that was exactly what it claimed to be.
+//
+// Why refuse SVG at all: it is not an image, it is a document. It can carry
+// script, external references and event handlers, and a browser shown one
+// from your own origin will run all of it.
+func isSVGMarkup(head []byte) bool {
+	// Only the start, and case-insensitively: an SVG may open with an XML
+	// declaration, a byte-order mark, a DOCTYPE or comments before the root
+	// element.
+	probe := head
+	if len(probe) > 1024 {
+		probe = probe[:1024]
+	}
+	return bytes.Contains(bytes.ToLower(probe), []byte("<svg"))
 }
 
 // isobmffImageType names an ISO base media image from its brands, or returns

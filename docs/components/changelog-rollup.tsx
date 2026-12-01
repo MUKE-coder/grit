@@ -13,6 +13,13 @@ export type RollupWeek = { label: string; count: number; entries: RollupEntry[] 
 
 export const changelogRollup: RollupWeek[] = [
   {
+    label: "November 30 to December 6, 2026",
+    count: 1,
+    entries: [
+      { version: "3.585.0", title: "Upload scanning: a renamed executable is caught by its bytes" },
+    ],
+  },
+  {
     label: "November 23 to 29, 2026",
     count: 14,
     entries: [

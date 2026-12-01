@@ -91,6 +91,129 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.585.0 */}
+            <div className="mb-12" id="v3.585.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.585.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 1, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Upload scanning: a renamed executable is caught by its bytes</h3>
+
+                <p>
+                  Every check the upload handler ran trusted something the
+                  uploader chose. The <code>Content-Type</code> header is
+                  whatever the client typed, the filename is whatever the
+                  client typed, and the extension is part of the filename.
+                  Rename a program to <code>holiday.jpg</code>, send{" "}
+                  <code>Content-Type: image/jpeg</code>, and all three agree:
+                  there was nothing inconsistent left to detect.
+                </p>
+                <p>
+                  <code>internal/scan</code> reads byte 0 instead. A Windows
+                  executable begins <code>MZ</code> whatever it is called. It
+                  catches renamed executables for Windows, Linux and macOS,
+                  compiled Java, app packages, Office documents carrying
+                  macros, web shells, SVG, disk images hiding their magic at
+                  offset 32769, and the EICAR test file so you can prove it is
+                  on. No dependencies, no configuration, and no way to switch
+                  it off.
+                </p>
+
+                <h4>The gap the image pipeline leaves</h4>
+                <p>
+                  Re-encoding an image destroys an embedded payload for free,
+                  which covers JPEG, PNG and WebP. It covers nothing else. A
+                  GIF is deliberately not re-encoded, because that would throw
+                  the animation away, and GIF is in the default allowlist, so a
+                  GIF with a payload welded on after its terminator was stored
+                  byte for byte. Same for a PDF, for AVIF, and for anything the
+                  transform declined.
+                </p>
+
+                <h4>Recorded, with two fingerprints</h4>
+                <p>
+                  A refusal that is only a log line is a refusal nobody reads.
+                  Every verdict writes a <code>threat_events</code> row, shown
+                  at <code>/system/threats</code>, plus a security event in the
+                  hash-chained activity log so the record is tamper-evident.
+                  The file&apos;s SHA-256 answers &quot;have these exact bytes
+                  been tried before&quot;, under any name; a client fingerprint
+                  over address, user agent and languages answers &quot;is this
+                  one actor&quot;. The uploader is told only that the file was
+                  rejected by a security scan, because naming the rule lets
+                  somebody tune a payload against it one upload at a time.
+                </p>
+                <p>
+                  <code>CLAMAV_ADDR</code> adds the layer that knows named
+                  malware families, over clamd&apos;s socket so the API stays a
+                  single static binary with no cgo.
+                </p>
+
+                <h4>The 5% false positive that nearly shipped</h4>
+                <p>
+                  The scanner caught every malicious file thrown at it, and
+                  then a test of forty ordinary photographs flagged two of them
+                  as web shells. The cause was two bytes: <code>&lt;%</code> was
+                  in the payload-marker list to catch ASP, and a two-byte
+                  sequence appears in high-entropy compressed data about once
+                  per 65,536 positions across a 64 KB window. A security check
+                  with a false-positive rate gets switched off by your own team
+                  in week two, so every marker is now long enough to mean
+                  something, a properly terminated image never has its pixel
+                  data searched for markup, and the test runs 400 photographs.
+                </p>
+
+                <h4>Three bugs where the check was right and never ran</h4>
+                <p>
+                  The end-to-end test found all three, and every one was
+                  invisible to a unit suite that passed completely. The scan
+                  ran after the type allowlist, so an executable sent as{" "}
+                  <code>application/octet-stream</code> was refused as an
+                  unsupported type and recorded nowhere. The two sniffer
+                  refusals returned before the scanner was reached, which are
+                  precisely the renamed-payload case. And the presigned path
+                  had no scan at all: those bytes go browser to bucket and
+                  never pass through the API, so the object is now fetched
+                  back, streamed to a temporary file rather than into memory,
+                  and deleted if it fails.
+                </p>
+                <p>
+                  Also two mistakes in the polyglot check itself. The terminator
+                  was looked for anywhere in the last sixteen bytes, and
+                  GIF&apos;s terminator is <code>0x3B</code>, which is a
+                  semicolon: the one in the attacker&apos;s own{" "}
+                  <code>&quot;); ?&gt;&quot;</code> was accepted as the end of
+                  the image. It is positional now.
+                </p>
+
+                <h4>Two bugs in code that had already shipped</h4>
+                <p>
+                  The sniffer tested{" "}
+                  <code>detected == &quot;image/svg+xml&quot;</code>, and{" "}
+                  <code>http.DetectContentType</code> never returns that: the
+                  standard it implements classifies SVG as{" "}
+                  <code>text/xml</code>. That arm had never once executed. SVG
+                  was refused anyway, by an unrelated rule that happened to
+                  catch it, which is why nothing looked wrong and why the error
+                  said &quot;content does not match its declared type&quot; for
+                  a file that was exactly what it claimed. It detects SVG by
+                  content now.
+                </p>
+                <p>
+                  And the <code>image</code> accept alias offered{" "}
+                  <code>image/svg+xml</code> and <code>.svg</code> while the
+                  server refused every SVG, so the admin&apos;s file picker
+                  offered a type the API would never take. Both are the same
+                  shape: two places that have to agree, with a test on each
+                  side passing while the pair was broken.
+                </p>
+              </div>
+            </div>
+
             {/* v3.584.1 */}
             <div className="mb-12" id="v3.584.1">
               <div className="flex items-center gap-3 mb-4">

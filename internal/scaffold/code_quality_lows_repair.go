@@ -87,6 +87,12 @@ const (
 		// Signs the short-lived keys that let an <img src> show a private
 		// upload. The same secret as every session, so one rotation ends both.
 		"\t\tFileTokenSecret: cfg.JWTSecret,\n" +
+		// Upload scanning. The signature layer in internal/scan needs
+		// nothing passed to it and always runs; these three are the
+		// parts an operator decides.
+		"\t\tClamAV:          handlers.UploadScanner(cfg.ClamAVAddr, cfg.ClamAVFailOpen),\n" +
+		"\t\tBlockSuspicious: cfg.UploadBlockSuspicious,\n" +
+		"\t\tQuarantinePrefix: cfg.UploadQuarantinePrefix,\n" +
 		"\t}\n"
 )
 

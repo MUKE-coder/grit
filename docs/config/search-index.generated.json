@@ -1074,6 +1074,12 @@
     "keywords": "let each customer team sign their own identity provider one oidc connection per organisation routed email domain configured runtime admin works okta entra id auth0 keycloak google workspace ping onelogin users provisioned first login roles derived idp groups re applied every identities linked immutable subject rather than client secrets encrypted rest never returned api docs security sso enterprise openid connect"
   },
   {
+    "title": "Upload scanning",
+    "href": "/docs/security/uploads",
+    "section": "Security & Testing",
+    "keywords": "every other check upload handler trusts something uploader chose content type header filename extension reads byte so renamed executable caught whatever called executables web shells polyglots welded onto real images macro documents app packages svg decompression bombs known malware clamav image re encode not enough own gif gap leaves both paths including presigned two fingerprints threat recorded docs security uploads"
+  },
+  {
     "title": "Stability and hardening matrix",
     "href": "/docs/stability",
     "section": "Security & Testing",

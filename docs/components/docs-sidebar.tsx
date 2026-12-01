@@ -280,6 +280,7 @@ const navItems: NavItem[] = [
       { title: 'Enterprise SSO', href: '/docs/security/sso' },
       { title: 'Privacy & Compliance (GDPR)', href: '/docs/security/compliance' },
       { title: 'The audit log', href: '/docs/security/audit-log' },
+      { title: 'Upload scanning', href: '/docs/security/uploads' },
       { title: "Defender's Handbook ↔ Grit", href: '/docs/security/defenders-handbook' },
       { title: 'Project audit (grit doctor)', href: '/docs/security/doctor' },
       { title: 'Scanning (Scout)', href: '/docs/security/scout' },

@@ -513,6 +513,11 @@ export const docsMetadata: Record<string, DocPage> = {
     description:
       'One expression per resource per action, applied to the query rather than checked after the rows come back: a list is filtered and a single record is not found, which is a 404 rather than a 403. How they sit beside authz and policies, why an empty rule adds nothing, why a create rule can only talk about the request, and why a rule that does not parse fails closed.',
   },
+  '/docs/security/uploads': {
+    title: 'Upload scanning',
+    description:
+      'Every other check in an upload handler trusts something the uploader chose: the Content-Type header, the filename, the extension. This reads byte 0, so a renamed executable is caught whatever it is called. Renamed executables, web shells, polyglots welded onto real images, macro documents, app packages, SVG, decompression bombs, and known malware with ClamAV. Why the image re-encode is not enough on its own, why GIF is the gap it leaves, both upload paths including presigned, and the two fingerprints every threat is recorded with.',
+  },
   '/docs/security/rate-limits': {
     title: 'Rate limits',
     description:

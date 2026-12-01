@@ -325,10 +325,25 @@ func AcceptsToMIMEs(accepts []string) (mimes []string, exts []string, acceptAll 
 		case "all":
 			acceptAll = true
 		case "image":
-			for _, m := range []string{"image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/svg+xml"} {
+			// No image/svg+xml, and no ".svg".
+			//
+			// They were both here, and the server refuses every SVG upload:
+			// storage.DetectContentType rejects SVG markup outright, because
+			// an SVG is a document that can carry script rather than an
+			// image. So the admin's file picker offered a file type the API
+			// would never accept, and choosing one produced the baffling
+			// message "file content does not match its declared type" for a
+			// file that was precisely what it claimed to be.
+			//
+			// This is the same trap the AVIF entry below was added to close,
+			// in the opposite direction: there the picker offered less than
+			// the server took, here it offered more. A field that genuinely
+			// wants SVG should say so explicitly and sanitise it, which is a
+			// decision for that field rather than a default for every image.
+			for _, m := range []string{"image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"} {
 				mimeSet[m] = true
 			}
-			for _, e := range []string{".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".svg"} {
+			for _, e := range []string{".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"} {
 				extSet[e] = true
 			}
 		case "video":

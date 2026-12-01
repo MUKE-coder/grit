@@ -1166,6 +1166,38 @@ type Config struct {
 
 	// Serve the API reference at /docs in production (API_DOCS_PUBLIC).
 	APIDocsPublic bool
+
+	// Upload scanning. The signature checks in internal/scan always run and
+	// have no settings: they need no database and no network, and switching
+	// them off is not an option worth offering.
+	//
+	// ClamAVAddr turns on the second layer, which is the one that knows named
+	// malware families. "tcp://clamav:3310" or "unix:///var/run/clamd.sock".
+	// Empty leaves it off.
+	ClamAVAddr string
+	// ClamAVFailOpen decides what happens when clamd cannot be reached.
+	// False, the default, refuses the upload: no scanner, no upload. True
+	// allows it, which keeps the product working when the sidecar is down and
+	// is the right answer for some operators and the wrong one for others.
+	ClamAVFailOpen bool
+	// UploadBlockSuspicious refuses the verdicts that are a judgement call,
+	// not only the certain ones.
+	//
+	// False by default, deliberately. A malicious verdict (an executable, an
+	// identified payload welded onto an image, a macro document, known
+	// malware) is always refused whatever this says. Suspicious covers
+	// genuine grey areas, including an image with unrecognised bytes appended,
+	// and some camera and editing software does append bytes. Refusing those
+	// by default would mean the scanner's first visible effect was rejecting
+	// somebody's holiday photograph, which is how a security feature gets
+	// switched off for good. They are recorded instead, and this turns them
+	// into refusals once you have looked at what your own traffic produces.
+	UploadBlockSuspicious bool
+	// UploadQuarantinePrefix keeps the bytes of a refused upload under that
+	// private prefix, for somebody to examine later. Empty, the default,
+	// records only the hash: holding attacker-supplied files indefinitely is
+	// a decision to make on purpose rather than inherit.
+	UploadQuarantinePrefix string
 }
 
 // Load reads configuration from environment variables.
@@ -1197,6 +1229,19 @@ func Load() (*Config, error) {
 		JWTSecret:   getEnv("JWT_SECRET", ""),
 		FieldEncryptionKey: getEnv("FIELD_ENCRYPTION_KEY", ""),
 		AuditChainKey:      getEnv("AUDIT_CHAIN_KEY", ""),
+
+		// Blank lines around these on purpose. gofmt aligns a run of adjacent
+		// fields to the longest name in the run, so dropping
+		// UploadQuarantinePrefix into the block above would re-indent every
+		// line of it, including the AppURL line that repairAppURLPortSource
+		// matches on. A repair anchor is frozen: it has to keep matching
+		// projects already in the field, so the thing that moves is this
+		// block, not the anchor.
+		ClamAVAddr:             getEnv("CLAMAV_ADDR", ""),
+		ClamAVFailOpen:         getEnv("CLAMAV_FAIL_OPEN", "false") == "true",
+		UploadBlockSuspicious:  getEnv("UPLOAD_BLOCK_SUSPICIOUS", "false") == "true",
+		UploadQuarantinePrefix: getEnv("UPLOAD_QUARANTINE_PREFIX", ""),
+
 		RedisURL:    resolveRedisURL(),
 
 		JWTPrivateKey:        getEnv("JWT_PRIVATE_KEY", ""),
@@ -2237,6 +2282,11 @@ func Models() []interface{} {
 		// A native client's one-time code, swapped for tokens over POST (grit#174).
 		&OAuthExchangeCode{},
 		&ActivityLog{},
+		// Uploads the scanner refused or flagged. Beside ActivityLog because
+		// a threat writes to both: the row here for the queries an operator
+		// actually runs (by file hash, by client fingerprint), and a chained
+		// security event there so the record is tamper-evident.
+		&ThreatEvent{},
 		&WebhookEvent{},
 		&FeatureFlag{},
 		&FlagExposure{},
@@ -9547,6 +9597,12 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		staff.POST("/admin/blogs", middleware.RequireRole("ADMIN", "perm:blogs.create"), blogHandler.Create)
 		staff.PUT("/admin/blogs/:id", middleware.RequireRole("ADMIN", "perm:blogs.edit"), blogHandler.Update)
 		staff.DELETE("/admin/blogs/:id", middleware.RequireRole("ADMIN", "perm:blogs.delete"), blogHandler.Delete)
+
+		// Uploads the scanner refused. Admin-only: the list names files and
+		// the clients that sent them, and the detail says what was detected,
+		// which is not something to hand to the person who sent it.
+		staff.GET("/admin/threats", middleware.RequireRole("ADMIN"), uploadHandler.Threats)
+		staff.GET("/admin/threats/summary", middleware.RequireRole("ADMIN"), uploadHandler.ThreatSummary)
 
 		// Per-resource dashboard stats and charts. The resource is in the URL, so
 		// the permission is that resource's view. Only resources registered in

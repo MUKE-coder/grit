@@ -23,6 +23,41 @@ Also worth knowing:
 ---
 
 
+## v3.585.0 - December 1, 2026
+
+### Upload scanning: a renamed executable is caught by its bytes
+
+Every check the upload handler ran trusted something the uploader chose. The `Content-Type` header is whatever the client typed, the filename is whatever the client typed, and the extension is part of the filename. Rename a program to `holiday.jpg`, send{" "} `Content-Type: image/jpeg`, and all three agree: there was nothing inconsistent left to detect.
+
+`internal/scan` reads byte 0 instead. A Windows executable begins `MZ` whatever it is called. It catches renamed executables for Windows, Linux and macOS, compiled Java, app packages, Office documents carrying macros, web shells, SVG, disk images hiding their magic at offset 32769, and the EICAR test file so you can prove it is on. No dependencies, no configuration, and no way to switch it off.
+
+#### The gap the image pipeline leaves
+
+Re-encoding an image destroys an embedded payload for free, which covers JPEG, PNG and WebP. It covers nothing else. A GIF is deliberately not re-encoded, because that would throw the animation away, and GIF is in the default allowlist, so a GIF with a payload welded on after its terminator was stored byte for byte. Same for a PDF, for AVIF, and for anything the transform declined.
+
+#### Recorded, with two fingerprints
+
+A refusal that is only a log line is a refusal nobody reads. Every verdict writes a `threat_events` row, shown at `/system/threats`, plus a security event in the hash-chained activity log so the record is tamper-evident. The file's SHA-256 answers "have these exact bytes been tried before", under any name; a client fingerprint over address, user agent and languages answers "is this one actor". The uploader is told only that the file was rejected by a security scan, because naming the rule lets somebody tune a payload against it one upload at a time.
+
+`CLAMAV_ADDR` adds the layer that knows named malware families, over clamd's socket so the API stays a single static binary with no cgo.
+
+#### The 5% false positive that nearly shipped
+
+The scanner caught every malicious file thrown at it, and then a test of forty ordinary photographs flagged two of them as web shells. The cause was two bytes: `<%` was in the payload-marker list to catch ASP, and a two-byte sequence appears in high-entropy compressed data about once per 65,536 positions across a 64 KB window. A security check with a false-positive rate gets switched off by your own team in week two, so every marker is now long enough to mean something, a properly terminated image never has its pixel data searched for markup, and the test runs 400 photographs.
+
+#### Three bugs where the check was right and never ran
+
+The end-to-end test found all three, and every one was invisible to a unit suite that passed completely. The scan ran after the type allowlist, so an executable sent as{" "} `application/octet-stream` was refused as an unsupported type and recorded nowhere. The two sniffer refusals returned before the scanner was reached, which are precisely the renamed-payload case. And the presigned path had no scan at all: those bytes go browser to bucket and never pass through the API, so the object is now fetched back, streamed to a temporary file rather than into memory, and deleted if it fails.
+
+Also two mistakes in the polyglot check itself. The terminator was looked for anywhere in the last sixteen bytes, and GIF's terminator is `0x3B`, which is a semicolon: the one in the attacker's own{" "} `"); ?>"` was accepted as the end of the image. It is positional now.
+
+#### Two bugs in code that had already shipped
+
+The sniffer tested{" "} `detected == "image/svg+xml"`, and{" "} `http.DetectContentType` never returns that: the standard it implements classifies SVG as{" "} `text/xml`. That arm had never once executed. SVG was refused anyway, by an unrelated rule that happened to catch it, which is why nothing looked wrong and why the error said "content does not match its declared type" for a file that was exactly what it claimed. It detects SVG by content now.
+
+And the `image` accept alias offered{" "} `image/svg+xml` and `.svg` while the server refused every SVG, so the admin's file picker offered a type the API would never take. Both are the same shape: two places that have to agree, with a test on each side passing while the pair was broken.
+
+
 ## v3.584.1 - November 28, 2026
 
 ### The portal descriptor was not keeping up with the model

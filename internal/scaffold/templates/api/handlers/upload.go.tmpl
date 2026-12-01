@@ -25,8 +25,10 @@ import (
 	"{{MODULE}}/internal/models"
 	"{{MODULE}}/internal/paginate"
 	"{{MODULE}}/internal/respond"
+	"{{MODULE}}/internal/scan"
 	"{{MODULE}}/internal/services"
 	"{{MODULE}}/internal/storage"
+	"{{MODULE}}/internal/threats"
 )
 
 // defaultAllowedMIME is the upload allowlist every project starts from. A field
@@ -258,6 +260,343 @@ type UploadHandler struct {
 	// every session. Empty disables the feature rather than signing with
 	// nothing.
 	FileTokenSecret string
+
+	// ClamAV is the optional second scanning layer. nil means it is not
+	// configured, which every call site handles without asking: the
+	// signature checks in internal/scan always run regardless.
+	ClamAV *scan.ClamAV
+	// BlockSuspicious refuses the verdicts that are a judgement call, not
+	// just the certain ones. routes.go sets it from UPLOAD_BLOCK_SUSPICIOUS.
+	BlockSuspicious bool
+	// QuarantinePrefix, when set, keeps the bytes of a refused upload under
+	// that private prefix so somebody can look at them later. Empty means the
+	// file is discarded and only its hash is recorded, which is the default:
+	// storing attacker-supplied files indefinitely is a decision an operator
+	// should make on purpose.
+	QuarantinePrefix string
+}
+
+// UploadScanner builds the optional clamd client from configuration.
+//
+// A malformed CLAMAV_ADDR logs and disables that layer rather than refusing to
+// start: the signature checks still run, so the product is scanned either way,
+// and a typo in an environment variable should not be the reason a deploy will
+// not boot. Mirrors UploadMIMEAllowlist, which is built the same way for the
+// same reason.
+func UploadScanner(addr string, failOpen bool) *scan.ClamAV {
+	client, err := scan.ParseClamAVAddr(addr, failOpen)
+	if err != nil {
+		log.Printf("scan: CLAMAV_ADDR ignored, so only the signature checks run: %v", err)
+		return nil
+	}
+	if client != nil {
+		log.Printf("scan: clamav at %s://%s (fail-open=%v)", client.Network, client.Address, failOpen)
+	}
+	return client
+}
+
+// Threats lists the uploads the scanner refused or flagged, newest first.
+//
+// Filterable by verdict, by rule, and by the two things worth pivoting on: the
+// file's hash, which finds the same payload under every name it arrived
+// under, and the client fingerprint, which finds everything one actor tried.
+//
+// Admin-only, because the list names files and clients.
+func (h *UploadHandler) Threats(c *gin.Context) {
+	// paginate.Bind is how every other list in the framework reads these, so
+	// ?page and ?page_size behave the same here as everywhere else.
+	params := paginate.Bind(c)
+	page, pageSize := params.Page, params.PageSize
+
+	q := h.DB.WithContext(c.Request.Context()).Model(&models.ThreatEvent{})
+	if v := strings.TrimSpace(c.Query("verdict")); v != "" {
+		q = q.Where("verdict = ?", v)
+	}
+	if v := strings.TrimSpace(c.Query("rule")); v != "" {
+		q = q.Where("rule = ?", v)
+	}
+	if v := strings.TrimSpace(c.Query("sha256")); v != "" {
+		q = q.Where("sha256 = ?", v)
+	}
+	if v := strings.TrimSpace(c.Query("fingerprint")); v != "" {
+		q = q.Where("fingerprint = ?", v)
+	}
+	if v := strings.TrimSpace(c.Query("action")); v != "" {
+		q = q.Where("action = ?", v)
+	}
+
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		respond.Fail(c, respond.CodeInternalError, "Could not count the threats")
+		return
+	}
+
+	var rows []models.ThreatEvent
+	if err := q.Order("created_at DESC").
+		Limit(pageSize).Offset((page - 1) * pageSize).
+		Find(&rows).Error; err != nil {
+		respond.Fail(c, respond.CodeInternalError, "Could not load the threats")
+		return
+	}
+
+	// The envelope from CLAUDE.md: data plus meta, with pages rounded up.
+	pages := int(total) / pageSize
+	if int(total)%pageSize != 0 {
+		pages++
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"data": rows,
+		"meta": gin.H{
+			"total":     total,
+			"page":      page,
+			"page_size": pageSize,
+			"pages":     pages,
+		},
+	})
+}
+
+// ThreatSummary is the counts the admin header shows: enough to know whether
+// anything is happening without reading the list.
+func (h *UploadHandler) ThreatSummary(c *gin.Context) {
+	type bucket struct {
+		Key   string `json:"key"`
+		Count int64  `json:"count"`
+	}
+	db := h.DB.WithContext(c.Request.Context())
+
+	count := func(where string, args ...interface{}) int64 {
+		var n int64
+		q := db.Model(&models.ThreatEvent{})
+		if where != "" {
+			q = q.Where(where, args...)
+		}
+		if err := q.Count(&n).Error; err != nil {
+			log.Printf("threats: counting %q: %v", where, err)
+		}
+		return n
+	}
+
+	// Grouped by rule, because "what is being tried" is the first question.
+	var byRule []bucket
+	if err := db.Model(&models.ThreatEvent{}).
+		Select("rule AS key, COUNT(*) AS count").
+		Group("rule").Order("count DESC").Limit(10).
+		Scan(&byRule).Error; err != nil {
+		log.Printf("threats: grouping by rule: %v", err)
+	}
+
+	// The repeat offenders, by client fingerprint. One refusal is noise; a
+	// fingerprint with twenty is somebody working through a list.
+	var byClient []bucket
+	if err := db.Model(&models.ThreatEvent{}).
+		Select("fingerprint AS key, COUNT(*) AS count").
+		Group("fingerprint").Having("COUNT(*) > 1").
+		Order("count DESC").Limit(10).
+		Scan(&byClient).Error; err != nil {
+		log.Printf("threats: grouping by fingerprint: %v", err)
+	}
+
+	respond.OK(c, gin.H{
+		"total":     count(""),
+		"malicious": count("verdict = ?", string(scan.Malicious)),
+		"suspicious": count("verdict = ?", string(scan.Suspicious)),
+		// The rows that matter most: flagged, and kept. The file is in the
+		// bucket, so somebody should decide about it.
+		"allowed":      count("action = ?", threats.ActionAllowed),
+		"last_24h":     count("created_at > ?", time.Now().Add(-24*time.Hour)),
+		"by_rule":      byRule,
+		"top_clients":  byClient,
+		"clamav":       h.ClamAV != nil,
+		"block_suspicious": h.BlockSuspicious,
+		"quarantine":   h.QuarantinePrefix != "",
+	})
+}
+
+// scanOrRefuse runs the upload scanner and records anything it finds.
+//
+// Returns true when the request has already been answered and the caller must
+// stop. Called from both ways a file gets into this system, because a check on
+// one path is not a check: Create takes multipart uploads through the API, and
+// CompleteUpload records a file the browser PUT straight into the bucket.
+//
+// The reader is left rewound, so the caller can go on to transform and store.
+func (h *UploadHandler) scanOrRefuse(c *gin.Context, r io.ReadSeeker, mimeType, filename string, acceptsList []string) bool {
+	// An archive is a threat on an avatar field and the entire point of a
+	// "supporting documents" field, so the verdict depends on what the field
+	// said it takes rather than on a global opinion.
+	expectArchive := false
+	for _, a := range acceptsList {
+		switch strings.ToLower(strings.TrimSpace(a)) {
+		case "all", "zip", "archive", "doc", "excel", "pdf":
+			expectArchive = true
+		}
+	}
+
+	result, err := scan.Scan(r, scan.Options{
+		DeclaredMIME:  mimeType,
+		Filename:      filename,
+		ExpectArchive: expectArchive,
+	})
+	if err != nil {
+		// A file that cannot be read cannot be stored either.
+		log.Printf("scan: could not read %s: %v", filename, err)
+		respond.Fail(c, respond.CodeUploadFailed, "Could not read the uploaded file")
+		return true
+	}
+
+	// The second layer, when it is configured. Only for a file the first
+	// layer let through: there is no point paying for a socket round trip to
+	// confirm a verdict already reached.
+	if result.Verdict == scan.Clean && h.ClamAV != nil {
+		av, averr := h.ClamAV.Scan(c.Request.Context(), r, result.Size)
+		switch {
+		case averr != nil:
+			// Only reachable when the policy is fail-closed, which is what
+			// that policy means: no scanner, no upload.
+			log.Printf("scan: clamav unavailable and the policy is fail-closed: %v", averr)
+			respond.Fail(c, respond.CodeUploadFailed, "The virus scanner is unavailable, so uploads are paused")
+			return true
+		case av.Verdict != scan.Clean:
+			av.SHA256, av.Size = result.SHA256, result.Size
+			result = av
+		}
+	}
+
+	if !result.Bad(h.BlockSuspicious) {
+		// A suspicious file that policy allows is still recorded, because the
+		// file is now in the bucket and somebody should be able to find out.
+		if result.Verdict == scan.Suspicious {
+			if _, rerr := threats.Record(c.Request.Context(), h.DB, result,
+				h.threatClient(c), threats.ActionAllowed, "", filename); rerr != nil {
+				log.Printf("scan: could not record a flagged upload: %v", rerr)
+			}
+			log.Printf("scan: allowed %s (%s: %s)", filename, result.Rule, result.Detail)
+		}
+		return false
+	}
+
+	// Refused. The record is written before the response, so a client that
+	// gives up on the connection does not lose the evidence.
+	quarantineKey := h.quarantine(c, r, result)
+	event, rerr := threats.Record(c.Request.Context(), h.DB, result,
+		h.threatClient(c), threats.ActionRefused, quarantineKey, filename)
+	if rerr != nil {
+		log.Printf("scan: refused %s but could not record it: %v", filename, rerr)
+	}
+	seen, _ := threats.Repeat(c.Request.Context(), h.DB, result.SHA256)
+	log.Printf("scan: REFUSED %s [%s] %s sha256=%s fingerprint=%s attempts=%d",
+		filename, result.Rule, result.Detail, result.SHA256, event.Fingerprint, seen)
+
+	// What the uploader is told is deliberately not what was recorded. Naming
+	// the rule would let somebody tune a payload against it one upload at a
+	// time, and the detail is in the admin for the people who should see it.
+	respond.Fail(c, respond.CodeInvalidFileType, "This file was rejected by a security scan")
+	return true
+}
+
+// scanStoredOrRefuse scans an object already in storage, and deletes it if the
+// scan refuses it.
+//
+// Returns true when the request has been answered. The object is streamed to a
+// temporary file rather than into memory: this runs on uploads up to the video
+// cap, and a scanner that holds 300 MB per concurrent request is a worse
+// problem than the one it was added to solve.
+func (h *UploadHandler) scanStoredOrRefuse(c *gin.Context, key, mimeType, filename string, acceptsList []string) bool {
+	obj, err := h.Storage.Disk().Get(c.Request.Context(), key)
+	if err != nil {
+		respond.Fail(c, respond.CodeUploadNotFound, "No file was uploaded to that key")
+		return true
+	}
+	defer obj.Close()
+
+	tmp, err := os.CreateTemp("", "grit-scan-*")
+	if err != nil {
+		log.Printf("scan: could not open a temporary file: %v", err)
+		respond.Fail(c, respond.CodeInternalError, "Could not scan the upload")
+		return true
+	}
+	defer func() {
+		name := tmp.Name()
+		tmp.Close()
+		// Removed whatever happens. A quarantine copy, if one was wanted, is
+		// already in storage by then.
+		if rerr := os.Remove(name); rerr != nil && !os.IsNotExist(rerr) {
+			log.Printf("scan: could not remove %s: %v", name, rerr)
+		}
+	}()
+
+	if _, err := io.Copy(tmp, obj); err != nil {
+		log.Printf("scan: could not read %s back from storage: %v", key, err)
+		respond.Fail(c, respond.CodeInternalError, "Could not scan the upload")
+		return true
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		respond.Fail(c, respond.CodeInternalError, "Could not scan the upload")
+		return true
+	}
+
+	if !h.scanOrRefuse(c, tmp, mimeType, filename, acceptsList) {
+		return false
+	}
+	// Refused, and the file is in the bucket. Take it out.
+	//
+	// Not conditional on the quarantine copy having succeeded: leaving a
+	// refused file at a key the uploader knows, because a forensic copy could
+	// not be written, would be the worst of both.
+	if derr := h.Storage.Delete(c.Request.Context(), key); derr != nil {
+		log.Printf("scan: REFUSED %s but could not delete it from storage: %v", key, derr)
+	}
+	return true
+}
+
+// threatClient gathers the request-side detail for a threat record.
+func (h *UploadHandler) threatClient(c *gin.Context) threats.Client {
+	userID := ""
+	if v, ok := c.Get("userID"); ok {
+		if s, ok := v.(string); ok {
+			userID = s
+		}
+	}
+	return threats.Client{
+		UserID:    userID,
+		IP:        c.ClientIP(),
+		UserAgent: c.Request.UserAgent(),
+		Language:  c.GetHeader("Accept-Language"),
+		RequestID: c.GetHeader("X-Request-ID"),
+		Route:     c.Request.Method + " " + c.FullPath(),
+	}
+}
+
+// quarantine keeps the bytes of a refused upload, when that is switched on.
+//
+// Under a private prefix and never under the public one: the point is to let
+// an operator examine the file, not to host it. Returns the key, or "" when
+// quarantine is off or the write failed, and a failure here never changes the
+// refusal.
+func (h *UploadHandler) quarantine(c *gin.Context, r io.ReadSeeker, result scan.Result) string {
+	if h.QuarantinePrefix == "" || h.Storage == nil {
+		return ""
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return ""
+	}
+	// Named by content hash, so the same payload arriving twenty times is one
+	// object rather than twenty, and the name says nothing the uploader chose.
+	key := strings.TrimSuffix(h.QuarantinePrefix, "/") + "/" + result.SHA256 + ".bin"
+	err := h.Storage.Disk().Put(c.Request.Context(), key, r, storage.PutOptions{
+		// Deliberately not the file's own type. A quarantined object must
+		// never be served as something a browser will render.
+		ContentType: "application/octet-stream",
+		Visibility:  storage.VisibilityPrivate,
+	})
+	if _, serr := r.Seek(0, io.SeekStart); serr != nil {
+		return ""
+	}
+	if err != nil {
+		log.Printf("scan: could not quarantine %s: %v", result.SHA256, err)
+		return ""
+	}
+	return key
 }
 
 // Create handles file upload via multipart form.
@@ -359,10 +698,30 @@ func (h *UploadHandler) Create(c *gin.Context) {
 	// they claim, and a claimed image must be one.
 	mimeType, err := storage.DetectContentType(file, header.Header.Get("Content-Type"))
 	switch {
-	case errors.Is(err, storage.ErrContentMismatch):
-		respond.Fail(c, respond.CodeInvalidFileType, "File content does not match its declared type")
-		return
-	case errors.Is(err, storage.ErrFileTypeNotAllowed):
+	case errors.Is(err, storage.ErrContentMismatch), errors.Is(err, storage.ErrFileTypeNotAllowed):
+		// These two refusals ARE the renamed-payload case, so they get
+		// characterised and recorded before the refusal rather than after.
+		//
+		// This was a real gap, and the test that found it is in
+		// upload_scan_test.go. A Windows executable called holiday-photo.jpg
+		// sniffs as octet-stream against a declared image/jpeg, so the
+		// mismatch rule above refused it and returned, and the scanner never
+		// ran. The upload was blocked, which is the important half, and
+		// nothing anywhere recorded that somebody had tried: no rule, no file
+		// hash, no client fingerprint, nothing in the admin. The one attempt
+		// most worth knowing about was the one that left no trace.
+		//
+		// The declared type passed in is the raw header rather than mimeType,
+		// which is empty on this path.
+		if h.scanOrRefuse(c, file, header.Header.Get("Content-Type"), header.Filename, acceptsList) {
+			return
+		}
+		// The scanner found nothing nameable, but the bytes still are not
+		// what the request said they were, so the original refusal stands.
+		if errors.Is(err, storage.ErrContentMismatch) {
+			respond.Fail(c, respond.CodeInvalidFileType, "File content does not match its declared type")
+			return
+		}
 		respond.Fail(c, respond.CodeInvalidFileType, "File type not allowed")
 		return
 	case err != nil:
@@ -378,6 +737,25 @@ func (h *UploadHandler) Create(c *gin.Context) {
 		}
 		return h.mimeAllowed(contentType)
 	}
+	// Before the allowlist, deliberately.
+	//
+	// Everything above trusts something the uploader chose: the Content-Type
+	// header, the filename, the extension. Rename payload.exe to avatar.jpg
+	// and all three agree. This reads byte 0.
+	//
+	// It runs before the type allowlist because of what the ordering decides.
+	// With the allowlist first, an executable sent as application/octet-stream
+	// is refused as an unsupported type and nothing is recorded, so the
+	// attempt leaves no trace: no rule, no file hash, no client fingerprint.
+	// That is exactly what the first version of this did, and the test in
+	// upload_scan_test.go is what caught it. Scanning first means the content
+	// is always characterised, and a benign wrong type still gets the
+	// friendlier allowlist message below because the scanner finds nothing to
+	// say about it.
+	if h.scanOrRefuse(c, file, mimeType, header.Filename, acceptsList) {
+		return
+	}
+
 	if !allowed(mimeType) {
 		respond.Fail(c, respond.CodeInvalidFileType, "File type not allowed")
 		return
@@ -938,6 +1316,17 @@ func (h *UploadHandler) CompleteUpload(c *gin.Context) {
 	// over the one repeated in this request.
 	if storedType != "" {
 		req.ContentType = storedType
+	}
+
+	// Scan what the bucket actually holds.
+	//
+	// This path is the one that needs it most, and the one that is easiest to
+	// forget. A presigned PUT goes browser to bucket: the bytes never pass
+	// through this process, so nothing above has looked at a single one of
+	// them. Create scans before storing; here the file is already stored, so
+	// the order inverts and a refusal has to delete.
+	if stop := h.scanStoredOrRefuse(c, req.Key, req.ContentType, req.Filename, req.Accepts); stop {
+		return
 	}
 
 	upload := models.Upload{

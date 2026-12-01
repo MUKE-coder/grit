@@ -57,6 +57,7 @@ var reservedModels = map[string]string{
 	"NotificationClaim": "notify.Once",
 	"ActivityLog":       "the audit log",
 	"UserActivity":      "the audit log",
+	"ThreatEvent":       "the upload scanner",
 	"AccessReview":      "access reviews",
 	"AccessReviewItem":  "access reviews",
 	"DeletionJournal":   "GDPR erasure",
