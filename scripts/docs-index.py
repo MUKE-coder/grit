@@ -451,7 +451,12 @@ def markdown_pages():
                 if match:
                     title = match.group(1)
                 source = source[front.end():]
-            slug = name[:-3]
+            # The route strips a leading date, so the index must too:
+            # docs/lib/blog.ts derives the slug the same way. Keeping the
+            # prefix made every blog URL in this index a 404, which is worse
+            # than not indexing the post, because the search answers
+            # confidently with a dead link.
+            slug = re.sub(r"^\d{4}-\d{2}-\d{2}-", "", name[:-3])
             # Strip fenced code, for the same reason as above.
             body = re.sub(r"```[\s\S]*?```", " ", source)
             heads = [h.strip("# ").strip() for h in re.findall(r"^#{1,4} .*$", body, re.M)]
