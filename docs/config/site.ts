@@ -89,7 +89,7 @@ export const siteConfig = {
   // The one place the invite is written. community-cta re-exports it as
   // DISCORD_INVITE_URL for the components, so a new invite is a one-line
   // change here rather than a search for the old code.
-  discord: 'https://discord.gg/6nJpTgN7U',
+  discord: 'https://discord.gg/F4zr2PTNXZ',
   // Same rule as the Discord invite above: written once, here.
   whatsapp: 'https://chat.whatsapp.com/HXsOWlp5W6o9lV4YhsY376',
   website: 'https://jb.desishub.com',
