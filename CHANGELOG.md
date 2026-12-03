@@ -23,6 +23,25 @@ Also worth knowing:
 ---
 
 
+## v3.587.0 - December 3, 2026
+
+### Generated code stops citing an issue tracker you cannot open
+
+A generated project carried 130 comment lines referring to this repository's own issue numbers and review documents: `(grit#203)`, `(review 2.7)`,{" "} `See grit#130.` Those mean something here and nothing at all in somebody else's application, where there is no grit#203 to look up. They are read by a coding agent on every task, in every project, forever.
+
+96 of them are gone, across 38 template files. 46 remain, and they stay deliberately: in those the reference is the subject of its own sentence, so removing it leaves broken English, and a mangled comment is worse than one nobody follows.
+
+#### What was kept, and why that distinction matters
+
+Version references stay. "Derived is empty on every row written before v3.544.0" looks like the same archaeology and is the opposite of it: that sentence tells somebody which of their own rows are affected, which is a fact they can act on. The test is not whether a comment mentions the past, it is whether the reader can do anything with it.
+
+#### The sweep that was thrown away first
+
+The obvious version of this ran over the templates and would have changed 421 lines in 212 files. Most of those were this repository's own source and test comments, which never reach anybody's project, and it mangled prose:{" "} `{"// (grit#108). Declared here instead"}` became{" "} `{"//. Declared here instead"}`.
+
+So the one that shipped runs backwards instead: read a generated project, collect the comment lines that actually reach a user, and rewrite exactly those strings wherever a template emits them. That also covers the repair files' replacement text, which is what keeps a repaired project identical to a generated one. An earlier attempt changed the generator and not the repair, and two tests caught the divergence; they pass here.
+
+
 ## v3.586.0 - December 3, 2026
 
 ### Every new project ships its own agent skills, and the authenticated read path stops querying the users table

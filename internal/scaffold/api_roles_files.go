@@ -51,7 +51,7 @@ type Role struct {
 	// query on a model carrying org_id to the active organization, so that
 	// name would hide every platform role from every request made inside an
 	// organization: the roles table would appear empty mid-request and every
-	// permission lookup would fail closed. See grit#130.
+	// permission lookup would fail closed.
 	//
 	// Without the plugin this is always "" and the index behaves exactly like
 	// the unique name it replaced.
@@ -179,7 +179,7 @@ func DefaultRoles() []Role {
 // owner, not globally, so "the role called ADMIN" is a question with as many
 // answers as there are organizations, and the one meant is almost always the
 // platform's. The four places that forgot are how a customer's "Accountant"
-// could be picked up as if the platform had defined it. See grit#130.
+// could be picked up as if the platform had defined it.
 func PlatformRoles(q *gorm.DB) *gorm.DB {
 	return q.Where("owner_org_id = ?", "")
 }
@@ -433,7 +433,7 @@ func GrantsForRole(db *gorm.DB, roleID string) ([]string, error) {
 // row while the permission half read the join table, so a user whose column and
 // whose assignments disagreed got different answers depending on how the route
 // was written: RequireRole("ADMIN") and RequireRole("perm:users.delete") are
-// not meant to be two opinions (grit#154).
+// not meant to be two opinions.
 //
 // Exactly the precedence resolveGrants uses, and that is the point: the join
 // table, and the column only when there are no rows at all. A project upgrading
@@ -531,7 +531,7 @@ func resolveGrants(db *gorm.DB, userID string) ([]string, error) {
 		}
 		// user.Role is a PLATFORM role name, so an organization's role of
 		// the same name must not answer here: it would hand somebody another
-		// customer's permissions on every request. See grit#130.
+		// customer's permissions on every request.
 		if err := models.PlatformRoles(db).Where("name = ?", user.Role).Find(&roles).Error; err != nil {
 			return nil, err
 		}
@@ -608,7 +608,7 @@ func newDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-// Role names are cached, and Invalidate has to reach them (grit#220).
+// Role names are cached, and Invalidate has to reach them.
 //
 // RoleNamesFor used to run two queries on every authenticated request: the
 // join below, and a second load of the user row the auth middleware was
@@ -667,7 +667,7 @@ func TestTakingARoleAwayTakesEffectImmediately(t *testing.T) {
 // grants. Grant resolution reads the join table and falls back to the column.
 // A route guarded by a ROLE NAME used to read the column outright, so where the
 // two disagreed, RequireRole("ADMIN") and RequireRole("perm:users.delete")
-// answered from different data (grit#154).
+// answered from different data.
 //
 // RoleNamesFor is the one resolver both halves read now. These tests pin its
 // precedence, because that precedence IS the fix.
@@ -779,7 +779,7 @@ func TestTheRoleNamesAndTheGrantsAgree(t *testing.T) {
 // A role's name is unique per OWNER, which is what lets two customers each
 // have an "Accountant". It used to be unique across the platform, so the
 // second one was refused and an organization could not define a role of its
-// own at all (grit#130).
+// own at all.
 func TestTwoOrganizationsCanEachHaveTheSameRoleName(t *testing.T) {
 	db := newDB(t)
 

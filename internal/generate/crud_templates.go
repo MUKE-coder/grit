@@ -809,7 +809,7 @@ type {{Pascal}}GridEdit struct {
 	// In the body rather than in a header, because one header cannot hold
 	// forty versions and each row in a grid has its own. Nil means no
 	// precondition for that row, so a client that sends none behaves as it
-	// always did (grit#182).
+	// always did.
 	Version *int ` + "`" + `json:"version"` + "`" + `
 }
 
@@ -871,7 +871,7 @@ func (s *{{Pascal}}Service) BulkEdit(ctx context.Context, edits []{{Pascal}}Grid
 {{GRID_ROWS}}	// A policy rule narrows this further than the route's permission did.
 	// Without it, a rule in internal/policies was evadable by selecting the
 	// rows in the grid and editing them here: Patch consults the policy
-	// through s.load and this path did not (review 2.4).
+	// through s.load and this path did not.
 	permittedRows, denied := s.permitted(ctx, allowed, "update")
 	allowed = permittedRows
 
@@ -1444,7 +1444,7 @@ func (s *{{Pascal}}Service) Export(ctx context.Context, search string, each func
 		// The clause List uses, not a copy of it. This was a copy, and the
 		// copy had already drifted: neither escaped LIKE wildcards, so a
 		// search for "50%" matched every row, and fixing one would have left
-		// the other (review 2.19).
+		// the other.
 		if clause, args := paginate.BuildSearchClause({{camel}}ListConfig.Searchable, search); clause != "" {
 			query = query.Where(clause, args...)
 		}
@@ -1511,7 +1511,7 @@ func (s *{{Pascal}}Service) load(ctx context.Context, id, ability string) (*mode
 // answer "is this a legal value", and before v3.450.0 nothing did on this
 // path: binding:"required" fired on Create and Update and nowhere else, so
 // {"seats":"x"} reached the database as a type error and came back a 500
-// rather than a 422 naming the field. See review 2.4.
+// rather than a 422 naming the field.
 //
 // Onto a COPY of the current row, not onto an empty struct, so a rule about a
 // field the patch does not mention still sees the value already stored. The
@@ -1564,7 +1564,7 @@ func (s *{{Pascal}}Service) readableType(t string) string {
 // The single-row paths go through s.load, which runs authz.Inspect. The bulk
 // paths loaded with Find and wrote, so a rule in internal/policies was
 // evadable by selecting the rows and using a bulk action: the route's
-// permission was the only check (review 2.4).
+// permission was the only check.
 //
 // Denied rows are reported rather than silently skipped. A bulk action that
 // says it changed twelve rows and changed nine is worse than one that refuses
@@ -1690,7 +1690,7 @@ func (s *{{Pascal}}Service) Bulk(ctx context.Context, action string, ids []strin
 	}
 	// A policy rule narrows this further than the route's permission did.
 	// Without it, any rule in internal/policies was evadable by selecting the
-	// rows and using a bulk action (review 2.4).
+	// rows and using a bulk action.
 	//
 	// The ability is the one the action performs, so a policy that allows
 	// archiving and refuses deleting is honoured by both.

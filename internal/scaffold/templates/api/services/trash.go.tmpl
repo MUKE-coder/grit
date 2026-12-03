@@ -170,7 +170,7 @@ func (s *TrashService) Purge(ctx context.Context, table, id string) error {
 // pointed at. Purging used to be a bare DELETE, and every object a purged
 // record owned stayed in the bucket for ever, unreachable even by the orphan
 // sweep, because the upload row was claimed when the record was saved and the
-// sweep only looks at unclaimed ones (grit#222).
+// sweep only looks at unclaimed ones.
 //
 // Releasing rather than deleting: see files.ReleaseRefs. The sweep re-checks
 // every key against the project's own tables before removing it and already

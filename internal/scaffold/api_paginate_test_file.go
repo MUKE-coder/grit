@@ -58,7 +58,7 @@ func newDB(t *testing.T) *gorm.DB {
 // plans a parallel external sort: the order of tied rows depends on which
 // worker finished first. Measured on 500,000 rows with repeating names, the
 // same row came back on two pages while another never appeared, with no error
-// anywhere (grit#112).
+// anywhere.
 //
 // Asserted on the SQL rather than on the rows, deliberately. SQLite returns
 // ties in insertion order, so a test that walks the pages passes whether or
@@ -573,7 +573,7 @@ func TestDeepPagePastTheEndIsEmpty(t *testing.T) {
 // is what database.Connect does on every real project, a cache HIT counts on a
 // dry-run copy and nothing touches the caller's statement: the schema was still
 // nil, fetchPage fell back to a plain OFFSET, and the same deep page was fast
-// once and slow every time after. See grit#123.
+// once and slow every time after.
 //
 // Every other test here runs without Install, which is the configuration no
 // project runs, and that is why they all passed.

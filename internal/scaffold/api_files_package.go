@@ -559,7 +559,7 @@ func TestASweepThatCannotLookKeepsEverything(t *testing.T) {
 // Nothing else ever will. A rendition has no uploads row of its own, so it is
 // not a candidate the sweep could find on a later pass, and the original sits
 // under a private prefix nothing lists. Before v3.544.0 this pass deleted the
-// row and the one object its path column named, and left the rest (grit#221).
+// row and the one object its path column named, and left the rest.
 func TestTheSweepTakesTheDerivedObjectsWithTheOrphan(t *testing.T) {
 	db := sweepDBWithDerived(t)
 
@@ -672,7 +672,7 @@ func (eraseDoc) TableName() string { return "documents" }
 // touched it, and the record that claimed it was hard-deleted, so the orphan
 // sweep could not consider it either. The file, its renditions and the kept
 // original stayed in storage for good with nothing pointing at them, while the
-// deletion journal recorded the erasure as complete (grit#311).
+// deletion journal recorded the erasure as complete.
 func TestErasingAnOwnerTakesAFileSomebodyElseUploaded(t *testing.T) {
 	db := sweepDBWithDerived(t)
 	if err := db.AutoMigrate(&eraseDoc{}); err != nil {
@@ -787,7 +787,7 @@ func TestEraseOwnedFilesWithoutFilesOrAStore(t *testing.T) {
 
 // AllOwnedKeys is every object the record's columns own, not the primaries
 // RefKeys answers with. Deleting by RefKeys is what left the renditions and
-// the kept original in the bucket (grit#221).
+// the kept original in the bucket.
 func TestAllOwnedKeysCoversTheDerivedObjectsToo(t *testing.T) {
 	doc := &eraseDoc{Attachment: &FileRef{
 		Key:         "uploads/a.webp",
@@ -1213,7 +1213,7 @@ func DiffMulti(old, neu FileRefs) []string {
 // which gets three cases right that the old DiffSingle got wrong:
 //
 //   - A cleared or replaced field drops the renditions and the original too,
-//     which is the bug this function exists for (grit#221).
+//     which is the bug this function exists for.
 //   - A ref reprocessed in place keeps its primary key and can still lose
 //     renditions, if the profile that produced them stopped asking for one.
 //     Those are orphaned just as surely.
@@ -1493,7 +1493,7 @@ const erasePage = 200
 // record that claimed it is hard-deleted, so the orphan sweep can never
 // consider it either. The file, its renditions and the kept original stayed in
 // the bucket for good with no row pointing at them, while the deletion journal
-// recorded the erasure as complete (grit#311).
+// recorded the erasure as complete.
 //
 // The objects go now rather than on the sweep's next pass. Purging from the
 // Trash releases and lets the sweep delete, deliberately (see ReleaseRefs),
@@ -1619,7 +1619,7 @@ type batchDeleter interface {
 // sees *FileRef and FileRefs struct fields and only when a service calls it.
 // A key kept in a plain string column, in a JSON blob, or by any code that
 // did not know about ClaimRefs read as an abandoned upload, and the file was
-// deleted the next day with the record still pointing at it (grit#219).
+// deleted the next day with the record still pointing at it.
 //
 // So an unclaimed candidate is now looked for in the project's own tables
 // before anything is deleted, and one that turns up is claimed instead.
@@ -1667,7 +1667,7 @@ func RunOrphanCleanup(ctx context.Context, db *gorm.DB, st Storage, minAge time.
 
 		// Does anything actually reference these? claimed_at only knows about
 		// the services that call ClaimRefs, so this is the question it was
-		// standing in for (grit#219).
+		// standing in for.
 		inUse := referencedKeys(ctx, db, page)
 		if len(inUse) > 0 {
 			// Claimed rather than merely skipped, so the next pass does not
@@ -1700,7 +1700,7 @@ func RunOrphanCleanup(ctx context.Context, db *gorm.DB, st Storage, minAge time.
 			}
 			// The renditions and the kept original go with it. They have no
 			// row of their own, so this pass is the only thing that will ever
-			// look at them (grit#221).
+			// look at them.
 			for _, derived := range o.Derived {
 				if derived != "" {
 					keys = append(keys, derived)

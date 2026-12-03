@@ -34,7 +34,7 @@ import (
 //
 // A migration is the highest-blast-radius thing a deploy does, and the
 // framework's answer up to now was "run it and read what it says afterwards".
-// This answers the same question before the lock is taken (grit#58).
+// This answers the same question before the lock is taken.
 //
 // ── How the prediction is made ────────────────────────────────────────────
 //

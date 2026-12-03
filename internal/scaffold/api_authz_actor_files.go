@@ -112,7 +112,7 @@ func ScopeOwned(ctx context.Context, q *gorm.DB, column string) *gorm.DB {
 // whose rows are customer documents, medical records, legal files, coursework,
 // wants an operator who can run the system without reading what is in it.
 // Being an administrator is not a reason to read somebody's medical record,
-// and until now it was the only answer the framework had (grit#203).
+// and until now it was the only answer the framework had.
 //
 // Three ways through, and no fourth:
 //

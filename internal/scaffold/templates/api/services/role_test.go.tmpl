@@ -139,7 +139,7 @@ func TestDeleteLeavesNoTombstone(t *testing.T) {
 
 // All means the PLATFORM's roles. Without the narrowing the operator's roles
 // page listed every customer's roles beside its own, with nothing on screen to
-// tell them apart and a delete button next to each. See grit#130.
+// tell them apart and a delete button next to each.
 func TestAllIsThePlatformsRolesOnly(t *testing.T) {
 	db, roles := roleServiceDB(t)
 	ctx := context.Background()

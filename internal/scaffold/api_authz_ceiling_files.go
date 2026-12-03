@@ -102,7 +102,7 @@ func RoleBeyondCaller(c *gin.Context, db *gorm.DB, roleName string) string {
 	var role models.Role
 	// The platform's role of that name. A name is unique per owner, so
 	// without this an organization's own "Accountant" could be picked up
-	// as the thing being granted. See grit#130.
+	// as the thing being granted.
 	if err := models.PlatformRoles(db).Where("name = ?", roleName).First(&role).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ""

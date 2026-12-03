@@ -274,7 +274,7 @@ func LogDelete(db *gorm.DB, c *gin.Context, entityType, identifier, resourceID s
 // GORM's. Before the History tab existed this summary was read mostly in a
 // system log, where the noise was tolerable; on a record page it is the
 // whole sentence, and "changed active, label, version" names a column the
-// person did not touch and cannot see (grit#261).
+// person did not touch and cannot see.
 var bookkeepingColumns = map[string]bool{
 	"version":    true,
 	"updated_at": true,

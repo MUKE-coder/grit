@@ -36,7 +36,7 @@ func NewWebhookHandler(db *gorm.DB) *WebhookHandler {
 //  2. Reads the raw body + collects headers.
 //  3. Resolves the signing secret for THIS delivery: Provider.Secret when the
 //     provider has one, so a gateway whose secret differs per organization can
-//     be verified at all, and the SecretEnv otherwise (grit#138).
+//     be verified at all, and the SecretEnv otherwise.
 //  4. Calls Provider.Verify, 401 on signature mismatch.
 //  5. Calls Provider.Extract to get (event_type, external_id).
 //  6. Inserts a WebhookEvent (unique on provider+tenant+external_id). A second
@@ -68,7 +68,7 @@ func (h *WebhookHandler) Receive(c *gin.Context) {
 	// accounts belong to different organizations has a signing secret each,
 	// and Provider.Secret is how it reaches one: it gets the path parameters,
 	// so it can read the tenant segment, and the headers, for a provider that
-	// names the account in one instead. See grit#138.
+	// names the account in one instead.
 	secret, err := webhooks.SecretFor(c.Request.Context(), provider, pathParams(c), headers)
 	if err != nil {
 		// A tenant whose secret cannot be resolved is refused as unsigned
@@ -170,7 +170,7 @@ func (h *WebhookHandler) redelivered(c *gin.Context, provider, tenant, externalI
 	ctx := c.Request.Context()
 
 	// By tenant too: without it this can read another organization's row and
-	// claim and re-run their delivery (grit#138).
+	// claim and re-run their delivery.
 	event, err := h.events().ByExternalID(ctx, provider, tenant, externalID)
 	if err != nil {
 		// The unique index just said this row exists, so failing to read it is

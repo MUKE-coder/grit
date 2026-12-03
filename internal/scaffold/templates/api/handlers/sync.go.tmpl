@@ -64,7 +64,7 @@ type PushResult struct {
 	// the server is the only thing that knows what its own hooks answer. An
 	// entitlement guard refusing a row because the plan does not cover it is
 	// permanent for an unchanged payload, and no list compiled into a desktop
-	// build could know that code exists (grit#215).
+	// build could know that code exists.
 	//
 	// A client that ignores the field keeps the behaviour it has.
 	Retryable *bool `json:"retryable,omitempty"`
@@ -212,7 +212,7 @@ func (h *SyncHandler) applyChange(c *gin.Context, ch PushChange, rows currentRow
 	policy := h.Registry.PolicyFor(ch.Model)
 	// A model the server authors: the client is told rather than the write
 	// being attempted and refused by a callback or a trigger, which is the
-	// same outcome reached with less said (grit#210).
+	// same outcome reached with less said.
 	//
 	// Before the ownership and permission checks below, because the answer
 	// does not depend on who is asking: nobody pushes to a read_only model.

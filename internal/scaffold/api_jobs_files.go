@@ -441,7 +441,7 @@ func handleImageProcess(deps WorkerDeps) func(ctx context.Context, task *asynq.T
 		// The prefix swap above is this worker's scheme and the media
 		// pipeline uses a suffix instead, so a delete path that re-derives
 		// has to know which of the two made the file. Writing it down means
-		// it does not (grit#221).
+		// it does not.
 		thumbURL := deps.Storage.GetURL(thumbKey)
 		if deps.DB != nil {
 			updates := map[string]interface{}{"thumbnail_url": thumbURL}

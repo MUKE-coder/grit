@@ -215,7 +215,7 @@ type target struct {
 //
 // An error fails the whole erasure, and that is deliberate. A right-to-erasure
 // request that reports success while the files are still in the bucket is the
-// one outcome the feature exists to prevent (grit#202).
+// one outcome the feature exists to prevent.
 type Cleanup func(tx *gorm.DB, ownerColumn, userID string) error
 
 var (

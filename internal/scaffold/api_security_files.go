@@ -644,7 +644,7 @@ func isSAMLACSPath(path string) bool {
 // The double-submit pattern needs the FRONTEND's JavaScript to read this
 // cookie and echo it in X-CSRF-Token. A host-only cookie cannot be read from a
 // sibling subdomain, so every cookie-authenticated write answered 403 and
-// nothing said why (grit#176).
+// nothing said why.
 //
 // Set CSRF_COOKIE_DOMAIN=.example.com to share it across subdomains. A leading
 // dot is the conventional spelling and browsers accept it either way.

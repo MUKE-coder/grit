@@ -30,7 +30,7 @@ const (
 	//
 	// Without a key the chain is a plain SHA-256 over public inputs, which
 	// anybody with database write access can recompute: the tampering then
-	// verifies, which is the opposite of what the chain is for (review 2.7).
+	// verifies, which is the opposite of what the chain is for.
 	AuditChainKey string
 `
 

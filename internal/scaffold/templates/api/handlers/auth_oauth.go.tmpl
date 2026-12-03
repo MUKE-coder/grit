@@ -40,7 +40,7 @@ const nativeRedirectKey = "grit_native_redirect"
 // HttpOnly cookies the web callback sets. It is checked against an allowlist
 // here, at the start, because a callback that redirects wherever the query
 // string says is an open redirect, and one carrying a sign-in code is an
-// account takeover (grit#174).
+// account takeover.
 //
 // Refused rather than ignored. Ignoring it is what this used to do, and the
 // result was an app whose Google button opened a web page and never came back,

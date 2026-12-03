@@ -959,7 +959,7 @@ type ModuleFlags struct {
 	// assertion through github.com/crewjam/saml. GO-2026-6909, the advisory
 	// that made this a flag, is fixed in v0.5.2 and that is what Grit pins, so
 	// what is left is the surface: most projects never configure an IdP, and
-	// four public routes nobody asked for stay unmounted (grit#187).
+	// four public routes nobody asked for stay unmounted.
 	//
 	// Turning it on is a deliberate act, and the docs say what it costs.
 	SSO bool
@@ -1055,7 +1055,7 @@ type Config struct {
 	//
 	// Without a key the chain is a plain SHA-256 over public inputs, which
 	// anybody with database write access can recompute: the tampering then
-	// verifies, which is the opposite of what the chain is for (review 2.7).
+	// verifies, which is the opposite of what the chain is for.
 	AuditChainKey string
 
 	RedisURL string
@@ -2279,7 +2279,7 @@ func Models() []interface{} {
 		&TrustedDevice{},
 		&TOTPPendingToken{},
 		&MagicLinkToken{},
-		// A native client's one-time code, swapped for tokens over POST (grit#174).
+		// A native client's one-time code, swapped for tokens over POST.
 		&OAuthExchangeCode{},
 		&ActivityLog{},
 		// Uploads the scanner refused or flagged. Beside ActivityLog because
@@ -2422,7 +2422,7 @@ func Migrate(db *gorm.DB) error {
 
 	// A webhook delivery is unique per (provider, tenant, event id). The index
 	// this replaces keyed on (provider, event id) alone, which refused a
-	// second organization's delivery of the same reference. See grit#138.
+	// second organization's delivery of the same reference.
 	if err := MigrateWebhookEventIndexes(db); err != nil {
 		return err
 	}
@@ -2464,7 +2464,7 @@ type Upload struct {
 	// was already wrong here: the delete handler derived a thumbnail key by
 	// swapping the uploads/ prefix for thumbnails/, which is the async
 	// worker's scheme and not the pipeline's, so for every optimised image it
-	// deleted a key that did not exist and left the ones that did (grit#221).
+	// deleted a key that did not exist and left the ones that did.
 	//
 	// Three of the four delete paths only ever see this row, so what the row
 	// does not say, nothing deletes.
@@ -2685,7 +2685,7 @@ func Auth(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 		// guarded by a role name read the column outright. Where the two
 		// disagree, RequireRole("ADMIN") and RequireRole("perm:users.delete")
 		// answered from different data, and which you got depended on how the
-		// route happened to be written (grit#154).
+		// route happened to be written.
 		//
 		// The column is still the fallback inside RoleNamesFor, so a project
 		// that predates user_roles behaves exactly as before. What it is no
@@ -2704,7 +2704,7 @@ func Auth(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 		// handler saw an actor for generated resources and nothing for uploads,
 		// notifications or any other framework table. A project guarding reads
 		// in a GORM callback got a guard that worked everywhere except the one
-		// table holding the files (grit#203).
+		// table holding the files.
 		//
 		// Standing aside for a context with no actor is right, because that is
 		// a job or a migration acting as the server. The bug was that a
@@ -2786,7 +2786,7 @@ func Identify(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 		// guarded by a role name read the column outright. Where the two
 		// disagree, RequireRole("ADMIN") and RequireRole("perm:users.delete")
 		// answered from different data, and which you got depended on how the
-		// route happened to be written (grit#154).
+		// route happened to be written.
 		//
 		// The column is still the fallback inside RoleNamesFor, so a project
 		// that predates user_roles behaves exactly as before. What it is no
@@ -2805,7 +2805,7 @@ func Identify(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 		// handler saw an actor for generated resources and nothing for uploads,
 		// notifications or any other framework table. A project guarding reads
 		// in a GORM callback got a guard that worked everywhere except the one
-		// table holding the files (grit#203).
+		// table holding the files.
 		//
 		// Standing aside for a context with no actor is right, because that is
 		// a job or a migration acting as the server. The bug was that a
@@ -2879,7 +2879,7 @@ func RequireRole(rolesOrPerms ...string) gin.HandlerFunc {
 		// many, so once role names are resolved from it rather than from the
 		// users.role column, a caller can hold several, and matching only the
 		// first would refuse somebody whose ADMIN is their second assignment:
-		// a new way to be wrong in exchange for fixing an old one (grit#154).
+		// a new way to be wrong in exchange for fixing an old one.
 		//
 		// user_role remains the first of them, so a handler reading it still
 		// gets a sensible single answer.
@@ -3036,7 +3036,7 @@ var allowedRequestHeaders = []string{
 	// last saw from If-Match and answers 409 rather than overwriting a newer
 	// save. Without it here the preflight strips the header and the PATCH is
 	// never sent, so the feature worked under curl and for no browser on
-	// another origin at all. See grit#124.
+	// another origin at all.
 	"If-Match",
 }
 
@@ -3048,7 +3048,7 @@ var allowedRequestHeaders = []string{
 // internal/concurrency is only half usable from a browser: it can send the
 // header and has no way to learn the value. Deprecation and Link are set by
 // the unversioned /api alias to say the path will stop working, which is
-// worth nothing if the client cannot read it. See grit#124.
+// worth nothing if the client cannot read it.
 var exposedResponseHeaders = []string{
 	"ETag",
 	"Deprecation",
@@ -3859,7 +3859,7 @@ func isSafeDateColumn(col string, cfg Config) bool {
 //
 // What that looks like from outside is a list that quietly repeats a row on
 // one page and never shows another, with no error anywhere. Measured on
-// 500,000 contacts with repeating names (grit#112).
+// 500,000 contacts with repeating names.
 //
 // id breaks every tie because it is unique, so the full ordering is total and
 // the same for every query. Skipped when the sort is already id, which would
@@ -3941,7 +3941,7 @@ func fetchPage[T any](query *gorm.DB, dest *[]T, offset, limit int, sortBy, sort
 	// still nil: the first view of a deep page took the deferred join and
 	// every one after it fell back to a plain OFFSET, which is the slow path
 	// this function exists to avoid. Fast once, 2.4s thereafter, on the same
-	// page. See grit#123.
+	// page.
 	if stmt != nil && stmt.Schema == nil {
 		model := stmt.Model
 		if model == nil {
@@ -4562,7 +4562,7 @@ func EscapeLike(term string) string {
 //
 // Exported because the generated Export needs the same clause List uses.
 // Unexported, it was copied into every resource service instead, and two
-// copies of a query builder drift (review 2.19).
+// copies of a query builder drift.
 func BuildSearchClause(cols []string, term string) (string, []any) {
 	clause := ""
 	args := make([]any, 0, len(cols))
@@ -4890,7 +4890,7 @@ type ActivityLog struct {
 	// HashAlgo is which algorithm hashed this row: "hmac-sha256" since
 	// v3.456.0, and empty or "sha256" for a row written before the chain
 	// was keyed. Stored per row rather than assumed, because a project
-	// that upgraded has both and both have to verify (review 2.7).
+	// that upgraded has both and both have to verify.
 	//
 	// It is not a security boundary on its own: anybody who can edit a row
 	// can edit this. What stops a downgrade is VerifyChain refusing an
@@ -5598,7 +5598,7 @@ func VerifyChain(ctx context.Context, db *gorm.DB) (ChainStatus, error) {
 			}
 			// Each row under the algorithm it was written with. A project that
 			// upgraded through v3.456.0 has unkeyed rows before the key and
-			// keyed rows after it, and both have to verify (review 2.7).
+			// keyed rows after it, and both have to verify.
 			expected, known := computeUnder(e.HashAlgo, prevHash, canonical)
 			if !known {
 				return ChainStatus{
@@ -5739,7 +5739,7 @@ type WebhookEvent struct {
 // A failure is reported rather than swallowed. While the old index is there a
 // second organization's delivery with a reference the first already used is
 // refused as a duplicate, and finding that out months later from a missing
-// payment is worse than a loud migrate. See grit#138.
+// payment is worse than a loud migrate.
 func MigrateWebhookEventIndexes(db *gorm.DB) error {
 	mig := db.Migrator()
 	if !mig.HasIndex(&WebhookEvent{}, "idx_webhook_provider_external") {
@@ -7322,7 +7322,7 @@ func Validation(c *gin.Context, message string, fields map[string]string) {
 // newlines, while error.details stayed empty. The documentation for
 // VALIDATION_ERROR tells clients to read details and show each message against
 // its input, so the one place that promise was made was the place it was not
-// kept, and a frontend had no option but to print the blob (grit#225).
+// kept, and a frontend had no option but to print the blob.
 //
 // Everything it needs was already here: ValidationFields names each field the
 // way the client sent it and phrases the rule it broke. Only the handlers were
@@ -7838,7 +7838,7 @@ func (d *Doc) Footer(text string) {
 	// fpdf breaks 20mm from the bottom, which is 277mm on A4. SetY(-25) puts
 	// the cursor at 272 and the 5mm cell ends at exactly 277, so fpdf broke
 	// to a new page before writing: every invoice was two pages, the second
-	// holding nothing but the footer line. See grit#136.
+	// holding nothing but the footer line.
 	//
 	// Restored rather than left off, because a caller that writes more after
 	// this still wants its content to flow.
@@ -9063,7 +9063,7 @@ func mountAuthRoutes(v1 *gin.RouterGroup, authHandler *handlers.AuthHandler, sso
 		oauth.GET("/:provider/callback", authHandler.OAuthCallback)
 		// Where a native client swaps its one-time code for tokens. Public by
 		// design, like every other step of a login: the code IS the
-		// credential, and it is single-use and lives for a minute (grit#174).
+		// credential, and it is single-use and lives for a minute.
 		oauth.POST("/exchange", authHandler.OAuthExchange)
 	}
 
@@ -9095,7 +9095,7 @@ func mountAuthRoutes(v1 *gin.RouterGroup, authHandler *handlers.AuthHandler, sso
 	// /acs is the one that parses an assertion through crewjam/saml. The
 	// advisory that made this a flag, GO-2026-6909, is fixed in the pinned
 	// v0.5.2; MODULE_SSO=false is what keeps four public routes most projects
-	// never configure off the router (grit#187).
+	// never configure off the router.
 	if ssoEnabled {
 		samlGroup := auth.Group("/saml")
 		{
@@ -9345,7 +9345,7 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	r.POST("/webhooks/:provider", webhookHandler.Receive)
 	// The same handler with a tenant segment, for a provider whose signing
 	// secret differs per organization: Provider.Secret reads the segment and
-	// returns that organization's secret. See grit#138.
+	// returns that organization's secret.
 	r.POST("/webhooks/:provider/:tenant", webhookHandler.Receive)
 
 
@@ -9855,7 +9855,7 @@ func mountLegacyAPIAlias(r *gin.Engine) {
 			// own: every generated /export answered 404 with the whole file
 			// in the body, and the browser saved a failed download. Writing
 			// nothing, this only resets the pending status, so a handler that
-			// sets its own is unaffected. See grit#128.
+			// sets its own is unaffected.
 			c.Status(http.StatusOK)
 			r.HandleContext(c)
 			return

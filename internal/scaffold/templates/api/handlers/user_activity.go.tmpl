@@ -36,7 +36,7 @@ func (h *UserActivityHandler) List(c *gin.Context) {
 		With("severity", c.Query("severity")).
 		With("resource_type", c.Query("resource_type")).
 		// One record rather than one kind of record: the History tab on an
-		// admin record page sends both (grit#261).
+		// admin record page sends both.
 		With("resource_id", c.Query("resource_id"))
 
 	res, err := h.activity().Events(c.Request.Context(), params, c.Query("q"))

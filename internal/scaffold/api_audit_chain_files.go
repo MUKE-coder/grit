@@ -184,7 +184,7 @@ func TestChainVerifies(t *testing.T) {
 	}
 }
 
-// Keying the chain is what makes it mean anything (review 2.7).
+// Keying the chain is what makes it mean anything.
 //
 // Unkeyed, the hash is SHA-256 over inputs anybody can read off this source.
 // Somebody with database write access edits a row, recomputes the chain from

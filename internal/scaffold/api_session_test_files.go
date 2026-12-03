@@ -115,7 +115,7 @@ func TestRotateSessionReplayKillsTheSession(t *testing.T) {
 // Two tabs whose access tokens expire together both present the token they
 // hold, and the second one presents what rotation has already replaced. That
 // is not a replay, it is a race, and before the grace window it signed the
-// user out of every device (grit#153).
+// user out of every device.
 func TestTwoConcurrentRefreshesDoNotKillTheSession(t *testing.T) {
 	db := newSessionDB(t)
 	created, err := services.CreateSession(db, sessionCtx("Chrome"), "user-1", "token-1")

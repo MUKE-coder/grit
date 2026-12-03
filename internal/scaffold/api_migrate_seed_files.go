@@ -229,7 +229,7 @@ func main() {
 	// creates that column and cannot run CREATE EXTENSION, and the SQL pairs
 	// further down run after it, so this is the only place the ordering works.
 	// A no-op on every other database and on every project with no vector
-	// field (grit#191).
+	// field.
 	if err := vectors.EnsureExtension(db, models.Models()...); err != nil {
 		log.Fatalf("%v", err)
 	}
@@ -580,7 +580,7 @@ func main() {
 	// creates that column and cannot run CREATE EXTENSION, and the SQL pairs
 	// further down run after it, so this is the only place the ordering works.
 	// A no-op on every other database and on every project with no vector
-	// field (grit#191).
+	// field.
 	if err := vectors.EnsureExtension(db, models.Models()...); err != nil {
 		log.Fatalf("%v", err)
 	}

@@ -165,7 +165,7 @@ func serviceChecksHelpers(pascal, plural string) string {
 // answer "is this a legal value", and before v3.450.0 nothing did on this
 // path: binding:"required" fired on Create and Update and nowhere else, so
 // {"seats":"x"} reached the database as a type error and came back a 500
-// rather than a 422 naming the field. See review 2.4.
+// rather than a 422 naming the field.
 //
 // Onto a COPY of the current row, not onto an empty struct, so a rule about a
 // field the patch does not mention still sees the value already stored. The
@@ -218,7 +218,7 @@ func (s *%sService) readableType(t string) string {
 // The single-row paths go through s.load, which runs authz.Inspect. The bulk
 // paths loaded with Find and wrote, so a rule in internal/policies was
 // evadable by selecting the rows and using a bulk action: the route's
-// permission was the only check (review 2.4).
+// permission was the only check.
 //
 // Denied rows are reported rather than silently skipped. A bulk action that
 // says it changed twelve rows and changed nine is worse than one that refuses
@@ -278,7 +278,7 @@ func checkBulk(src, pascal, plural string) (string, bool) {
 	}
 	gate := fmt.Sprintf(`	// A policy rule narrows this further than the route's permission did.
 	// Without it, any rule in internal/policies was evadable by selecting the
-	// rows and using a bulk action (review 2.4).
+	// rows and using a bulk action.
 	//
 	// The ability is the one the action performs, so a policy that allows
 	// archiving and refuses deleting is honoured by both.
@@ -379,7 +379,7 @@ func checkBulkEditPolicy(src, pascal string) string {
 		"\t// A policy rule narrows this further than the route's permission did.\n" +
 			"\t// Without it, a rule in internal/policies was evadable by selecting the\n" +
 			"\t// rows in the grid and editing them here: Patch consults the policy\n" +
-			"\t// through s.load and this path did not (review 2.4).\n" +
+			"\t// through s.load and this path did not.\n" +
 			"\tpermittedRows, denied := s.permitted(ctx, allowed, \"update\")\n" +
 			"\tallowed = permittedRows\n\n" +
 			"\texists := make(map[string]bool, len(allowed))\n",
@@ -558,7 +558,7 @@ func gridEditNew(pascal string) string {
 		"\t// In the body rather than in a header, because one header cannot hold\n" +
 		"\t// forty versions and each row in a grid has its own. Nil means no\n" +
 		"\t// precondition for that row, so a client that sends none behaves as it\n" +
-		"\t// always did (grit#182).\n" +
+		"\t// always did.\n" +
 		"\tVersion *int `json:\"version\"`\n" +
 		"}\n"
 }

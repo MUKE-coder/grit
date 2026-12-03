@@ -49,7 +49,7 @@ type Session struct {
 	// rotation — the session is killed rather than refreshed.
 	//
 	// Except inside the grace window below, which is what stops two tabs
-	// refreshing in the same second from killing each other (grit#153).
+	// refreshing in the same second from killing each other.
 	PrevTokenHash string ` + "`" + `gorm:"size:64;index" json:"-"` + "`" + `
 
 	// RotatedAt is when PrevTokenHash stopped being current. The grace window
@@ -200,7 +200,7 @@ func RotateSessionCtx(ctx context.Context, db *gorm.DB, meta RequestMeta, oldTok
 			// Rotate as though the current token had been presented, and leave
 			// prev_token_hash and rotated_at where they are, so the window stays
 			// anchored to the first rotation and presenting the same old token
-			// repeatedly cannot keep it alive (grit#153).
+			// repeatedly cannot keep it alive.
 			if replayed.RotatedAt != nil &&
 				now.Sub(*replayed.RotatedAt) <= SessionRotationGrace &&
 				replayed.Active(now, SessionIdleTimeout) {

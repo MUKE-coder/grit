@@ -3,7 +3,7 @@
 // A registry rather than a list, for the reason erasure is one: a resource
 // generated with --retain declares its window from its own model file, so
 // removing the resource removes its policy with it, and there is no central
-// list for anybody to forget (grit#260).
+// list for anybody to forget.
 //
 // It imports nothing from the app, because the models import it. The sweep
 // that enforces the windows is services.RetentionService.

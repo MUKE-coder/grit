@@ -84,7 +84,7 @@ func repairExportSearchClauseSource(src string) (string, bool) {
 		"\t\t// The clause List uses, not a copy of it. This was a copy, and the\n" +
 		"\t\t// copy had already drifted: neither escaped LIKE wildcards, so a\n" +
 		"\t\t// search for \"50%\" matched every row, and fixing one would have left\n" +
-		"\t\t// the other (review 2.19).\n" +
+		"\t\t// the other.\n" +
 		"\t\tif clause, args := paginate.BuildSearchClause(" + camel + "ListConfig.Searchable, search); clause != \"\" {\n" +
 		"\t\t\tquery = query.Where(clause, args...)\n" +
 		"\t\t}\n" +

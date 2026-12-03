@@ -14,7 +14,7 @@ import (
 )
 
 // RetentionService enforces the windows resources declared with --retain:
-// rows created longer ago than their window are removed for good (grit#260).
+// rows created longer ago than their window are removed for good.
 //
 // The removing is TrashService.purge, deliberately. It already pages through
 // the rows, deletes exactly the ones it read, and releases each row's uploads

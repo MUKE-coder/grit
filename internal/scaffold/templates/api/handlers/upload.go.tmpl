@@ -79,7 +79,7 @@ var defaultAllowedMIME = map[string]bool{
 	"application/vnd.openxmlformats-officedocument.wordprocessingml.document": true,
 	// PowerPoint, which was missing while Word and Excel were here. An
 	// oversight rather than a decision, and an expensive one: a project could
-	// accept a RAR archive and not a deck (grit#201).
+	// accept a RAR archive and not a deck.
 	"application/vnd.openxmlformats-officedocument.presentationml.presentation": true,
 	// Legacy Office, still what "doc"/"excel"/"ppt" resolve to for older files.
 	"application/msword":            true,
@@ -184,7 +184,7 @@ func (h *UploadHandler) uploads() *services.UploadService {
 // the query is the service's.
 func (h *UploadHandler) uploadOwner(c *gin.Context, action string) string {
 	// UPLOADS_CONFIDENTIAL: the files are customer content, so being an
-	// administrator is not a reason to read them (grit#203).
+	// administrator is not a reason to read them.
 	//
 	// Checked before the ADMIN branch, because the whole point is that the
 	// ADMIN branch stops applying. The grant is the only way through, and the
@@ -905,7 +905,7 @@ func (h *UploadHandler) Create(c *gin.Context) {
 		ThumbnailURL: ref.ThumbnailURL,
 		// What else this upload owns, so the three delete paths that only see
 		// this row can delete it. Empty for a file the pipeline did not
-		// touch, which owns nothing but itself (grit#221).
+		// touch, which owns nothing but itself.
 		Derived:      ref.DerivedKeys(),
 		UserID:       userID,
 	}
@@ -1119,7 +1119,7 @@ func (h *UploadHandler) Delete(c *gin.Context) {
 		// The renditions a media profile produced and the original kept for
 		// reprocessing, as recorded at upload time. Nothing else will ever
 		// look for them: they have no row of their own, and the orphan sweep
-		// walks rows (grit#221).
+		// walks rows.
 		for _, key := range upload.Derived {
 			if key != "" {
 				_ = h.Storage.Delete(c.Request.Context(), key)

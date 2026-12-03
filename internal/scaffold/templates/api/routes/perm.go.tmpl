@@ -17,7 +17,7 @@ import (
 // route MORE permissive, so the mistake nobody notices is the one that costs
 // something. A project reported building a 364-line module guard and a
 // 429-line catalog to get this back, with 105 per-route overrides, which is a
-// lot of code to write because the framework had no opinion (grit#179).
+// lot of code to write because the framework had no opinion.
 //
 // So: declare it on the route, and let `grit routes --check` fail the build
 // when a route declares nothing.

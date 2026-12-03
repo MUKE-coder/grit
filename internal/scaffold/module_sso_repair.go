@@ -45,7 +45,7 @@ const (
 		"\t// assertion through github.com/crewjam/saml. GO-2026-6909, the advisory\n" +
 		"\t// that made this a flag, is fixed in v0.5.2 and that is what Grit pins, so\n" +
 		"\t// what is left is the surface: most projects never configure an IdP, and\n" +
-		"\t// four public routes nobody asked for stay unmounted (grit#187).\n" +
+		"\t// four public routes nobody asked for stay unmounted.\n" +
 		"\t//\n" +
 		"\t// Turning it on is a deliberate act, and the docs say what it costs.\n" +
 		"\tSSO bool\n"
@@ -213,7 +213,7 @@ const (
 	// /acs is the one that parses an assertion through crewjam/saml. The
 	// advisory that made this a flag, GO-2026-6909, is fixed in the pinned
 	// v0.5.2; MODULE_SSO=false is what keeps four public routes most projects
-	// never configure off the router (grit#187).
+	// never configure off the router.
 	if ssoEnabled {
 		samlGroup := auth.Group("/saml")
 		{

@@ -944,7 +944,7 @@ func formatAddressList(list []string) (string, error) {
 // went out. This used to always generate: Message-Id is in reservedHeaders,
 // so the SMTP driver replaced the caller's silently while the API drivers
 // passed theirs through, and the same message got a different id depending
-// on the driver. See grit#122.
+// on the driver.
 //
 // A caller value is used only when it is <local@domain> with no CR or LF.
 // A header value containing either is header injection, so a malformed one

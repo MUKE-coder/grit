@@ -40,7 +40,7 @@ func repairWebhookIndexMigration(root string, opts Options) error {
 const webhookIndexMigrateHook = `
 	// A webhook delivery is unique per (provider, tenant, event id). The index
 	// this replaces keyed on (provider, event id) alone, which refused a
-	// second organization's delivery of the same reference. See grit#138.
+	// second organization's delivery of the same reference.
 	if err := MigrateWebhookEventIndexes(db); err != nil {
 		return err
 	}

@@ -182,7 +182,7 @@ func CheckOrgRoleGrants(role *models.Role) error {
 // Among the PLATFORM's roles. A name is unique per owner, so two
 // organizations may each have an "Accountant" and neither collides with the
 // other or with a platform role of the same name. An organization's own
-// roles are checked against that organization. See grit#130.
+// roles are checked against that organization.
 func (s *RoleService) NameTaken(ctx context.Context, name string) (bool, error) {
 	return s.NameTakenFor(ctx, "", name)
 }

@@ -155,7 +155,7 @@ func TestTheConstraintIsInTheDatabase(t *testing.T) {
 // Two organizations on the same gateway can each receive a delivery with the
 // reference "INV-001", because their accounts are their own. The key used to
 // be (provider, external_id), so the second was refused as a duplicate it is
-// not, and a payment went unrecorded. See grit#138.
+// not, and a payment went unrecorded.
 func TestTwoTenantsCanReceiveTheSameReference(t *testing.T) {
 	db := newDedupDB(t)
 

@@ -203,7 +203,7 @@ func EnsureSQLHistory(db *gorm.DB) error {
 // grit_sql_migrations does not exist" and every checked-in pair is skipped by
 // that run, on a database that otherwise looks correctly migrated. The pairs
 // are the ones AutoMigrate cannot express, so the ones missed are triggers,
-// backfills and extensions (grit#189).
+// backfills and extensions.
 //
 // Dropping first rather than only ensuring, because --fresh means an empty
 // database: a driver whose DropAll leaves this table behind would otherwise
