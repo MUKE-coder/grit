@@ -123,7 +123,7 @@ type Options struct {
 // DefaultVersion is the fallback string written into scaffolded README/docs
 // when Options.Version is empty. Kept in sync with cmd/grit/main.go's
 // version variable on release.
-const DefaultVersion = "3.585.0"
+const DefaultVersion = "3.586.0"
 
 // Normalize maps legacy boolean flags to the new Architecture enum.
 // Call this after constructing Options from CLI flags.
@@ -688,6 +688,11 @@ func Run(opts Options) error {
 	if err := writeScanFiles(root, opts); err != nil {
 		return err
 	}
+	// AGENTS.md, CLAUDE.md and .agents/skills, so an agent opening this
+	// project knows the generator exists before it hand-writes CRUD.
+	if err := writeAgentSkillsFiles(root, opts); err != nil {
+		return err
+	}
 	// The browser half of realtime: one shared socket, reconnection, and
 	// the React Query bindings. The hub has shipped for a long time with
 	// nothing on the client able to consume it.
@@ -1019,6 +1024,11 @@ func RunSingle(opts Options) error {
 	// re-encode destroys a payload in a JPEG, PNG or WebP, and this is what
 	// covers every other type.
 	if err := writeScanFiles(root, opts); err != nil {
+		return err
+	}
+	// AGENTS.md, CLAUDE.md and .agents/skills, so an agent opening this
+	// project knows the generator exists before it hand-writes CRUD.
+	if err := writeAgentSkillsFiles(root, opts); err != nil {
 		return err
 	}
 	if err := writeStorageFiles(root, opts); err != nil {

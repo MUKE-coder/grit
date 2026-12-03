@@ -23,6 +23,43 @@ Also worth knowing:
 ---
 
 
+## v3.586.0 - December 3, 2026
+
+### Every new project ships its own agent skills, and the authenticated read path stops querying the users table
+
+Laravel shipped a Go framework on 2 December. Building the same contact application in both, with the same feature goal, found four defects here and one thing they do better. This is all of it.
+
+#### Agent skills, in the project
+
+`grit new` now writes `AGENTS.md`,{" "} `CLAUDE.md` and eight skills under{" "} `.agents/skills/`: generating resources, database and models, auth and permissions, the API and validation, the admin panel, testing, the frontend and background work. They are shape-aware, because the honest answer to "where does this file go" differs between single, double and triple, and an agent told the wrong layout writes into directories that are not compiled.
+
+The first thing the first skill says is that{" "} `grit generate resource` exists. An agent that does not know it writes 600 lines of CRUD by hand, which is what happened in the comparison. 13 KB across eight skills, against 41 KB across seven in the framework this was measured against.
+
+#### The users table was queried on every authenticated request
+
+`internal/middleware/auth.go` ran{" "} `SELECT * FROM users WHERE id = ?` on every request that carried a token. Measured on a paginated read of a thousand rows, the authenticated route peaked at 265 requests a second while the same binary served 1,803 on a route with no auth. That one query was the whole difference.
+
+The row is now cached for five seconds, which bounds how long a disabled account keeps working, and three things shorten that bound: an explicit invalidation, the authz generation counter (so a role change on any replica drops it), and session revocation, which is checked before any of this and is not cached at all. `GRIT_USER_CACHE=off` restores the old behaviour.
+
+#### The generator wrote a resource into a directory that does not compile
+
+In a single-architecture project the Go module is{" "} `api/`, which holds both `go.mod` and{" "} `internal/`. Running{" "} `grit generate resource` from there matched the "single app" fallback and returned `api/`{" "} as the project root, one level below the real one.{" "} `grit.json` was never read, the architecture fell back to triple, and a whole resource landed in{" "} `api/apps/api/internal/`, a tree no Go module compiles. It reported success.
+
+The canonical marker now wins: `grit.json` is looked for across the whole walk up before any shape fallback is considered.
+
+#### Comments that cost tokens and said nothing
+
+Generated code is read by an agent on every task, in every project. The generated policy file was 68 lines of which 52 were comments, and its executable body was empty: three worked examples of a rule, written out in full as commented code. It is 29 lines now, with one example.
+
+Also gone from generated code: version archaeology. "before v3.450.0 nothing did on this path" and "(review 2.4)" mean something in this repository and nothing at all in a user's project, where there is no review 2.4 to look up.
+
+#### Smaller
+
+- The tracing settings are in `.env` at last.{" "} `internal/tracing` has shipped for a long time and reads `OTEL_EXPORTER_OTLP_ENDPOINT`,{" "} `OTEL_SERVICE_NAME` and{" "} `OTEL_TRACES_SAMPLER_ARG`, none of which appeared anywhere a developer would look. A capability nobody can see is a capability nobody uses.
+- The generator printed `apps/api/...` paths for a seeder it wrote to `api/...`, and told a single project to run `go build ./...` from a root where that command fails.
+- `authz.Generation()` is exported, so another package can hang a cache off the same counter and have a role change drop it too.
+
+
 ## v3.585.0 - December 1, 2026
 
 ### Upload scanning: a renamed executable is caught by its bytes

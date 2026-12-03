@@ -27,7 +27,14 @@ func (g *Generator) WriteSeeder(opts SeederOptions) error {
 	if err := g.injectSeederCall(names); err != nil {
 		return fmt.Errorf("registering seeder: %w", err)
 	}
-	fmt.Printf("  ✓ apps/api/internal/database/%s_seeder.go\n", names.PluralKebab)
+	// The real path, not a hardcoded apps/api. In a single-architecture
+	// project the Go module is api/, so this line named a file that does not
+	// exist and sent whoever read it to the wrong directory.
+	shown := path
+	if rel, err := filepath.Rel(g.Root, path); err == nil {
+		shown = rel
+	}
+	fmt.Printf("  ✓ %s\n", filepath.ToSlash(shown))
 	return nil
 }
 

@@ -337,6 +337,21 @@ var (
 // Share makes Invalidate reach every replica through the database they share,
 // and makes each replica drop its cache within a second of another's change.
 // Call it once at start-up, before serving.
+// Generation is the current cache generation. It changes whenever Invalidate
+// runs, so another package can hang its own cache off the same counter and
+// have a role change drop that cache too. The auth middleware's user cache
+// does exactly that.
+// A plain atomic load, with no cross-replica poll.
+//
+// Checking the shared watch here was a mistake: Watch.Changed takes a mutex,
+// and this runs on every authenticated request, so it put one global lock on
+// the hot path and cost more throughput than the query it was helping to
+// remove. GrantsFor already polls the watch on the same request, so another
+// replica's change is still picked up within the watch interval.
+func Generation() uint64 {
+	return generation.Load()
+}
+
 func Share(db *gorm.DB) {
 	sharedDB = db
 	sharedWatch = cluster.NewWatch(db, "authz", time.Second)

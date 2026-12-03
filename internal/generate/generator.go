@@ -742,7 +742,7 @@ func (g *Generator) Run() error {
 
 	fmt.Printf("  Next steps:\n")
 	if g.Architecture == "single" {
-		fmt.Printf("    1. go build ./...\n")
+		fmt.Printf("    1. cd api && go build ./...\n")
 	} else {
 		fmt.Printf("    1. cd apps/api && go build ./...\n")
 	}
@@ -817,21 +817,39 @@ func findProjectRoot() (string, error) {
 		return "", fmt.Errorf("getting working directory: %w", err)
 	}
 
-	for {
-		// grit.json is the canonical project marker
-		if fileExists(filepath.Join(dir, "grit.json")) {
-			return dir, nil
+	// grit.json first, across the whole walk, before any fallback is
+	// considered.
+	//
+	// Ordering, not preference. These checks used to run together at each
+	// level, and in a single-architecture project the Go module is api/,
+	// which holds both go.mod and internal/. Running this command from there
+	// matched the "single app" fallback and returned api/ as the project
+	// root, one directory below the real one. grit.json was never read, the
+	// architecture fell back to triple, and a whole resource was written into
+	// api/apps/api/internal: a tree no Go module compiles. The command
+	// reported success.
+	for d := dir; ; {
+		if fileExists(filepath.Join(d, "grit.json")) {
+			return d, nil
 		}
-		// Fallback: monorepo markers
+		parent := filepath.Dir(d)
+		if parent == d {
+			break
+		}
+		d = parent
+	}
+
+	// No grit.json anywhere above: a project from before it existed, or a
+	// directory that is not a Grit project at all. Fall back to the shape
+	// markers.
+	for {
 		if fileExists(filepath.Join(dir, "docker-compose.yml")) ||
 			fileExists(filepath.Join(dir, "turbo.json")) {
 			return dir, nil
 		}
-		// Fallback: single app (go.mod + internal/ at root)
 		if fileExists(filepath.Join(dir, "go.mod")) && dirExists(filepath.Join(dir, "internal")) {
 			return dir, nil
 		}
-		// Fallback: monorepo with apps/api
 		if fileExists(filepath.Join(dir, "apps", "api", "go.mod")) {
 			return dir, nil
 		}

@@ -91,6 +91,127 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.586.0 */}
+            <div className="mb-12" id="v3.586.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.586.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 3, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Every new project ships its own agent skills, and the
+                authenticated read path stops querying the users table</h3>
+
+                <p>
+                  Laravel shipped a Go framework on 2 December. Building the
+                  same contact application in both, with the same feature
+                  goal, found four defects here and one thing they do better.
+                  This is all of it.
+                </p>
+
+                <h4>Agent skills, in the project</h4>
+                <p>
+                  <code>grit new</code> now writes <code>AGENTS.md</code>,{" "}
+                  <code>CLAUDE.md</code> and eight skills under{" "}
+                  <code>.agents/skills/</code>: generating resources, database
+                  and models, auth and permissions, the API and validation,
+                  the admin panel, testing, the frontend and background work.
+                  They are shape-aware, because the honest answer to &quot;where
+                  does this file go&quot; differs between single, double and
+                  triple, and an agent told the wrong layout writes into
+                  directories that are not compiled.
+                </p>
+                <p>
+                  The first thing the first skill says is that{" "}
+                  <code>grit generate resource</code> exists. An agent that
+                  does not know it writes 600 lines of CRUD by hand, which is
+                  what happened in the comparison. 13 KB across eight skills,
+                  against 41 KB across seven in the framework this was measured
+                  against.
+                </p>
+
+                <h4>The users table was queried on every authenticated request</h4>
+                <p>
+                  <code>internal/middleware/auth.go</code> ran{" "}
+                  <code>SELECT * FROM users WHERE id = ?</code> on every
+                  request that carried a token. Measured on a paginated read of
+                  a thousand rows, the authenticated route peaked at 265
+                  requests a second while the same binary served 1,803 on a
+                  route with no auth. That one query was the whole difference.
+                </p>
+                <p>
+                  The row is now cached for five seconds, which bounds how long
+                  a disabled account keeps working, and three things shorten
+                  that bound: an explicit invalidation, the authz generation
+                  counter (so a role change on any replica drops it), and
+                  session revocation, which is checked before any of this and
+                  is not cached at all. <code>GRIT_USER_CACHE=off</code> restores
+                  the old behaviour.
+                </p>
+
+                <h4>The generator wrote a resource into a directory that does not compile</h4>
+                <p>
+                  In a single-architecture project the Go module is{" "}
+                  <code>api/</code>, which holds both <code>go.mod</code> and{" "}
+                  <code>internal/</code>. Running{" "}
+                  <code>grit generate resource</code> from there matched the
+                  &quot;single app&quot; fallback and returned <code>api/</code>{" "}
+                  as the project root, one level below the real one.{" "}
+                  <code>grit.json</code> was never read, the architecture fell
+                  back to triple, and a whole resource landed in{" "}
+                  <code>api/apps/api/internal/</code>, a tree no Go module
+                  compiles. It reported success.
+                </p>
+                <p>
+                  The canonical marker now wins: <code>grit.json</code> is
+                  looked for across the whole walk up before any shape fallback
+                  is considered.
+                </p>
+
+                <h4>Comments that cost tokens and said nothing</h4>
+                <p>
+                  Generated code is read by an agent on every task, in every
+                  project. The generated policy file was 68 lines of which 52
+                  were comments, and its executable body was empty: three
+                  worked examples of a rule, written out in full as commented
+                  code. It is 29 lines now, with one example.
+                </p>
+                <p>
+                  Also gone from generated code: version archaeology. &quot;before
+                  v3.450.0 nothing did on this path&quot; and &quot;(review
+                  2.4)&quot; mean something in this repository and nothing at
+                  all in a user&apos;s project, where there is no review 2.4 to
+                  look up.
+                </p>
+
+                <h4>Smaller</h4>
+                <ul>
+                  <li>
+                    The tracing settings are in <code>.env</code> at last.{" "}
+                    <code>internal/tracing</code> has shipped for a long time
+                    and reads <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>,{" "}
+                    <code>OTEL_SERVICE_NAME</code> and{" "}
+                    <code>OTEL_TRACES_SAMPLER_ARG</code>, none of which appeared
+                    anywhere a developer would look. A capability nobody can
+                    see is a capability nobody uses.
+                  </li>
+                  <li>
+                    The generator printed <code>apps/api/...</code> paths for a
+                    seeder it wrote to <code>api/...</code>, and told a single
+                    project to run <code>go build ./...</code> from a root where
+                    that command fails.
+                  </li>
+                  <li>
+                    <code>authz.Generation()</code> is exported, so another
+                    package can hang a cache off the same counter and have a
+                    role change drop it too.
+                  </li>
+                </ul>
+              </div>
+            </div>
+
             {/* v3.585.0 */}
             <div className="mb-12" id="v3.585.0">
               <div className="flex items-center gap-3 mb-4">

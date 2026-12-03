@@ -571,6 +571,14 @@ AI_GATEWAY_URL=https://ai-gateway.vercel.sh/v1
 # Two-Factor Authentication (TOTP)
 TOTP_ISSUER=%s
 
+# Observability — OpenTelemetry tracing
+# Off until an endpoint is set. With one, every request, database query,
+# cache lookup, outgoing HTTP call and queued job is a span, and the trace
+# goes wherever you point it: Sentry, Grafana, Jaeger, Honeycomb, Datadog.
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+#   OTEL_SERVICE_NAME=your-service        defaults to APP_NAME
+#   OTEL_TRACES_SAMPLER_ARG=0.1           0.0 to 1.0; 1.0 in dev, 0.1 otherwise
+
 # Observability — Pulse performance monitoring dashboard
 # Pulse refuses to mount in APP_ENV=production with the literal default
 # password "pulse" — the value below is generated at scaffold time so the
@@ -811,6 +819,13 @@ AI_GATEWAY_URL=https://ai-gateway.vercel.sh/v1
 
 # ─── TOTP (Two-Factor Authentication) ────────────────
 TOTP_ISSUER=%s
+
+# ─── Observability (OpenTelemetry tracing) ───────────
+# Off until an endpoint is set. Then every request, query, cache lookup,
+# outgoing call and job is a span. Sentry, Grafana, Jaeger, Honeycomb.
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+#   OTEL_SERVICE_NAME=your-service        defaults to APP_NAME
+#   OTEL_TRACES_SAMPLER_ARG=0.1           0.0 to 1.0
 
 # ─── Observability (Pulse) ────────────────────────────
 PULSE_ENABLED=true
