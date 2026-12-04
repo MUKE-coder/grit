@@ -34,6 +34,11 @@ const checks: { name: string; level: string; what: string }[] = [
     what: 'A resource references a user and is scoped to nobody, so every signed-in caller sees every row. Sometimes that is right, which is why it is a question.',
   },
   {
+    name: 'tenant-package-missing',
+    level: 'error',
+    what: 'A model embeds tenant.Owned and the project has no internal/tenant to declare it, so nothing builds. Install the multitenant plugin, or take the embed off.',
+  },
+  {
     name: 'tenant-shared-resource',
     level: 'warning',
     what: 'The multitenant plugin is installed and a resource has no tenant.Owned, so its rows are shared across organizations.',
@@ -209,7 +214,7 @@ export default function DoctorPage() {
 
               <CodeBlock terminal code={`$ grit doctor
 
-  35 checks over 0 resource(s)
+  36 checks over 0 resource(s)
 
   ✓ Nothing to report.`} />
 
@@ -228,7 +233,7 @@ export default function DoctorPage() {
 
               <CodeBlock terminal code={`$ grit doctor
 
-  35 checks over 10 resource(s)
+  36 checks over 10 resource(s)
 
   ✗ Product has encrypted fields, and FIELD_ENCRYPTION_KEY is not set in .env, so they are stored in the clear
       set FIELD_ENCRYPTION_KEY to 32 random bytes (openssl rand -base64 32), or set it in the deployment's environment

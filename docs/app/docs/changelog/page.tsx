@@ -91,6 +91,57 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.590.0 */}
+            <div className="mb-12" id="v3.590.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.590.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 4, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>--tenant-owned without the plugin stopped the build, and said so in the Go toolchain&apos;s words</h3>
+
+                <p>
+                  <code>--tenant-owned</code> embeds{' '}
+                  <code>tenant.Owned</code>, and the package that declares it
+                  comes from the multitenant plugin. Generated into a project
+                  without that plugin, the model imported a package that was not
+                  there, so nothing built. The error named neither the flag nor
+                  the model:
+                </p>
+                <pre>
+                  <code>
+                    internal\models\label.go:9:2: package keep/internal/tenant
+                    is not in std
+                  </code>
+                </pre>
+                <p>
+                  An import path whose first element has no dot in it is looked
+                  for in the standard library, so a missing project package
+                  reports as a missing standard one, with a path inside the Go
+                  toolchain&apos;s own source tree. Reported from a real project
+                  whose only symptom was that <code>grit migrate</code> would
+                  not run.
+                </p>
+                <p>
+                  <code>grit generate resource</code> now refuses the
+                  combination before it writes anything, and names the command
+                  that fixes it:{' '}
+                  <code>grit plugin add multitenant</code>. The check is for the
+                  package the generated code imports rather than for a plugin
+                  entry somewhere, because the package is what the build needs.
+                </p>
+                <p>
+                  For a project that already has it, there is a new doctor
+                  check. <code>tenant-package-missing</code> is an error, names
+                  the resource, and gives the two ways out: install the plugin,
+                  or take the embed off the model. That makes 36 checks.
+                </p>
+              </div>
+            </div>
+
             {/* v3.589.0 */}
             <div className="mb-12" id="v3.589.0">
               <div className="flex items-center gap-3 mb-4">

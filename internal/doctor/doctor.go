@@ -70,6 +70,9 @@ var checks = []struct {
 	{"owned-resource-unscoped", checkOwnedScoping},
 	{"owner-settable-from-body", checkOwnerFromBody},
 	{"resource-could-be-owned", checkUnownedUserResource},
+	// The opposite case, and the one that does not build at all: a model
+	// embeds tenant.Owned in a project that has no internal/tenant.
+	{"tenant-package-missing", checkTenantPackageMissing},
 	{"tenant-shared-resource", checkTenantOwned},
 	{"tenant-middleware-missing", checkTenantMiddleware},
 	{"database-not-durable", checkDatabaseProvider},
@@ -620,6 +623,32 @@ func checkUnownedUserResource(p *project) []Finding {
 			Resource: name,
 			Message:  "references a user but is not scoped to one: every signed-in caller sees every row",
 			Fix:      "if each row belongs to its user, regenerate with --owned-by user; if the resource is shared, nothing to do",
+		})
+	}
+	return out
+}
+
+// A model that embeds tenant.Owned in a project with no internal/tenant does
+// not compile, and the error says nothing about the model: the Go toolchain
+// reports "package <module>/internal/tenant is not in std", because an import
+// path whose first element has no dot in it is looked for in the standard
+// library. grit generate refuses the combination now; this is for a project
+// that already has it, where the only visible symptom is that grit migrate and
+// every build fail.
+func checkTenantPackageMissing(p *project) []Finding {
+	if p.hasTenant {
+		return nil
+	}
+	var out []Finding
+	for _, name := range p.resources {
+		if !p.models[name].TenantOwned {
+			continue
+		}
+		out = append(out, Finding{
+			Level:    "error",
+			Resource: name,
+			Message:  "embeds tenant.Owned but this project has no internal/tenant, so it does not build",
+			Fix:      "run grit plugin add multitenant, which supplies the package, or take tenant.Owned off the model and regenerate",
 		})
 	}
 	return out

@@ -23,6 +23,11 @@ func TestAutoFieldOnATenantOwnedResourceCountsPerOrganization(t *testing.T) {
 	}
 	def.TenantOwned = true
 
+	// --tenant-owned is refused without the package that declares tenant.Owned,
+	// which is the multitenant plugin's: a project without it would get a model
+	// that cannot compile.
+	writeTestFile(t, filepath.Join(root, "apps", "api", "internal", "tenant", "tenant.go"), "package tenant\n")
+
 	g := newTestGenerator(root, module, def)
 	if err := g.Run(); err != nil {
 		t.Fatalf("Generator.Run(): %v", err)

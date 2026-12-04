@@ -333,6 +333,36 @@ func TestTenantPluginWithAnUnscopedResource(t *testing.T) {
 	}
 }
 
+// tenant.Owned with no internal/tenant to declare it. The project does not
+// build, and the Go error points at the toolchain's own source directory rather
+// than at the model, so there is nothing in it to search for.
+func TestTenantOwnedModelWithoutThePlugin(t *testing.T) {
+	model := strings.Replace(cleanProject()["apps/api/internal/models/invoice.go"],
+		"type Invoice struct {\n", "type Invoice struct {\n\ttenant.Owned\n", 1)
+	report := run(t, map[string]string{"apps/api/internal/models/invoice.go": model})
+
+	found := fired(report, "tenant-package-missing")
+	if len(found) != 1 || found[0].Resource != "Invoice" || found[0].Level != "error" {
+		t.Fatalf("want one error for Invoice, got %+v", found)
+	}
+	if !strings.Contains(found[0].Fix, "plugin add multitenant") {
+		t.Errorf("the fix does not name the command that supplies the package: %q", found[0].Fix)
+	}
+
+	// With the package there, this is somebody else's problem.
+	report = run(t, map[string]string{
+		"apps/api/internal/models/invoice.go": model,
+		"apps/api/internal/tenant/tenant.go":  "package tenant\n",
+	})
+	if found := fired(report, "tenant-package-missing"); len(found) != 0 {
+		t.Fatalf("reported with internal/tenant present: %+v", found)
+	}
+	// And a project with neither says nothing at all.
+	if found := fired(run(t, nil), "tenant-package-missing"); len(found) != 0 {
+		t.Fatalf("reported in a project with no tenant-owned model: %+v", found)
+	}
+}
+
 func TestPIIColumnLeftInTheClear(t *testing.T) {
 	model := strings.Replace(cleanProject()["apps/api/internal/models/invoice.go"],
 		"\tUserID string", "\tSSN    string                 `json:\"ssn\"`\n\tUserID string", 1)

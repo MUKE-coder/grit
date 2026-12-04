@@ -88,3 +88,43 @@ func TestTenantOwnedComposesWithTreeAndOwnedBy(t *testing.T) {
 		t.Error("ownership was dropped when combined with --tenant-owned")
 	}
 }
+
+// The flag has a prerequisite, and until v3.590.0 nothing said so.
+//
+// tenant.Owned is declared in internal/tenant, which the multitenant plugin
+// writes. Generated into a project without the plugin, the model imported a
+// package that was not there and the project stopped building, with an error
+// from the Go toolchain that mentions neither the flag nor the model:
+// "package keep/internal/tenant is not in std". Reported from a real project
+// whose only symptom was that grit migrate would not run.
+func TestTenantOwnedNeedsThePluginThatSuppliesThePackage(t *testing.T) {
+	const module = "keep/apps/api"
+	root := setupMinimalProject(t, module)
+
+	def, err := ParseInlineFields("Label", "name:string")
+	if err != nil {
+		t.Fatalf("ParseInlineFields: %v", err)
+	}
+	def.TenantOwned = true
+	g := newTestGenerator(root, module, def)
+
+	err = g.checkFlagCombinations()
+	if err == nil {
+		t.Fatal("--tenant-owned was accepted in a project with no internal/tenant, which " +
+			"generates a model that cannot compile")
+	}
+	// The message has to name the thing to run. The Go error it replaces named
+	// a path inside the toolchain's own source tree.
+	for _, want := range []string{"multitenant", "internal/tenant", "tenant.Owned"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not mention %q:\n%s", want, err)
+		}
+	}
+
+	// And with the plugin installed it is allowed, which is the whole point of
+	// checking for the package rather than for a flag somewhere.
+	writeTestFile(t, filepath.Join(root, "apps", "api", "internal", "tenant", "tenant.go"), "package tenant\n")
+	if err := g.checkFlagCombinations(); err != nil {
+		t.Errorf("--tenant-owned refused with the package present: %v", err)
+	}
+}

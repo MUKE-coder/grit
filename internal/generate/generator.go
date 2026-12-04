@@ -1198,5 +1198,17 @@ func (g *Generator) checkFlagCombinations() error {
 			"anonymous and unscoped, so marking a resource confidential and then publishing " +
 			"it hands every row to the internet")
 	}
+	// --tenant-owned embeds tenant.Owned, and the package that declares it comes
+	// from the multitenant plugin. Without the plugin the model imports a
+	// package that is not there, so the project stops building, and the error
+	// names the Go toolchain rather than this command: "package
+	// keep/internal/tenant is not in std". Nothing said the flag had a
+	// prerequisite until the build broke.
+	if g.Definition.TenantOwned && !fileExists(filepath.Join(g.APIRoot(), "internal", "tenant", "tenant.go")) {
+		return fmt.Errorf("--tenant-owned needs the multitenant plugin, which is what " +
+			"supplies internal/tenant: the model embeds tenant.Owned, so without that " +
+			"package the project will not build. Run `grit plugin add multitenant` first, " +
+			"or generate the resource without --tenant-owned")
+	}
 	return g.Definition.checkRetention()
 }
