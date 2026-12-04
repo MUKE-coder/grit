@@ -378,16 +378,13 @@ func repairStorageFallbackSource(src string) (string, []string, []string) {
 }
 
 const (
-	appURLFunc = "// resolveAppURL reads APP_URL and says so when it names a different port from\n" +
-		"// the one the server is about to listen on.\n" +
+	appURLFunc = "// resolveAppURL reads APP_URL and says so when it names a different port from the\n" +
+		"// one the server is about to listen on.\n" +
 		"//\n" +
-		"// APP_URL is where the outside world reaches this app, so behind a proxy it is\n" +
-		"// https://shop.example.com while the server listens on 8080, and that is\n" +
-		"// correct. On localhost it is not: a local APP_URL whose port disagrees with\n" +
-		"// APP_PORT is always a mistake, and a silent one. Every URL built from it is\n" +
-		"// wrong, which with STORAGE_DRIVER=local means every uploaded file's URL points\n" +
-		"// at a port where nothing is listening, and the symptom is an image that does\n" +
-		"// not load rather than anything that mentions APP_URL.\n" +
+		"// Behind a proxy a different host is correct. On localhost a disagreeing port is\n" +
+		"// always a mistake, and a silent one: with STORAGE_DRIVER=local every uploaded\n" +
+		"// file's URL then points at a port where nothing is listening, and the symptom is\n" +
+		"// an image that does not load.\n" +
 		"func resolveAppURL(port string) string {\n" +
 		"	appURL := getEnv(\"APP_URL\", \"http://localhost:8080\")\n" +
 		"	u, err := url.Parse(appURL)\n" +

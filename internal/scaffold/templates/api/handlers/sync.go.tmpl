@@ -20,10 +20,8 @@ import (
 	"{{MODULE}}/internal/sync"
 )
 
-// SyncHandler implements /api/sync/push and /api/sync/pull. The push
-// endpoint applies a batch of client changes with per-change version
-// checking; the pull endpoint streams server-side updates since a
-// caller-supplied cursor.
+// SyncHandler implements /api/sync/push and /api/sync/pull. Push applies a batch of client
+// changes with per-change version checking; pull streams updates since a cursor.
 type SyncHandler struct {
 	DB       *gorm.DB
 	Registry *sync.Registry
@@ -34,9 +32,8 @@ func NewSyncHandler(db *gorm.DB, reg *sync.Registry) *SyncHandler {
 	return &SyncHandler{DB: db, Registry: reg}
 }
 
-// PushChange is one entry in a /api/sync/push batch. Op is one of
-// "create" / "update" / "delete". Version is the version the client
-// believes the server has — mismatches surface as VERSION_CONFLICT.
+// PushChange is one entry in a /api/sync/push batch. Op is "create", "update" or "delete".
+// Version is the version the client believes the server has; a mismatch is a VERSION_CONFLICT.
 type PushChange struct {
 	Op      string                 `json:"op"`
 	Model   string                 `json:"model"`
@@ -45,9 +42,8 @@ type PushChange struct {
 	Data    map[string]interface{} `json:"data"`
 }
 
-// PushResult is the per-change result returned in the same order as
-// the input batch. On VERSION_CONFLICT, ServerVersion + ServerData
-// carry the current server state so the client can build a merge UI.
+// PushResult is the per-change result, in the order the batch arrived. On VERSION_CONFLICT,
+// ServerVersion and ServerData carry the current state so the client can offer a merge.
 type PushResult struct {
 	OK            bool        `json:"ok"`
 	Code          string      `json:"code,omitempty"`
@@ -56,17 +52,8 @@ type PushResult struct {
 	ServerData    interface{} `json:"server_data,omitempty"`
 	NewVersion    int         `json:"new_version,omitempty"`
 
-	// Retryable says whether sending this same change again could ever
-	// succeed. Nil means the server did not say, which is what an older
-	// server looks like to a newer client.
-	//
-	// It is here rather than in a table of codes inside each client because
-	// the server is the only thing that knows what its own hooks answer. An
-	// entitlement guard refusing a row because the plan does not cover it is
-	// permanent for an unchanged payload, and no list compiled into a desktop
-	// build could know that code exists.
-	//
-	// A client that ignores the field keeps the behaviour it has.
+	// Retryable says whether sending this same change again could ever succeed. Nil means the
+	// server did not say, which is what an older server looks like to a newer client.
 	Retryable *bool `json:"retryable,omitempty"`
 }
 
@@ -96,10 +83,8 @@ type SyncPushRequest struct {
 	Changes []PushChange `json:"changes"`
 }
 
-// MaxPushChanges is the most changes one push may carry. The sync clients Grit
-// ships send their outbox in pushes of this size. An unbounded push of 20,000
-// changes was one request running 60,000 queries, which the client gave up on
-// and sent again.
+// MaxPushChanges is the most changes one push may carry. The sync clients Grit ships send
+// their outbox in pushes of this size.
 const MaxPushChanges = 500
 
 // Push handles POST /api/sync/push. Each change is applied
@@ -123,14 +108,9 @@ func (h *SyncHandler) Push(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"results": results})
 }
 
-// rows is the service every query below goes through. Built per request because
-// it is one field and a struct literal, and because building it here means the
-// wiring in routes.go did not have to change.
-//
-// It takes destinations rather than models: this handler syncs whatever the
-// project registered, so the type is the registry's and the reflection is this
-// file's. What the service owns is the keyset pagination a pull depends on and
-// what a save may touch. See internal/services/sync.go.
+// rows is the service every query below goes through. It takes destinations rather than
+// models, because this handler syncs whatever the project registered. What the service owns
+// is the keyset pagination a pull depends on. See internal/services/sync.go.
 func (h *SyncHandler) rows() *services.SyncService {
 	return &services.SyncService{DB: h.DB}
 }
@@ -139,9 +119,8 @@ func (h *SyncHandler) rows() *services.SyncService {
 // then id, read with one query per model rather than one per change.
 type currentRows map[string]map[string]interface{}
 
-// loadCurrent reads the rows the push's updates and deletes name. A row it did
-// not load is read by its change, so a failed preload costs queries, not
-// correctness.
+// loadCurrent reads the rows the push's updates and deletes name, one query per model. A row
+// it did not load is read by its change, so a failed preload costs queries, not correctness.
 func (h *SyncHandler) loadCurrent(c *gin.Context, changes []PushChange) currentRows {
 	ids := map[string][]string{}
 	for _, ch := range changes {
@@ -196,9 +175,8 @@ func syncIdentifier(data map[string]interface{}, id string) string {
 	return id
 }
 
-// syncFault logs why the server could not apply a change and returns what the
-// client is told instead. A database error names tables, columns and
-// constraints, and the push result goes back to the device that sent it.
+// syncFault logs why the server could not apply a change and returns what the client is told
+// instead, because a database error names tables, columns and constraints.
 func syncFault(c *gin.Context, ch PushChange, err error, message string) string {
 	log.Printf("sync push %s %s %s | id=%s: %v", ch.Op, ch.Model, ch.ID, c.GetString("request_id"), err)
 	return message
@@ -210,32 +188,26 @@ func (h *SyncHandler) applyChange(c *gin.Context, ch PushChange, rows currentRow
 		return PushResult{OK: false, Code: "UNKNOWN_MODEL", Message: err.Error()}.Permanent()
 	}
 	policy := h.Registry.PolicyFor(ch.Model)
-	// A model the server authors: the client is told rather than the write
-	// being attempted and refused by a callback or a trigger, which is the
-	// same outcome reached with less said.
-	//
-	// Before the ownership and permission checks below, because the answer
-	// does not depend on who is asking: nobody pushes to a read_only model.
+	// A model the server authors: nobody pushes to a read_only model, so the answer does not
+	// depend on who is asking and this comes before the ownership checks.
 	if !policy.Writable() {
 		return PushResult{OK: false, Code: "READ_ONLY",
 			Message: ch.Model + " is registered " + policy.Mode + ": the server writes these rows, a client does not"}.Permanent()
 	}
-	// Enforced before the payload reaches a decoder: a field declared
-	// local_only is a promise it never leaves the device, and a promise kept
-	// only by well-behaved clients is not one.
+	// Enforced before the payload reaches a decoder: a field declared local_only is a promise it
+	// never leaves the device.
 	ch.Data = policy.StripLocalOnly(ch.Data)
 	// Fields the server owns: the row's id is the change's id, the version is the
 	// server's, and the timestamps are never the client's to set.
 	ch.Data = stripServerFields(ch.Data)
-	// The Go struct name (e.g. "Category") is the nicest entity label for the
-	// activity feed — offline edits should read the same as online ones.
+	// The Go struct name is the entity label the activity feed uses, so an offline edit reads the
+	// same as an online one.
 	entityType := reflect.TypeOf(proto).Elem().Name()
 
 	switch ch.Op {
 	case "create":
-		// Decode the client payload into a fresh model struct and insert.
-		// We trust the client-supplied ID (UUID) so the local outbox can
-		// keep referring to the same row after the server insert.
+		// Decode into a fresh model struct and insert. The client's id is trusted, so its outbox can
+		// keep referring to the same row.
 		obj := proto
 		if err := decodeInto(obj, ch.Data); err != nil {
 			return PushResult{OK: false, Code: "DECODE_ERROR", Message: err.Error()}.Permanent()
@@ -247,8 +219,7 @@ func (h *SyncHandler) applyChange(c *gin.Context, ch PushChange, rows currentRow
 		if err := h.rows().Create(c.Request.Context(), obj); err != nil {
 			return PushResult{OK: false, Code: "CREATE_FAILED", Message: syncFault(c, ch, err, "the server could not create the row")}.Transient()
 		}
-		// Mirror the online handler: emit a semantic activity row so offline
-		// creates surface in /system/activity, not just the raw audit log.
+		// Mirror the online handler, so an offline create surfaces in /system/activity.
 		services.LogCreate(h.DB, c, entityType, syncIdentifier(ch.Data, ch.ID), ch.ID, "")
 		return PushResult{OK: true, NewVersion: 1}
 
@@ -268,14 +239,11 @@ func (h *SyncHandler) applyChange(c *gin.Context, ch PushChange, rows currentRow
 		}
 		serverVersion := getIntField(current, "Version")
 		if serverVersion != ch.Version {
-			// The versions disagree. What happens next is the resource's
-			// declared policy, decided here rather than in the client, because
-			// a rule an old build can ignore is not a rule.
+			// The versions disagree, and what happens next is the resource's declared policy.
 			switch policy.Conflict {
 			case sync.ConflictServerWins:
-				// The client's change is dropped and it is told to take the
-				// server row. Reported distinctly from a conflict so the
-				// client can apply it without asking anyone.
+				// The client's change is dropped and it is told to take the server row, reported distinctly
+				// from a conflict so it can apply it without asking anyone.
 				return PushResult{
 					OK:            false,
 					Code:          "SERVER_WINS",
@@ -284,8 +252,7 @@ func (h *SyncHandler) applyChange(c *gin.Context, ch PushChange, rows currentRow
 					ServerData:    current,
 				}
 			case sync.ConflictClientWins:
-				// Fall through and overwrite. The version check was protecting
-				// nothing for this resource, and the author said so.
+				// Fall through and overwrite: the version check was protecting nothing for this resource.
 			default:
 				return PushResult{
 					OK:            false,
@@ -296,15 +263,9 @@ func (h *SyncHandler) applyChange(c *gin.Context, ch PushChange, rows currentRow
 				}
 			}
 		}
-		// Apply the update.
-		//
-		// Decode the client payload into a fresh, typed model struct rather than
-		// calling .Updates(ch.Data) directly. A raw map[string]interface{} hands
-		// nested values (a FileRef image, a FileRefs slice, a belongs-to relation
-		// object) straight to the DB driver, which cannot encode a Go map into a
-		// json column ("cannot find encode plan for OID 0") — the update fails and
-		// the offline outbox entry gets stuck forever. Decoding first routes those
-		// fields through their driver.Valuer implementations, exactly like create.
+		// Decode into a fresh, typed struct rather than calling Updates(ch.Data). A raw map hands
+		// nested values straight to the driver, which cannot encode a Go map into a json column;
+		// decoding routes them through their driver.Valuer implementations, as create does.
 		obj := current
 		if err := decodeInto(obj, ch.Data); err != nil {
 			return PushResult{OK: false, Code: "DECODE_ERROR", Message: err.Error()}.Permanent()
@@ -315,22 +276,11 @@ func (h *SyncHandler) applyChange(c *gin.Context, ch PushChange, rows currentRow
 		if !syncMayWrite(c, ch.Model, "edit", obj) {
 			return PushResult{OK: false, Code: "FORBIDDEN", Message: "you may not change who owns this row"}.Permanent()
 		}
-		// Set the new version here rather than leaving it to the BeforeUpdate
-		// hook, because for a full-struct Save the hook cannot win.
-		//
-		// The hook calls SetColumn("version", version + 1) and it does fire, but
-		// Save builds its SET clause from the struct's own fields, and the
-		// struct's Version value overwrites the expression. Seeding
-		// serverVersion here, as this line used to, therefore wrote the version
-		// back unchanged: the row stayed at v1 after every update, the response
-		// reported new_version 1 to match, and so a later push at v1 was accepted
-		// as current. Conflict detection, which is the whole point of the
-		// version, never fired once. The online update path is unaffected because
-		// it goes through Updates(map), where SetColumn does win.
+		// Set the new version here rather than leaving it to the BeforeUpdate hook. The hook calls
+		// SetColumn, but Save builds its SET clause from the struct's own fields and the struct's
+		// Version overwrites the expression, so the row would stay at v1 after every update.
 		setIntField(obj, "Version", serverVersion+1)
-		// Save writes every column (so cleared/zeroed fields persist) and runs the
-		// BeforeUpdate hook. Omit associations so the nested relation object is not
-		// upserted, and CreatedAt so the client can't rewind the original timestamp.
+		// Save writes every column, so cleared fields persist, and omits associations and CreatedAt.
 		if err := h.rows().Save(c.Request.Context(), obj); err != nil {
 			return PushResult{OK: false, Code: "UPDATE_FAILED", Message: syncFault(c, ch, err, "the server could not update the row")}.Transient()
 		}
@@ -342,7 +292,7 @@ func (h *SyncHandler) applyChange(c *gin.Context, ch PushChange, rows currentRow
 		current, err := h.current(c, rows, ch, proto)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				// Already gone — treat as success so the outbox can clear.
+				// Already gone, so this counts as success and the outbox can clear.
 				return PushResult{OK: true}
 			}
 			return PushResult{OK: false, Code: "INTERNAL_ERROR", Message: syncFault(c, ch, err, "the server could not read the row")}.Transient()
@@ -376,12 +326,8 @@ type SyncPolicyResponse struct {
 	Models map[string]sync.Policy `json:"models"`
 }
 
-// Policy handles GET /api/sync/policy.
-//
-// Clients configure themselves from this rather than from a generated copy.
-// A copy is a second thing to keep in sync, and an offline client running
-// last month's build against this month's conflict rules is exactly the
-// silent failure this whole feature exists to prevent.
+// Policy handles GET /api/sync/policy. Clients configure themselves from this rather than
+// from a generated copy, which would be a second thing to keep in step.
 func (h *SyncHandler) Policy(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": SyncPolicyResponse{Models: h.Registry.Policies()}})
 }
@@ -414,9 +360,8 @@ func (h *SyncHandler) Pull(c *gin.Context) {
 		return
 	}
 
-	// Who reads what. A holder of <model>.view reads the table; anybody else
-	// reads only the rows they own, and only from a table whose rows have owners.
-	// Before this, any signed-in account pulled every row of every synced table.
+	// Who reads what: a holder of <model>.view reads the table, anybody else reads only the rows
+	// they own, and only from a table whose rows have owners.
 	seeAll := syncGranted(c, model, "view")
 	if _, owned := proto.(ownedRow); !seeAll && !owned {
 		respond.Fail(c, respond.CodeForbidden, "you do not have permission to read " + model)
@@ -427,9 +372,8 @@ func (h *SyncHandler) Pull(c *gin.Context) {
 	sliceType := reflect.SliceOf(reflect.TypeOf(proto).Elem())
 	results := reflect.New(sliceType)
 
-	// Where this page starts. The cursor is the request's, so it is parsed here;
-	// how a page is read from it is the service's, and the reasons it is keyset
-	// rather than ordered by a computed column are written there.
+	// Where this page starts. The cursor is the request's, so it is parsed here; how a page is
+	// read from it is the service's.
 	var since time.Time
 	var afterID string
 	if sinceStr != "" {
@@ -598,9 +542,7 @@ func getIntField(obj interface{}, name string) int {
 	return int(f.Int())
 }
 
-// setIntField sets an int field on a struct via reflection. Used to seed
-// Version before an update save so the BeforeUpdate hook bumps from the
-// server's value rather than whatever the client happened to send.
+// setIntField sets an int field by reflection, used to seed Version before a save.
 func setIntField(obj interface{}, name string, value int) {
 	v := reflect.ValueOf(obj).Elem()
 	f := v.FieldByName(name)

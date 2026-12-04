@@ -23,9 +23,6 @@ import (
 	"{{MODULE}}/internal/services"
 )
 
-// ssoStateCookie carries the marshalled provider session plus the CSRF state
-// between the redirect out to the IdP and the callback. It is HttpOnly and
-// short-lived: it exists only for the seconds the user spends at the IdP.
 // externalIdentity is one person as an identity provider described them,
 // normalized so OIDC and SAML converge before any account is touched. Keeping
 // provisioning, identity linking and role mapping on this one shape means SAML
@@ -40,19 +37,20 @@ type externalIdentity struct {
 	Groups    []string
 }
 
+// ssoStateCookie carries the marshalled provider session plus the CSRF state
+// between the redirect out to the IdP and the callback. It is HttpOnly and
+// short-lived: it exists only for the seconds the user spends at the IdP.
 const ssoStateCookie = "grit_sso"
 
 // ssoCookiePath is deliberately "/api" rather than "/api/auth".
 //
-// The redirect out to the IdP and the return trip can legitimately arrive on
-// either the versioned path (/api/v1/auth/sso/...) or the unversioned alias
-// (/api/auth/sso/..., which is what gets registered in the IdP console). A
-// cookie scoped to /api/auth is not sent to /api/v1/auth/..., so scoping it
-// that tightly makes the flow work or break depending on which URL the caller
-// happened to use. The cookie is HttpOnly and lives `10 minutes, so the wider
-// path costs nothing.
+// The redirect out to the IdP and the return trip can arrive on either the
+// versioned path or the unversioned alias that gets registered in the IdP
+// console, and a cookie scoped to /api/auth is not sent to /api/v1/auth/....
+// The cookie is HttpOnly and lives ten minutes, so the wider path costs nothing.
 const ssoCookiePath = "/api"
 
+// SSOHandler serves SSO discovery, the login flow and the admin's connections.
 type SSOHandler struct {
 	DB          *gorm.DB
 	AuthService *services.AuthService
@@ -73,21 +71,18 @@ type SSODiscoverRequest struct {
 	Email string `json:"email" binding:"required,email"`
 }
 
-// Discover answers "should this email address use SSO, and if so where?".
+// Discover answers whether this email address should use SSO, and if so where.
 //
 // The login form calls it as the user submits their address. A miss is a normal
-// answer, not an error — most people at most apps sign in with a password.
+// answer and not an error.
 //
-//	POST /api/auth/sso/discover  {"email": "bob@acme.com"}
-//	200 {"data": {"sso": true, "slug": "acme", "name": "Acme Okta", "redirect_url": "..."}}
+// POST /api/auth/sso/discover  {"email": "bob@acme.com"}
+// 200 {"data": {"sso": true, "slug": "acme", "name": "Acme Okta", "redirect_url": "..."}}
 
-// sso, roles and users are the services this handler reads and writes through.
-// Built per request because each is one field and a struct literal, and because
-// building them here means the wiring in routes.go did not have to change.
-//
-// Which account an assertion belongs to, and what a connection is, are decisions
-// about data: see internal/services/sso.go. What follows decides what a refusal
-// says and which fields a request may set.
+// sso, roles and users are the services this handler reads and writes through,
+// built per request. Which account an assertion belongs to, and what a connection
+// is, are decisions about data: see internal/services/sso.go. What follows decides
+// what a refusal says and which fields a request may set.
 func (h *SSOHandler) sso() *services.SSOService {
 	return &services.SSOService{DB: h.DB}
 }
@@ -269,16 +264,14 @@ func (h *SSOHandler) Callback(c *gin.Context) {
 	}
 
 	if err := h.applyGroupRoles(c.Request.Context(), conn, user, ident); err != nil {
-		// Role mapping failing shouldn't strand a user who authenticated
-		// correctly — log it and let them in with whatever they already have.
+		// Role mapping failing should not strand a user who authenticated correctly: log
+		// it and let them in with whatever they already have.
 		log.Printf("sso %s: role mapping for %s: %v", slug, user.ID, err)
 	}
 
-	// The project's own hooks, with the connection and the asserted groups.
-	// This is where a multi-tenant app puts the person in the organisation
-	// the connection belongs to: applyGroupRoles above only writes platform
-	// roles, and an SSOConnection has no organisation of its own. See
-	// services/sso_hooks.go and grit#127.
+	// The project's own hooks, with the connection and the asserted groups. This is
+	// where a multi-tenant app puts the person in the organisation the connection
+	// belongs to, because applyGroupRoles above only writes platform roles.
 	services.RunSSOLoginHooks(c.Request.Context(), conn, user, ident.Groups)
 
 	// Reload so the token carries any role the mapping just assigned.
@@ -303,14 +296,14 @@ func (h *SSOHandler) Callback(c *gin.Context) {
 	c.Redirect(http.StatusTemporaryRedirect, h.Config.OAuthFrontendURL+"/auth/callback")
 }
 
-// resolveUser finds the account this login belongs to, provisioning one when
-// the connection allows it.
+// resolveUser finds the account this login belongs to, provisioning one when the
+// connection allows it.
 //
 // Order matters. The IdP subject is matched first because it is the only
-// identifier guaranteed stable — someone who changes their email at the IdP
-// must keep their account rather than silently getting a second one. Email is
-// the fallback, which is also how an existing password user gets linked to SSO
-// the first time their company turns it on.
+// identifier guaranteed stable: somebody who changes their email at the IdP keeps
+// their account rather than silently getting a second one. Email is the fallback,
+// which is also how an existing password user gets linked to SSO the first time
+// their company turns it on.
 func (h *SSOHandler) resolveUser(c *gin.Context, conn *models.SSOConnection, external externalIdentity) (*models.User, error) {
 	now := time.Now()
 	email := strings.ToLower(strings.TrimSpace(external.Email))
@@ -321,9 +314,8 @@ func (h *SSOHandler) resolveUser(c *gin.Context, conn *models.SSOConnection, ext
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", errSSOLinkedAccountMissing, err)
 		}
-		// The account must still be one this connection can vouch for. A link
-		// made before v3.217.0 could point anywhere, your own administrator
-		// included, and this is what stops such a link from working.
+		// The account must still be one this connection can vouch for. A link made before
+		// v3.217.0 could point anywhere, your own administrator included.
 		if !conn.OwnsEmail(user.Email) {
 			return nil, errSSOLinkedOutsideDomains
 		}
@@ -339,10 +331,10 @@ func (h *SSOHandler) resolveUser(c *gin.Context, conn *models.SSOConnection, ext
 		return nil, fmt.Errorf("%w: %w", errSSOLookupFailed, err)
 	}
 
-	// The customer's identity provider is trusted for the customer's domains
-	// and nothing else. Linking by email, and provisioning, used to take its
-	// word for any address: one customer's IdP admin could assert
-	// admin@yourapp.com and be signed in as your administrator.
+	// The customer's identity provider is trusted for the customer's domains and
+	// nothing else. Linking by email, and provisioning, used to take its word for any
+	// address: one customer's IdP admin could assert admin@yourapp.com and be signed
+	// in as your administrator.
 	if !conn.OwnsEmail(email) {
 		return nil, errSSOOutsideDomains
 	}
@@ -393,10 +385,9 @@ func (h *SSOHandler) resolveUser(c *gin.Context, conn *models.SSOConnection, ext
 	return user, nil
 }
 
-// Why resolveUser refuses a sign-in. They are errors rather than sentences, and
-// a failure underneath one is wrapped beside it: refuseSignIn logs the cause
-// and ssoRefusalMessage chooses what the login page says, so neither the
-// wording nor a database error travels up as the other.
+// Why resolveUser refuses a sign-in. Errors rather than sentences, and a failure
+// underneath one is wrapped beside it: refuseSignIn logs the cause and
+// ssoRefusalMessage chooses what the login page says.
 var (
 	errSSOLinkedAccountMissing = errors.New("sso: the linked account does not exist")
 	errSSOLinkedOutsideDomains = errors.New("sso: the linked account is outside the connection's domains")
@@ -438,9 +429,9 @@ func (h *SSOHandler) refuseSignIn(c *gin.Context, slug string, err error, email 
 
 // applyGroupRoles grants the roles the IdP's groups map to.
 //
-// Roles are replaced, not merged, so removing someone from a group at the IdP
-// removes the role here on their next login — which is the only reason to map
-// groups at all. Connections with no mapping configured are left alone so an
+// Roles are replaced and not merged, so removing somebody from a group at the IdP
+// removes the role here on their next login, which is the only reason to map
+// groups at all. A connection with no mapping configured is left alone, so an
 // admin's manual grants survive.
 func (h *SSOHandler) applyGroupRoles(ctx context.Context, conn *models.SSOConnection, user *models.User, external externalIdentity) error {
 	names := services.GroupRoleNames(conn, external.Groups)
@@ -454,9 +445,9 @@ func (h *SSOHandler) applyGroupRoles(ctx context.Context, conn *models.SSOConnec
 			}
 			names = []string{role.Name}
 		case strings.TrimSpace(conn.GroupMappings) != "":
-			// In none of the mapped groups any more: back to the base role. This
-			// used to leave the old role in place, so removing someone from the
-			// directory group never revoked what it had granted.
+			// In none of the mapped groups any more: back to the base role. This used to
+			// leave the old role in place, so removing somebody from the directory group
+			// never revoked what it had granted.
 			names = []string{models.RoleUser}
 		default:
 			return nil // no mapping and no default: manual grants are left alone
@@ -471,12 +462,10 @@ func (h *SSOHandler) applyGroupRoles(ctx context.Context, conn *models.SSOConnec
 		return nil
 	}
 
-	// The same replacement the admin's role picker makes, and the same
-	// transaction: the join table and the legacy users.role column move together
-	// or not at all, because users.role is what GenerateTokenPair bakes into the
-	// JWT and a token that disagrees with the grants is the worst of both. This
-	// used to be a second copy of that transaction, written months apart from the
-	// first, each free to drift about which column it kept in step.
+	// The same replacement the admin's role picker makes, and the same transaction:
+	// the join table and the legacy users.role column move together or not at all,
+	// because users.role is what GenerateTokenPair bakes into the JWT and a token
+	// that disagrees with the grants is the worst of both.
 	ids := make([]string, 0, len(roles))
 	for _, r := range roles {
 		ids = append(ids, r.ID)
@@ -610,9 +599,9 @@ func (h *SSOHandler) Update(c *gin.Context) {
 		respond.BadRequest(c, err.Error())
 		return
 	}
-	// Which keys were sent, so a field left out keeps its value. A partial
-	// update used to clear the metadata URL, the group mappings and the
-	// attribute names, and a SAML connection went offline over an unrelated edit.
+	// Which keys were sent, so a field left out keeps its value. A partial update
+	// used to clear the metadata URL, the group mappings and the attribute names, and
+	// a SAML connection went offline over an unrelated edit.
 	var sent map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &sent); err != nil {
 		respond.BadRequest(c, err.Error())
@@ -642,9 +631,9 @@ func (h *SSOHandler) Update(c *gin.Context) {
 	if in.ClientID != "" {
 		updates["client_id"] = in.ClientID
 	}
-	// An empty secret means "leave the stored one alone" — the UI never has the
-	// current value to send back, so treating blank as a clear would wipe it on
-	// every unrelated edit.
+	// An empty secret means leave the stored one alone: the UI never has the current
+	// value to send back, so treating blank as a clear would wipe it on every
+	// unrelated edit.
 	if in.ClientSecret != "" {
 		updates["client_secret"] = crypto.EncryptedString(in.ClientSecret)
 	}
@@ -717,10 +706,10 @@ func (h *SSOHandler) Test(c *gin.Context) {
 	}})
 }
 
-// domainTaken returns a domain in domains that another connection already
-// claims, and that connection's name. A failure to look reads as "not claimed",
-// which is what it did before: the unique index on the slug is the backstop, and
-// refusing every save because one read failed would be worse.
+// domainTaken returns a domain in domains that another connection already claims,
+// and that connection's name. A failure to look reads as "not claimed": the
+// unique index on the slug is the backstop, and refusing every save because one
+// read failed would be worse.
 func (h *SSOHandler) domainTaken(ctx context.Context, domains, exceptID string) (string, string) {
 	domain, name, err := h.sso().DomainClaimedElsewhere(ctx, domains, exceptID)
 	if err != nil {

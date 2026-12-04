@@ -34,16 +34,11 @@ const (
 	sqliteDSNAnchor = `// getEnvInt reads a whole-number env var. A malformed value falls back rather`
 
 	sqliteDSNHelper = `// sqliteDSN adds the two pragmas a SQLite file needs to survive more than one
-// writer.
-//
-// Without them a second writer fails at once with "database is locked", which
-// is not a load problem: a background worker ticking while a webhook writes is
-// enough, and the error surfaces as a failed request nobody can reproduce by
-// hand. busy_timeout makes a writer wait its turn instead of giving up, and
-// WAL lets reads carry on while one write is in flight.
-//
-// Anything the caller set is left alone, and :memory: gets neither: there is
-// no file to journal and a memory database is one connection's own.
+// writer. Without them a second writer fails at once with "database is locked",
+// and a background worker ticking while a webhook writes is enough to do it.
+// busy_timeout makes a writer wait its turn, and WAL lets reads carry on while a
+// write is in flight. Anything the caller set is left alone, and :memory: gets
+// neither: there is no file to journal.
 func sqliteDSN(path string) string {
 	if path == "" || strings.Contains(path, ":memory:") || strings.Contains(path, "mode=memory") {
 		return path

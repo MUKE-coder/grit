@@ -10,33 +10,16 @@ import { AlertTriangle, ChevronDown, Image as ImageIcon, Loader2, Trash2, X } fr
 /*
  * A spreadsheet, for entering or correcting many rows at once.
  *
- * The admin already has a form, and a form is the right shape for one record
- * with twenty fields. It is the wrong shape for twenty records with four
- * fields: that is a morning of opening a drawer, typing, saving, waiting,
- * opening the next one. This is the other shape.
- *
- * Every cell is a real focusable input in DOM order, which is the whole design.
- * Tab and Shift+Tab then move between cells with no code at all, a screen
- * reader announces each cell's column from its own label, and the browser's
- * own focus ring is the selection. A grid built from divs and a keydown handler
- * has to reimplement all of that, and reimplements it worse.
- *
- * What this adds on top of the browser:
- *
- *   Enter        down one row, same column, like Excel
- *   Shift+Enter  up one row
- *   Ctrl+Enter   save
- *   Fill down    the top cell's value copied to every row below it
- *   Paste        TSV from a spreadsheet, spread across cells and rows
- *
- * Fill down is here because it is what the one-field bulk edit modal used to
- * do, and that was a reasonable thing to want: set the status of forty rows.
- * Without it this would be a worse tool for that job than the thing it
- * replaced.
+ * Every cell is a real focusable input in DOM order, so Tab moves between
+ * cells with no code of ours, a screen reader announces each cell's column
+ * from its own label, and the browser's focus ring is the selection. On top of
+ * that: Enter moves down a row, Shift+Enter up, Ctrl+Enter saves, fill down
+ * copies the top cell's value to every row below, and a paste spreads TSV from
+ * a spreadsheet across cells and rows.
  */
 
-/** One row being edited. `key` is stable and local; `id` exists only for an
- *  existing row, and is absent for one being created. */
+/** One row being edited. `key` is local and stable; `id` exists only for a row
+ *  that already exists. */
 export interface GridRow {
   key: string;
   id?: string;
@@ -52,25 +35,16 @@ export interface DataGridProps {
   onRemoveRow?: (rowKey: string) => void;
   /** Keyed by row key: the message the server gave for that row. */
   rowErrors?: Record<string, string>;
-  /*
-   * Something inside a cell failed, with a message too long for the cell.
-   *
-   * An upload is the only thing a cell does that can fail on its own, and it
-   * fails with the API's own sentence, which is the one worth reading: it
-   * names the setting to change. The cell marks itself and this carries the
-   * text up to the dialog's error bar.
-   */
+  /** Something inside a cell failed with a message too long for the cell: an
+   *  upload, which fails with the API's own sentence. */
   onCellError?: (message: string) => void;
   disabled?: boolean;
 }
 
 /*
- * Field types a cell cannot hold.
- *
- * Not a judgement about importance: a rich text body and a line-items table are
+ * Field types a cell cannot hold. A rich text body and a line-items table are
  * documents, and a document in a 200px cell is a worse editor than the form
- * already offers. They stay editable in the form, and the grid says so rather
- * than pretending the column is not there.
+ * already offers, so the grid says so rather than hiding the column.
  */
 const NOT_IN_A_CELL: FieldDefinition["type"][] = [
   "richtext",
@@ -125,13 +99,9 @@ export function DataGrid({
   const columns = useMemo(() => griddableFields(fields), [fields]);
   const body = useRef<HTMLTableSectionElement>(null);
 
-  /*
-   * Enter moves down, Shift+Enter up.
-   *
-   * Found by position rather than by a ref map: the inputs carry data-row and
-   * data-col, so this keeps working when a row is added or removed without any
-   * bookkeeping to go stale. A grid of 500 cells is not a query worth caching.
-   */
+  // Enter moves down, Shift+Enter up. Found by position rather than a ref map:
+  // the inputs carry data-row and data-col, so adding or removing a row needs
+  // no bookkeeping that could go stale.
   const move = useCallback((row: number, col: number, by: number) => {
     const next = body.current?.querySelector<HTMLElement>(
       '[data-row="' + (row + by) + '"][data-col="' + col + '"]',
@@ -153,16 +123,10 @@ export function DataGrid({
   }
 
   /*
-   * Paste a block of cells from a spreadsheet.
-   *
-   * Excel and Sheets both put TSV on the clipboard, so a selection of 3 columns
-   * by 10 rows arrives as ten lines of three tab-separated values. Spreading it
-   * from the cell that was focused is what every spreadsheet does, and it is
-   * the difference between this being useful for a real import and being a
-   * nicer-looking form.
-   *
-   * A single value with no tab or newline is left to the browser: that is an
-   * ordinary paste into one field and must behave like one.
+   * Paste a block of cells from a spreadsheet. Excel and Sheets both put TSV on
+   * the clipboard, so three columns by ten rows arrive as ten tab-separated
+   * lines, spread from the cell that was focused. A single value with no tab or
+   * newline is left to the browser: that is an ordinary paste into one field.
    */
   function onPaste(event: React.ClipboardEvent<HTMLTableSectionElement>) {
     const text = event.clipboardData.getData("text/plain");
@@ -280,9 +244,7 @@ export function DataGrid({
             );
           })}
 
-          {/* The server's message for a row, under the row it belongs to, so
-              the operator reads it next to the thing that is wrong rather than
-              counting down from a banner. */}
+          {/* The server's message for a row, under the row it belongs to. */}
           {rows.map((row, rowIndex) =>
             rowErrors?.[row.key] ? (
               <tr key={row.key + "-error"}>
@@ -327,18 +289,15 @@ interface GridCellProps {
   onCellError?: (message: string) => void;
 }
 
-/** The classes every cell editor shares: no border of its own, because the
- *  table's cell borders are the grid, and a focus ring that sits inside the
- *  cell rather than being clipped by it. */
+/** The classes every cell editor shares: no border of its own, since the
+ *  table's borders are the grid, and a focus ring that sits inside the cell. */
 const CELL =
   "w-full bg-transparent px-2 py-1.5 text-sm text-foreground outline-none " +
   "focus:bg-accent/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent " +
   "disabled:opacity-50";
 
 function GridCell({ field, value, onChange, disabled, row, col, invalid, onCellError }: GridCellProps) {
-  // Every editor carries these: the position for Enter and paste, and a name a
-  // screen reader can read, since a grid has no room for a visible label on
-  // each cell.
+  // The position, for Enter and paste, and a name a screen reader can read.
   const anchor = {
     "data-row": row,
     "data-col": col,
@@ -390,9 +349,8 @@ function GridCell({ field, value, onChange, disabled, row, col, invalid, onCellE
     case "number":
       return <NumberCell value={value} onChange={onChange} anchor={anchor} />;
 
-    // percent and rating stay native. They are bounded at 100 and at the
-    // field's star count, so there is nothing to group, and the browser's own
-    // min/max is worth more than a separator nobody needs.
+    // percent and rating stay native: both are bounded, so there is nothing
+    // to group and the browser's own min/max is worth more.
     case "percent":
     case "rating":
       return (

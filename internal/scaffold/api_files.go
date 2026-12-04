@@ -910,7 +910,7 @@ import (
 	"{{MODULE}}/internal/password"
 )
 
-// StorageConfig holds credentials for a single S3-compatible provider.
+// StorageConfig holds the credentials for one S3-compatible provider.
 type StorageConfig struct {
 	Endpoint  string
 	AccessKey string
@@ -919,27 +919,13 @@ type StorageConfig struct {
 	Region    string
 	UseSSL    bool
 
-	// PublicURL is the origin a BROWSER loads stored objects from, which is
-	// not always the origin the SDK talks to.
-	//
-	// MinIO serves objects from the same host it takes API calls on, so this
-	// can stay empty in development. R2 cannot: its S3 endpoint
-	// (<account>.r2.cloudflarestorage.com) only answers SigV4-signed requests,
-	// so an <img src> pointed at it gets a 401 — the upload succeeds and
-	// nothing ever renders, which looks like a CORS problem and is not one.
-	// Set this to the bucket's public origin: an r2.dev subdomain, a custom
-	// domain, or a CDN in front of S3.
-	//
-	// When set, object URLs become <PublicURL>/<key> — public origins are
-	// already scoped to one bucket, so the bucket segment is not repeated.
+	// PublicURL is the origin a browser loads stored objects from, which is not
+	// always the one the SDK talks to. R2's S3 endpoint answers signed requests
+	// only, so an <img src> pointed at it gets a 401: set the bucket's public
+	// origin and an object URL becomes <PublicURL>/<key>. MinIO can leave it empty.
 ` + configStorageFields + `
-// Config holds all application configuration.
-// ModuleFlags switches optional batteries on and off.
-//
-// A disabled module mounts no routes, registers no workers or cron entries, and
-// migrates no tables — so turning one off removes it from the running app and
-// the database, not just from view. The code stays in the repo; delete it by
-// hand if you want it gone entirely.
+// ModuleFlags switches the optional batteries on and off. A module that is off
+// mounts no routes, registers no workers or cron entries, and migrates no tables.
 type ModuleFlags struct {
 	AI        bool // /api/ai/* — chat + completion endpoints
 	Jobs      bool // asynq background workers + the Jobs admin page
@@ -952,22 +938,13 @@ type ModuleFlags struct {
 	Audit     bool // activity log
 	Flags     bool // feature flags
 	TwoFactor bool // TOTP / 2FA
-	// Enterprise SSO: OIDC and SAML. The one module that is OFF by default.
-	//
-	// Every other battery costs nothing to leave on. This one mounts four
-	// public endpoints, and POST /auth/saml/:slug/acs parses a signed
-	// assertion through github.com/crewjam/saml. GO-2026-6909, the advisory
-	// that made this a flag, is fixed in v0.5.2 and that is what Grit pins, so
-	// what is left is the surface: most projects never configure an IdP, and
-	// four public routes nobody asked for stay unmounted.
-	//
-	// Turning it on is a deliberate act, and the docs say what it costs.
+	// SSO is the one module that is off by default: it mounts four public endpoints,
+	// one of which parses a signed assertion, and most projects never configure an IdP.
 	SSO bool
 }
 
-// Enabled reports whether a module is on, by the name used in the API and the
-// admin nav. Unknown names return false so a typo hides the feature rather than
-// silently exposing it.
+// Enabled reports whether a module is on, by the name the API and the admin nav
+// use. An unknown name returns false.
 func (m ModuleFlags) Enabled(name string) bool {
 	switch name {
 	case "ai":
@@ -998,8 +975,7 @@ func (m ModuleFlags) Enabled(name string) bool {
 	return false
 }
 
-// Map renders the flags for the /api/system/modules endpoint, which the admin
-// uses to hide nav entries for modules that are off.
+// Map renders the flags for the /api/system/modules endpoint.
 func (m ModuleFlags) Map() map[string]bool {
 	return map[string]bool{
 		"ai":        m.AI,
@@ -1017,6 +993,7 @@ func (m ModuleFlags) Map() map[string]bool {
 	}
 }
 
+// Config holds every setting the app reads from the environment.
 type Config struct {
 	AppName     string
 	AppEnv      string
@@ -1025,37 +1002,25 @@ type Config struct {
 	DatabaseURL string
 
 	JWTSecret        string
-	// Asymmetric signing, opt-in. With JWTPrivateKey set the API signs RS256
-	// and publishes the public half at /.well-known/jwks.json, so another
-	// service can verify without holding anything that can mint. Empty leaves
-	// signing on the shared secret above.
-	//
-	// Either a PEM block or a path to one. JWTPreviousPublicKey keeps tokens
-	// signed by the key being retired verifiable until they expire.
+	// With JWTPrivateKey set the API signs RS256 and publishes the public half at
+	// /.well-known/jwks.json. Either a PEM block or a path to one.
+	// JWTPreviousPublicKey keeps tokens signed by a retiring key verifiable until
+	// they expire.
 	JWTPrivateKey        string
 	JWTPreviousPublicKey string
-	// Written into every token and checked on every token that carries them.
-	// Empty means neither is written, which is the behaviour before they
-	// existed.
+	// Written into every token, and checked on every token that carries them.
 	JWTIssuer   string
 	JWTAudience string
 	JWTAccessExpiry  time.Duration
 	JWTRefreshExpiry time.Duration
 
-	// FieldEncryptionKey (base64, 32 bytes) enables transparent AES-256-GCM on
-	// crypto.EncryptedString columns. Empty = disabled (values stored plaintext).
+	// FieldEncryptionKey (base64, 32 bytes) turns on transparent AES-256-GCM
+	// encryption for the fields that ask for it.
 	FieldEncryptionKey string
 
-	// AuditChainKey keys the activity log's hash chain.
-	//
-	// Empty derives it from JWTSecret, so an existing project keeps working
-	// without setting anything. Set it explicitly when the audit chain should
-	// outlive a JWT_SECRET rotation, or when the two should be held by
-	// different people.
-	//
-	// Without a key the chain is a plain SHA-256 over public inputs, which
-	// anybody with database write access can recompute: the tampering then
-	// verifies, which is the opposite of what the chain is for.
+	// AuditChainKey keys the activity log's hash chain. Empty derives it from
+	// JWTSecret. Without a key the chain is a plain SHA-256 over public inputs, which
+	// anybody with database write access can recompute, so the tampering verifies.
 	AuditChainKey string
 
 	RedisURL string
@@ -1066,13 +1031,7 @@ type Config struct {
 	CORSOrigins []string
 
 ` + configUploadMIMEField + `
-	// Modules turns optional batteries off.
-	//
-	// Grit ships everything on purpose — the batteries are the point. But not
-	// every app wants an AI endpoint or a job queue, and a module you aren't
-	// using shouldn't mount routes, start workers, or create tables.
-	//
-	// All default to TRUE, so an existing app behaves exactly as before. Set
+	// Modules turns optional batteries off. All default to true; set
 	// MODULE_<NAME>=false in .env to switch one off.
 	Modules ModuleFlags
 
@@ -1080,10 +1039,8 @@ type Config struct {
 	GORMStudioUsername string
 	GORMStudioPassword string
 
-	// Studio's write paths. The SQL editor runs any UPDATE or DELETE it is
-	// given through a raw Exec that no GORM callback sees, so production
-	// turns it off. internal/appendonly guards tables that must never
-	// change even with it on.
+	// Studio's write paths. The SQL editor runs any UPDATE or DELETE through a raw
+	// Exec that no GORM callback sees, so production turns it off.
 	GORMStudioReadOnly   bool
 	GORMStudioDisableSQL bool
 
@@ -1095,10 +1052,9 @@ type Config struct {
 	// TOTP (Two-Factor Authentication)
 	TOTPIssuer string
 	RequireEmailVerification bool
-	// PasswordBreachCheck asks the public breach corpus whether a chosen
-	// password is already on the lists attackers replay. Off by default: it is
-	// a call to a third party, and it fails open when that call does not
-	// answer, so switching it on cannot take registration down.
+	// PasswordBreachCheck asks the public breach corpus whether a password is
+	// already on the lists attackers replay. Off by default: it is a call to a third
+	// party, and it fails open.
 	PasswordBreachCheck bool
 	LoginMaxAttempts         int
 	LoginLockoutWindow       time.Duration
@@ -1110,29 +1066,20 @@ type Config struct {
 	SentinelSecretKey      string
 	SentinelAuditKey       string
 	// The challenge provider for the sign-in shield's middle tier, which sits
-	// between "no friction" and "this address is barred".
+	// between no friction and barring the address. With both empty the tier is
+	// configured and unreachable, so setting one brings it into play.
 	//
-	// Sentinel sets that tier's threshold by default (half the failure limit)
-	// whether or not a provider exists, and validates only for more than one
-	// provider configured, never for none. So with these empty the tier is
-	// configured, unreachable, and silent about it: set one of them and the
-	// tier starts doing the job it is already configured to do.
-	// Egress addresses or CIDRs that a sign-in lockout never bars by address.
-	// For an office, a university or a carrier NAT, where one address is
-	// thousands of people. They are still counted and still subject to the
-	// (address, account) lockout.
+	// SentinelLockoutExemptIPs are addresses a sign-in lockout never bars by
+	// address, for an office or a carrier NAT where one address is thousands of
+	// people. They are still counted, and still subject to the per-account lockout.
 	SentinelLockoutExemptIPs []string
-	// Addresses or CIDRs that auto-block never bars, whatever they do: your
-	// own monitoring, a partner's integration, an office range. Empty, the
-	// sign-in lockout's exempt list above is used instead, because both
-	// answer the same question and a project that answered it once should
-	// not have to answer it twice.
+	// Addresses or CIDRs that auto-block never bars, whatever they do: your own
+	// monitoring, a partner's integration, an office range. Empty uses the sign-in
+	// lockout's exempt list above.
 	SentinelAutoBlockExemptIPs []string
-	// The scheduled sweep. Sentinel's own AutoBlock catches a burst, ten
-	// high-severity threats inside ten minutes; this catches the scanner
-	// patient enough to stay under that and still send thousands of probes a
-	// week. An address over SecurityAutoBanMinThreats high-severity threats
-	// inside SecurityAutoBanWindow is banned, every SecurityAutoBanEvery.
+	// The scheduled sweep. Sentinel's own AutoBlock catches a burst; this catches
+	// the scanner patient enough to stay under it and still send thousands of probes
+	// a week.
 	SecurityAutoBanEnabled    bool
 	SecurityAutoBanMinThreats int
 	SecurityAutoBanWindow     time.Duration
@@ -1141,19 +1088,17 @@ type Config struct {
 	SentinelTurnstileSecret string
 	SentinelHCaptchaSecret  string
 	SentinelRecaptchaSecret string
-	// Sentinel v2.0 — CIDRs allowed to send X-Forwarded-For / X-Real-IP.
-	// Empty (default) means "ignore those headers entirely" — safe when
-	// the app speaks to the public internet directly; populate when
-	// you're behind a known reverse proxy (Caddy/Traefik/Cloudflare).
+	// CIDRs allowed to send X-Forwarded-For or X-Real-IP. Empty ignores those
+	// headers entirely, which is right when the app faces the internet directly;
+	// populate it behind a known reverse proxy.
 	SentinelTrustedProxies []string
 ` + configTrustedProxiesField + `
 	// Observability (Pulse v1.0)
 	PulseEnabled    bool
 	PulseUsername    string
 	PulsePassword   string
-	// Pulse v1.0 storage. Defaults to in-memory ring buffer (no disk).
-	// Set PULSE_STORAGE=sqlite + PULSE_STORAGE_DSN=pulse.db to enable
-	// the new persistent backend (WAL, busy_timeout=5s, survives restart).
+	// Pulse storage. In-memory by default; PULSE_STORAGE=sqlite with
+	// PULSE_STORAGE_DSN persists across a restart.
 	PulseStorage    string // "memory" (default) | "sqlite"
 	PulseStorageDSN string // path for sqlite, e.g. "pulse.db" or ":memory:"
 ` + configPulseProfilingFields + `
@@ -1167,51 +1112,29 @@ type Config struct {
 	// Serve the API reference at /docs in production (API_DOCS_PUBLIC).
 	APIDocsPublic bool
 
-	// Upload scanning. The signature checks in internal/scan always run and
-	// have no settings: they need no database and no network, and switching
-	// them off is not an option worth offering.
-	//
-	// ClamAVAddr turns on the second layer, which is the one that knows named
-	// malware families. "tcp://clamav:3310" or "unix:///var/run/clamd.sock".
-	// Empty leaves it off.
+	// Upload scanning. The signature checks in internal/scan always run and have no
+	// settings. ClamAVAddr turns on the second layer, the one that knows named
+	// malware families: "tcp://clamav:3310" or "unix:///var/run/clamd.sock".
 	ClamAVAddr string
-	// ClamAVFailOpen decides what happens when clamd cannot be reached.
-	// False, the default, refuses the upload: no scanner, no upload. True
-	// allows it, which keeps the product working when the sidecar is down and
-	// is the right answer for some operators and the wrong one for others.
+	// ClamAVFailOpen decides what happens when clamd cannot be reached. False, the
+	// default, refuses the upload: no scanner, no upload.
 	ClamAVFailOpen bool
-	// UploadBlockSuspicious refuses the verdicts that are a judgement call,
-	// not only the certain ones.
-	//
-	// False by default, deliberately. A malicious verdict (an executable, an
-	// identified payload welded onto an image, a macro document, known
-	// malware) is always refused whatever this says. Suspicious covers
-	// genuine grey areas, including an image with unrecognised bytes appended,
-	// and some camera and editing software does append bytes. Refusing those
-	// by default would mean the scanner's first visible effect was rejecting
-	// somebody's holiday photograph, which is how a security feature gets
-	// switched off for good. They are recorded instead, and this turns them
-	// into refusals once you have looked at what your own traffic produces.
+	// UploadBlockSuspicious refuses the verdicts that are a judgement call. A
+	// malicious verdict is always refused whatever this says. Suspicious covers grey
+	// areas such as an image with unrecognised bytes appended, which some camera
+	// software produces, so they are recorded rather than refused by default.
 	UploadBlockSuspicious bool
-	// UploadQuarantinePrefix keeps the bytes of a refused upload under that
-	// private prefix, for somebody to examine later. Empty, the default,
-	// records only the hash: holding attacker-supplied files indefinitely is
-	// a decision to make on purpose rather than inherit.
+	// UploadQuarantinePrefix keeps the bytes of a refused upload under that private
+	// prefix. Empty, the default, records only the hash.
 	UploadQuarantinePrefix string
 }
 
 // Load reads configuration from environment variables.
 func Load() (*Config, error) {
-	// Load .env file (ignore error if not found — production uses real env vars)
-	// The project root holds one .env, and the binary runs from wherever its
-	// module is: the root itself, api/ one level down, or apps/api two. Each
-	// candidate is tried and the first that exists wins, because godotenv does
-	// not overwrite a variable that is already set.
-	//
-	// Without the one-level case, a single project's migrate and seed ran from
-	// api/, found no .env at all, and fell back to the built-in defaults: the
-	// first thing anybody saw was a refusal to start under APP_ENV=production,
-	// naming five secrets that were sitting in a file one directory up.
+	// The project root holds one .env, and the binary runs from wherever its module
+	// is: the root, api/ one level down, or apps/api two. Each candidate is tried and
+	// the first that exists wins, because godotenv does not overwrite a variable that
+	// is already set.
 	loadDotEnv()
 
 ` + configStorageDriverNew + `
@@ -1219,10 +1142,9 @@ func Load() (*Config, error) {
 		AppName:     getEnv("APP_NAME", "grit-app"),
 		// Production unless told otherwise: a server that forgot APP_ENV is strict.
 		AppEnv:      getEnv("APP_ENV", "production"),
-		// PORT first: every platform that routes to a container injects it, and
-		// a deploy that binds the wrong port goes green with nothing answering.
-		// APP_PORT stays the one you set yourself, and wins locally because a
-		// platform is not the thing setting PORT there.
+		// PORT first: every platform that routes to a container injects it, and a deploy
+		// that binds the wrong port goes green with nothing answering. APP_PORT is the
+		// one you set yourself, and wins locally.
 		Port:        firstNonEmpty(os.Getenv("PORT"), os.Getenv("APP_PORT"), "8080"),
 		AppURL:      resolveAppURL(firstNonEmpty(os.Getenv("PORT"), os.Getenv("APP_PORT"), "8080")),
 		DatabaseURL: resolveDatabaseURL(),
@@ -1230,13 +1152,6 @@ func Load() (*Config, error) {
 		FieldEncryptionKey: getEnv("FIELD_ENCRYPTION_KEY", ""),
 		AuditChainKey:      getEnv("AUDIT_CHAIN_KEY", ""),
 
-		// Blank lines around these on purpose. gofmt aligns a run of adjacent
-		// fields to the longest name in the run, so dropping
-		// UploadQuarantinePrefix into the block above would re-indent every
-		// line of it, including the AppURL line that repairAppURLPortSource
-		// matches on. A repair anchor is frozen: it has to keep matching
-		// projects already in the field, so the thing that moves is this
-		// block, not the anchor.
 		ClamAVAddr:             getEnv("CLAMAV_ADDR", ""),
 		ClamAVFailOpen:         getEnv("CLAMAV_FAIL_OPEN", "false") == "true",
 		UploadBlockSuspicious:  getEnv("UPLOAD_BLOCK_SUSPICIOUS", "false") == "true",
@@ -1253,14 +1168,12 @@ func Load() (*Config, error) {
 ` + configStorageDisksLoad + `
 		ResendAPIKey: getEnv("RESEND_API_KEY", ""),
 ` + configMailLoadNew + `
-		// The Wails desktop webview is allowed by middleware.isWailsOrigin (it
-		// matches the wails.localhost host on any port), so it needs no entry
-		// here — its dev origin includes a configurable port.
+		// The Wails desktop webview is allowed by middleware.isWailsOrigin, which matches
+		// the wails.localhost host on any port, so it needs no entry here.
 		CORSOrigins: strings.Split(getEnv("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001"), ","),
 
 ` + configUploadMIMELoad + `
-		// Optional batteries. Default on, so nothing changes for an existing
-		// app; set MODULE_<NAME>=false to switch one off.
+		// Optional batteries, all on; set MODULE_<NAME>=false to switch one off.
 		Modules: ModuleFlags{
 			AI:        getEnv("MODULE_AI", "true") == "true",
 			Jobs:      getEnv("MODULE_JOBS", "true") == "true",
@@ -1289,9 +1202,8 @@ func Load() (*Config, error) {
 		AIGatewayURL:    getEnv("AI_GATEWAY_URL", "https://ai-gateway.vercel.sh/v1"),
 
 		TOTPIssuer: getEnv("TOTP_ISSUER", getEnv("APP_NAME", "grit-app")),
-		// Off by default and deliberately so: switching it on for an existing
-		// project would lock out every user at once, because they all have a
-		// NULL email_verified_at.
+		// Off by default: switching it on for an existing project would lock out every
+		// user at once, because they all have a NULL email_verified_at.
 		RequireEmailVerification: getEnv("REQUIRE_EMAIL_VERIFICATION", "false") == "true",
 		PasswordBreachCheck:      getEnv("PASSWORD_BREACH_CHECK", "false") == "true",
 		LoginMaxAttempts:   getEnvInt("LOGIN_MAX_ATTEMPTS", 10),
@@ -1327,10 +1239,8 @@ func Load() (*Config, error) {
 		OAuthFrontendURL:   getEnv("OAUTH_FRONTEND_URL", "http://localhost:3001"),
 	}
 
-` + configLocalStorageCheck + `	// DatabaseURL is always populated by resolveDatabaseURL() — either from
-	// the DATABASE_URL env var or built from POSTGRES_* parts. The actual
-	// connection attempt in cmd/server/main.go will surface a useful error
-	// if the resolved URL points at an unreachable database.
+` + configLocalStorageCheck + `	// DatabaseURL is always populated by resolveDatabaseURL(), and the connection
+	// attempt in cmd/server/main.go reports an unreachable database.
 
 ` + configProductionBlock + `	if cfg.JWTSecret == "" {
 		return nil, fmt.Errorf("JWT_SECRET is required")
@@ -1339,18 +1249,14 @@ func Load() (*Config, error) {
 		log.Println("WARNING: JWT_SECRET should be at least 32 characters for security. Generate one with: openssl rand -hex 32")
 	}
 
-	// Configure field-level encryption. A malformed key fails fast — running
-	// without the encryption you configured is worse than refusing to start.
+	// A malformed key fails fast rather than writing rows nothing can read back.
 	if err := crypto.InitFieldKey(cfg.FieldEncryptionKey); err != nil {
 		return nil, err
 	}
 
-	// Advisory, and off unless asked for. Unlike the key above there is
-	// nothing to fail fast about: the check reports its own unavailability and
-	// carries on.
+	// Advisory, and off unless asked for: the check fails open.
 	password.SetBreachCheck(cfg.PasswordBreachCheck)
 
-	// Parse durations
 	accessExpiry, err := time.ParseDuration(getEnv("JWT_ACCESS_EXPIRY", "15m"))
 	if err != nil {
 		return nil, fmt.Errorf("invalid JWT_ACCESS_EXPIRY: %w", err)
@@ -1369,20 +1275,17 @@ func Load() (*Config, error) {
 }
 
 // warnCrossSiteAuth says so when the API and a frontend are on different sites,
-// which breaks cookie authentication without breaking anything that logs.
+// which breaks cookie authentication without breaking anything that logs: sign-in
+// returns 200 and every request after it is a 401, because a browser will not
+// send a SameSite=Lax cookie cross-site.
 //
-// Sign-in returns 200 and sets the refresh cookie, and every request after it is
-// a 401, because a browser will not send a SameSite=Lax cookie on a cross-site
-// request. A site is the registrable domain, not the hostname: api.example.com
-// and app.example.com are the same site, and two apps on a platform whose domain
-// is on the Public Suffix List are not. laravel.cloud, vercel.app, onrender.com
-// and up.railway.app are all on it, so api-x.laravel.cloud and web-x.laravel.cloud
-// share no registrable domain at all and the cookies are never sent.
+// A site is the registrable domain, not the hostname, so api.example.com and
+// app.example.com are the same site. Two apps on a platform whose domain is on
+// the Public Suffix List are not: laravel.cloud, vercel.app, onrender.com and
+// up.railway.app are all on it.
 //
 // A warning and not a refusal: the arrangement is correct behind a same-origin
-// proxy that forwards /api to the API, and correct for a client holding the
-// access token itself. What is never correct is finding out from a user who
-// cannot stay signed in.
+// proxy, and for a client that holds the access token itself.
 func (c *Config) warnCrossSiteAuth() {
 	apiSite := registrableDomain(c.AppURL)
 	if apiSite == "" {
@@ -1404,13 +1307,12 @@ func (c *Config) warnCrossSiteAuth() {
 }
 
 // registrableDomain is the site a URL belongs to: its public suffix plus one
-// label. Empty for localhost, a bare IP, and anything unparseable, none of which
-// this check can say anything useful about.
+// label. Empty for localhost, a bare IP and anything unparseable.
 //
 // The suffix list is the snapshot compiled into golang.org/x/net, so a platform
-// domain added to the list since that release reads as an ordinary domain and
-// the warning is not raised. It errs that way on purpose: a missed warning
-// costs a search, and a wrong one costs trust in every other line at boot.
+// domain added since that release reads as an ordinary one and no warning is
+// raised. It errs that way on purpose: a wrong warning costs trust in every
+// other line at boot.
 func registrableDomain(raw string) string {
 	if raw == "" {
 		return ""
@@ -1434,53 +1336,26 @@ func registrableDomain(raw string) string {
 }
 
 ` + configCheckSecretsFunc + `
-// IsDevelopment returns true if the app is running in development mode.
+// IsDevelopment reports whether the app is running in development mode.
 func (c *Config) IsDevelopment() bool {
 	return c.AppEnv == "development"
 }
 
-// resolveDatabaseURL returns the connection string for the database.
-//
-// Single source of truth: edit POSTGRES_USER / POSTGRES_PASSWORD /
-// POSTGRES_DB / POSTGRES_HOST / POSTGRES_PORT in .env and both
-// docker-compose.yml and this function read the SAME values, so they
-// can't drift.
-//
-// Resolution order:
-//
-//  1. If DATABASE_URL is set, use it verbatim — that's the escape hatch
-//     for external Postgres (Neon, Supabase, RDS) or SQLite. It wins over
-//     the POSTGRES_* parts so a one-line override is enough to swap.
-//  2. Otherwise build postgres://USER:PASS@HOST:PORT/DB?sslmode=disable
-//     from the parts above. Defaults match docker-compose.yml's
-//     ${VAR:-grit} fallbacks so a fresh project boots even before the
-//     user touches .env.
 // resolveRedisURL decides whether this process talks to Redis at all.
 //
-// It cannot use getEnv, because getEnv treats an empty value as "unset" and
-// hands back the default. That made Redis impossible to turn off: setting
-// REDIS_URL= in .env looked like it should disable it and silently did not, so
-// the asynq worker and the cron scheduler started anyway, failed to dial, and
-// retried in a tight loop. The result was a process burning CPU on reconnects
-// with nothing in the logs but a wall of dial errors — on a box with no Redis,
-// simply running the API cost real cycles.
-//
-// So the three cases are distinguished explicitly:
-//
-//	REDIS_URL unset      → the local default, which is what most dev setups want
-//	REDIS_URL=           → no Redis. Cache, jobs, worker and cron all stay off.
-//	REDIS_URL=redis://…  → use it
-//
-// The empty case is a deliberate configuration, not a mistake, so it says so
-// once at boot rather than leaving someone to wonder why their jobs never run.
+// It cannot use getEnv, which treats an empty value as unset and hands back the
+// default. That made Redis impossible to turn off: the asynq worker and the cron
+// scheduler started anyway and retried in a tight loop. So the three cases are
+// distinguished explicitly: REDIS_URL unset is the local default, REDIS_URL=
+// means no Redis at all (cache, jobs, worker and cron stay off), and a value is
+// used as given. The empty case is a configuration and not a mistake, so it is
+// said once at boot.
 func resolveRedisURL() string {
 	v, ok := os.LookupEnv("REDIS_URL")
 	if !ok {
-		// Built from the port docker-compose binds, so moving REDIS_PORT in
-		// .env moves the connection with it. This used to be a fixed 6380,
-		// so a project that moved its port kept dialling the old one, which
-		// on a machine running a second Grit project is that project's
-		// Redis: the two then shared a cache and a job queue.
+		// Built from the port docker-compose binds, so moving REDIS_PORT moves the
+		// connection with it. A fixed port meant a project that moved its own kept
+		// dialling another project's Redis, and the two shared a cache and a job queue.
 		return fmt.Sprintf("redis://%s:%s", getEnv("REDIS_HOST", "localhost"), getEnv("REDIS_PORT", "6380"))
 	}
 	if strings.TrimSpace(v) == "" {
@@ -1502,12 +1377,9 @@ func resolveMinioEndpoint() string {
 }
 
 // warnPortMismatch says so when a URL names localhost on a different port from
-// the one docker-compose was told to publish this project's service on.
-//
-// That combination almost always means the URL is left over from before the
-// port moved, and that it now reaches some other project's container. Nothing
-// fails: the other Redis answers, the other MinIO stores the file. So it is
-// said once, loudly, at boot.
+// the one docker-compose publishes this project's service on. That almost always
+// means it now reaches another project's container, and nothing fails: the other
+// Redis answers, the other MinIO stores the file.
 func warnPortMismatch(urlVar, raw, portVar string) {
 	want := os.Getenv(portVar)
 	if want == "" {
@@ -1528,14 +1400,13 @@ func warnPortMismatch(urlVar, raw, portVar string) {
 }
 
 // envDir is the directory holding the .env this process loaded, or "" when there
-// is none. A relative path in that file is relative to it, not to wherever the
-// process happens to have been started.
+// is none. A relative path in that file is relative to it, not to the working
+// directory.
 var envDir string
 
-// loadDotEnv reads the project's .env from wherever the binary is.
-//
-// godotenv does not overwrite a variable that is already set, so the nearest
-// file wins and the environment wins over all of them.
+// loadDotEnv reads the project's .env from wherever the binary is. godotenv does
+// not overwrite a variable that is already set, so the nearest file wins and the
+// environment wins over all of them.
 func loadDotEnv() {
 	for _, candidate := range []string{".env", "../.env", "../../.env"} {
 		if _, err := os.Stat(candidate); err != nil {
@@ -1552,20 +1423,16 @@ func loadDotEnv() {
 //
 // The CLI runs migrate and seed from apps/api and the server may run from
 // anywhere, so a path resolved against the working directory is two different
-// files. The second one is created empty, which is the part that hurts: the
-// server starts, finds no tables, and returns a 500 for every read while the
-// data sits in the first.
+// files, and the second is created empty: the server starts, finds no tables, and
+// returns a 500 for every read while the data sits in the first.
 //
-// A URI form (file:...) and an absolute path are left alone: both already say
-// exactly which file they mean.
+// A URI form (file:...) and an absolute path are left alone.
 func resolveSQLitePath(path string) string {
 	return ResolveSQLitePath(path)
 }
 
-// ResolveSQLitePath is resolveSQLitePath, for the other things in this app that
-// keep a SQLite file of their own: Sentinel's threat log and Pulse's traces.
-// They had the same split, so a redeploy or a different working directory
-// started a fresh, empty one and the old entries looked deleted.
+// ResolveSQLitePath is resolveSQLitePath, for the other things that keep a SQLite
+// file of their own: Sentinel's threat log and Pulse's traces.
 func ResolveSQLitePath(path string) string {
 	if path == "" || envDir == "" || filepath.IsAbs(path) || strings.HasPrefix(path, "file:") {
 		return path
@@ -1574,11 +1441,9 @@ func ResolveSQLitePath(path string) string {
 	if _, err := os.Stat(anchored); err == nil {
 		return anchored
 	}
-	// A project created before this rule has its database where the old one put
-	// it: beside whichever directory the CLI ran migrate from, which is the API
-	// module. Those are the candidates below, and an existing file wins over
-	// starting an empty one beside .env, because an empty database that looks
-	// exactly like the real one is the whole failure this is about.
+	// A project created before this rule has its database beside the API module,
+	// where the CLI ran migrate from. An existing file wins over starting an empty
+	// one beside .env.
 	for _, legacy := range []string{
 		path,
 		filepath.Join(envDir, "apps", "api", path),
@@ -1598,15 +1463,10 @@ func ResolveSQLitePath(path string) string {
 // resolveDatabaseURL builds the DSN from DB_PROVIDER and that provider's parts.
 //
 // DATABASE_URL still wins: it is the escape hatch for a managed database whose
-// connection string carries options nothing here models (a Neon pooler, an RDS
-// proxy, a TLS mode). When both are set and they disagree about the engine, that
-// is said once at boot rather than silently resolved, because the parts below
-// then describe a database nothing connects to.
-//
-// DB_PROVIDER is named rather than inferred because the engine is a decision, not
-// a detail: before this, the only way to choose one was the prefix of
-// DATABASE_URL, which meant a project had POSTGRES_* variables in .env and no
-// place at all to put MySQL credentials.
+// connection string carries options nothing here models, such as a Neon pooler or
+// an RDS proxy. When both are set and they disagree about the engine, that is
+// said once at boot, because the parts below then describe a database nothing
+// connects to.
 func resolveDatabaseURL() string {
 	provider := strings.ToLower(strings.TrimSpace(getEnv("DB_PROVIDER", "postgres")))
 
@@ -1626,8 +1486,8 @@ func resolveDatabaseURL() string {
 			user, pass, host, port, db, getEnv("POSTGRES_SSLMODE", "disable"))
 
 	case "mysql", "mariadb":
-		// go-sql-driver's own DSN shape, not a URL: Connect strips the prefix and
-		// hands the rest over as it is.
+		// go-sql-driver's own DSN shape, not a URL: Connect strips the prefix and hands
+		// the rest over as it is.
 		user := getEnv("MYSQL_USER", "grit")
 		pass := getEnv("MYSQL_PASSWORD", "grit")
 		host := getEnv("MYSQL_HOST", "localhost")
@@ -1639,10 +1499,9 @@ func resolveDatabaseURL() string {
 		return "sqlite:" + resolveSQLitePath(getEnv("SQLITE_PATH", "./app.db"))
 
 	case "memory", ":memory:":
-		// Shared cache, not a bare :memory:. GORM pools connections, and a bare
-		// in-memory SQLite gives each connection its own empty database: the
-		// migration runs on one, the first query lands on another, and the table
-		// "does not exist" on a database that was just migrated.
+		// Shared cache, not a bare :memory:. GORM pools connections, and a bare in-memory
+		// SQLite gives each connection its own empty database, so the table does not
+		// exist on a database that was just migrated.
 		return "sqlite:file::memory:?cache=shared"
 
 	default:
@@ -1651,16 +1510,13 @@ func resolveDatabaseURL() string {
 	}
 }
 
-// resolveAppURL reads APP_URL and says so when it names a different port from
-// the one the server is about to listen on.
+// resolveAppURL reads APP_URL and says so when it names a different port from the
+// one the server is about to listen on.
 //
-// APP_URL is where the outside world reaches this app, so behind a proxy it is
-// https://shop.example.com while the server listens on 8080, and that is
-// correct. On localhost it is not: a local APP_URL whose port disagrees with
-// APP_PORT is always a mistake, and a silent one. Every URL built from it is
-// wrong, which with STORAGE_DRIVER=local means every uploaded file's URL points
-// at a port where nothing is listening, and the symptom is an image that does
-// not load rather than anything that mentions APP_URL.
+// Behind a proxy a different host is correct. On localhost a disagreeing port is
+// always a mistake, and a silent one: with STORAGE_DRIVER=local every uploaded
+// file's URL then points at a port where nothing is listening, and the symptom is
+// an image that does not load.
 func resolveAppURL(port string) string {
 	appURL := getEnv("APP_URL", "http://localhost:8080")
 	u, err := url.Parse(appURL)
@@ -1681,11 +1537,8 @@ func resolveAppURL(port string) string {
 }
 
 // warnProviderMismatch says so when DATABASE_URL names a different engine from
-// DB_PROVIDER.
-//
-// Nothing breaks: DATABASE_URL wins and the app runs on whatever it names. What
-// misleads is everything else in .env, which now describes a database this
-// process never opens.
+// DB_PROVIDER. Nothing breaks, but everything else in .env then describes a
+// database this process never opens.
 func warnProviderMismatch(provider, dsn string) {
 	engine := "postgres"
 	switch {
@@ -1710,22 +1563,16 @@ func warnProviderMismatch(provider, dsn string) {
 
 ` + configResolveStorageDriverFunc + configStorageDisksFuncs + `// resolveStorage returns the StorageConfig for the active driver.
 //
-// For AWS S3, leave S3_ENDPOINT empty — the AWS SDK will use the
-// regional endpoint automatically (s3.<region>.amazonaws.com).
-// Credentials fall back to the AWS standard env vars
-// AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY if you don't set the S3_*
-// variants, which is convenient when running on EC2 / ECS / Lambda
-// with an IAM role and you'd rather not duplicate keys in .env. The bucket
-// and endpoint fall back to AWS_BUCKET and AWS_ENDPOINT_URL for the same
-// reason: they are what the AWS SDKs read, and what a managed bucket
-// injects, so attaching one needs no configuration here at all.
+// For AWS S3, leave S3_ENDPOINT empty and the SDK uses the regional endpoint.
+// Credentials, bucket and endpoint fall back to the AWS_* variables, which are
+// what the SDKs read and what a managed bucket injects, so attaching one needs
+// no configuration here.
 func resolveStorage(driver string) StorageConfig {
 	switch driver {
 	case "s3":
-		// Empty endpoint = AWS SDK uses the regional default
-		// (s3.<region>.amazonaws.com). This also flips the client into
-		// virtual-hosted style, which AWS requires for buckets created
-		// after Sep 2020.
+		// An empty endpoint uses the regional default, and flips the client into
+		// virtual-hosted style, which AWS requires for buckets created after
+		// September 2020.
 		return StorageConfig{
 			Endpoint:  firstNonEmpty(os.Getenv("S3_ENDPOINT"), os.Getenv("AWS_ENDPOINT_URL")),
 			AccessKey: firstNonEmpty(os.Getenv("S3_ACCESS_KEY"), os.Getenv("AWS_ACCESS_KEY_ID")),
@@ -1758,8 +1605,8 @@ func resolveStorage(driver string) StorageConfig {
 ` + configLocalCase + `	default: // minio
 		return StorageConfig{
 			Endpoint:  resolveMinioEndpoint(),
-			// No default: minioadmin/minioadmin is the whole bucket to anyone who
-			// can reach MinIO. .env carries credentials generated per project.
+			// No default: minioadmin/minioadmin is the whole bucket to anyone who can reach
+			// MinIO. .env carries credentials generated per project.
 			AccessKey: getEnv("MINIO_ACCESS_KEY", ""),
 			SecretKey: getEnv("MINIO_SECRET_KEY", ""),
 			Bucket:    getEnv("MINIO_BUCKET", "uploads"),
@@ -1770,36 +1617,27 @@ func resolveStorage(driver string) StorageConfig {
 	}
 }
 
-// AuditChainKeyBytes is the key the activity log's hash chain is computed
-// under. main hands it to audit.SetChainKey at startup.
+// AuditChainKeyBytes is the key the activity log's hash chain is computed under;
+// main hands it to audit.SetChainKey at startup.
 //
-// AUDIT_CHAIN_KEY when set. Otherwise derived from JWT_SECRET, which every
-// project already has and which checkSecrets already refuses to leave at a
-// default outside development: the chain key is exactly as strong as that
-// secret, and no project has to set a second one to get a keyed chain.
-//
-// Through SHA-256 rather than used directly, so the chain key and the token
-// signing key are never the same bytes. Same shape as the gothic cookie
-// store's key, for the same reason.
+// AUDIT_CHAIN_KEY when set, otherwise derived from JWT_SECRET through SHA-256, so
+// the chain key and the token signing key are never the same bytes.
 func (c *Config) AuditChainKeyBytes() []byte {
 	material := c.AuditChainKey
 	if material == "" {
 		material = c.JWTSecret
 	}
 	if material == "" {
-		// No secret at all is a development run that has not been configured.
-		// checkSecrets refuses this outside development; here, an unkeyed
-		// chain is better than a chain keyed with nothing, because an empty
-		// key would look keyed and protect nothing.
+		// No secret at all is a development run that has not been configured. An unkeyed
+		// chain is better than one keyed with nothing, which would look keyed and protect
+		// nothing.
 		return nil
 	}
 	sum := sha256.Sum256([]byte("audit-chain-key:" + material))
 	return sum[:]
 }
 
-// firstNonEmpty returns the first non-empty string in vals, or "" if all
-// are empty. Useful for letting S3_* override AWS_* with a graceful
-// fallback.
+// firstNonEmpty returns the first non-empty string in vals, or "".
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if v != "" {
@@ -1817,8 +1655,7 @@ func getEnv(key, fallback string) string {
 }
 
 // getEnvInt reads a whole-number env var. A malformed value falls back rather
-// than failing the boot: an unparseable LOGIN_MAX_ATTEMPTS should not take the
-// API down, and the fallback is the safe direction.
+// than failing the boot.
 func getEnvInt(key string, fallback int) int {
 	if val := os.Getenv(key); val != "" {
 		if n, err := strconv.Atoi(val); err == nil {
@@ -1829,10 +1666,8 @@ func getEnvInt(key string, fallback int) int {
 	return fallback
 }
 
-// getEnvDuration reads a whole number of units, named by the caller, which
-// keeps the env var name self-describing
-// (LOGIN_LOCKOUT_MINUTES=15 rather than a duration string nobody formats
-// consistently).
+// getEnvDuration reads a whole number of units, named by the caller, which keeps
+// the env var name self-describing (LOGIN_LOCKOUT_MINUTES=15).
 func getEnvDuration(key string, fallback int, unit time.Duration) time.Duration {
 	return time.Duration(getEnvInt(key, fallback)) * unit
 }
@@ -1971,16 +1806,8 @@ import (
 	"{{MODULE}}/internal/sync"
 )
 
-// Connect establishes a database connection using the provided DSN.
-//
-// Driver is chosen by DSN shape:
-//   - "sqlite://path" or "sqlite:path"  → SQLite (file or :memory:)
-//   - anything else                     → Postgres
-//
-// Examples:
-//   DATABASE_URL=sqlite:./bench.db
-//   DATABASE_URL=sqlite::memory:
-//   DATABASE_URL=postgres://user:pass@host:5432/db?sslmode=disable
+// Connect opens the database. The DSN shape picks the driver: sqlite://path or
+// sqlite:path for SQLite, mysql:// for MySQL, anything else for Postgres.
 func Connect(dsn string) (*gorm.DB, error) {
 	logLevel := logger.Warn
 	if os.Getenv("DB_LOG_LEVEL") == "info" {
@@ -1988,28 +1815,14 @@ func Connect(dsn string) (*gorm.DB, error) {
 	} else if os.Getenv("DB_LOG_LEVEL") == "silent" {
 		logLevel = logger.Silent
 	}
-	// Two GORM knobs that get recommended a lot. Both are off by default here,
-	// and both defaults were measured rather than assumed — k6, 50 concurrent
-	// writers, 4 CPUs, three 20-second runs each, median req/s on inserts:
-	//
-	//	off / off        740     what ships
-	//	PrepareStmt      738     no difference
-	//	+ skip the tx  1,294     +75%
-	//
-	// PrepareStmt caches a prepared statement per connection so a query is
-	// planned once instead of per request. On this workload it measured as
-	// nothing — the cache is mutex-guarded and under concurrency the contention
-	// cancels out the saved planning. It also breaks against a connection pooler
-	// in transaction mode (pgbouncer, RDS Proxy), because server-side prepared
-	// statements do not survive a pooler that hands each transaction a different
-	// backend. No measured gain, real downsides, so: opt in with
-	// DB_PREPARED_STATEMENTS=true if your own numbers disagree.
+	// Two GORM knobs that get recommended a lot, both off by default here because
+	// both defaults were measured. PrepareStmt made no difference under concurrency,
+	// its statement cache being mutex-guarded, and it breaks against a connection
+	// pooler in transaction mode, so it is opt in with DB_PREPARED_STATEMENTS=true.
 	gormCfg := &gorm.Config{
-		// ErrRecordNotFound is never worth a log line: every caller that can
-		// get one handles it, and GORM prints it in red with a file and a line
-		// number, which on a first run looks exactly like a failure. Seeding a
-		// new project printed two such blocks for two lookups whose whole
-		// purpose was to miss (grit#238). Everything else about the default
+		// ErrRecordNotFound is never worth a log line: every caller that can get one
+		// handles it, and GORM prints it in red with a file and a line number, which on a
+		// first run looks exactly like a failure. Everything else about the default
 		// logger is kept, so a slow query still reports itself.
 		Logger: logger.New(
 			log.New(os.Stdout, "\r\n", log.LstdFlags),
@@ -2023,22 +1836,15 @@ func Connect(dsn string) (*gorm.DB, error) {
 		PrepareStmt: os.Getenv("DB_PREPARED_STATEMENTS") == "true",
 	}
 
-	// Skipping the default transaction is the one that actually pays — GORM
-	// wraps every Create, Update and Delete in an implicit transaction, so a
-	// single-row insert costs BEGIN + INSERT + COMMIT where one round trip would
-	// do. Turning it off was worth 75% here.
+	// Skipping the default transaction is the one that pays: GORM wraps every write
+	// in an implicit transaction, so a single-row insert costs BEGIN, INSERT and
+	// COMMIT where one round trip would do.
 	//
-	// It is still off by default, and that is a correctness decision rather than
-	// a cautious one. The resource generator emits models with relations, and
-	// saving an invoice with its line items is several INSERTs that GORM's
-	// implicit transaction is currently what makes atomic — the generated
-	// handler does not open its own. Without it, a failure halfway through
-	// leaves an invoice holding some of its lines, with nothing logged and
-	// nobody the wiser until the totals stop adding up.
-	//
-	// So: if your resources are flat, DB_SKIP_DEFAULT_TRANSACTION=true is close
-	// to free throughput. If you generate anything with line items, leave it
-	// alone until the generated handlers wrap their own writes.
+	// It stays off by default for correctness rather than caution. Saving a record
+	// with its line items is several INSERTs that the implicit transaction is what
+	// makes atomic, and the generated handler does not open its own, so a failure
+	// halfway through would leave the parent holding some of its children. Flat
+	// resources can set DB_SKIP_DEFAULT_TRANSACTION=true and keep the throughput.
 	if os.Getenv("DB_SKIP_DEFAULT_TRANSACTION") == "true" {
 		gormCfg.SkipDefaultTransaction = true
 	}
@@ -2110,16 +1916,11 @@ func Connect(dsn string) (*gorm.DB, error) {
 }
 
 // sqliteDSN adds the two pragmas a SQLite file needs to survive more than one
-// writer.
-//
-// Without them a second writer fails at once with "database is locked", which
-// is not a load problem: a background worker ticking while a webhook writes is
-// enough, and the error surfaces as a failed request nobody can reproduce by
-// hand. busy_timeout makes a writer wait its turn instead of giving up, and
-// WAL lets reads carry on while one write is in flight.
-//
-// Anything the caller set is left alone, and :memory: gets neither: there is
-// no file to journal and a memory database is one connection's own.
+// writer. Without them a second writer fails at once with "database is locked",
+// and a background worker ticking while a webhook writes is enough to do it.
+// busy_timeout makes a writer wait its turn, and WAL lets reads carry on while a
+// write is in flight. Anything the caller set is left alone, and :memory: gets
+// neither: there is no file to journal.
 func sqliteDSN(path string) string {
 	if path == "" || strings.Contains(path, ":memory:") || strings.Contains(path, "mode=memory") {
 		return path
@@ -2141,8 +1942,7 @@ func pragmaJoin(path string) string {
 }
 
 // getEnvInt reads a whole-number env var. A malformed value falls back rather
-// than failing the boot — a typo in DB_MAX_OPEN_CONNS should not stop the app
-// from starting.
+// than failing the boot.
 func getEnvInt(key string, fallback int) int {
 	if raw := os.Getenv(key); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil {
@@ -2523,29 +2323,16 @@ import (
 	"` + "{{MODULE}}" + `/internal/respond"
 )
 
-// userFor loads the caller's row, from a short-lived cache.
+// userFor loads the caller's row from a short-lived cache.
 //
-// This used to be a SELECT on every authenticated request, and that single
-// query was most of the API's throughput: measured against a paginated read of
-// a 1,000 row table, the authenticated route peaked at 265 req/s while the
-// same binary served 1,803 req/s on a route with no auth. The row is identical
-// across those requests and it was being fetched thousands of times a second.
-//
-// Why a cache and not the JWT's claims, which already carry the id, the email
-// and the role: the row also carries Active, and a disabled account has to
-// stop working without waiting for its token to expire. Reading claims alone
-// would leave a sacked employee signed in for the life of the token.
-//
-// So the row is cached for userCacheTTL, which bounds how long a disabled
-// account keeps working, and the bound is deliberately short. Three things
-// shorten it further:
-//
-//   - InvalidateUser, called wherever this codebase disables, deletes or
-//     changes the role of a user, which drops the entry immediately.
-//   - The authz generation counter, shared through the database by
-//     authz.Share, so a change on another replica drops this cache too.
-//   - Session revocation, which is checked in ValidateAccessToken before any
-//     of this and is not cached at all.
+// The claims already carry the id, the email and the role, but the row also
+// carries Active, and a disabled account has to stop working without waiting for
+// its token to expire. So the row is cached for userCacheTTL, and three things
+// cut that short: InvalidateUser, called wherever this codebase disables, deletes
+// or changes the role of a user; the authz generation counter, shared through the
+// database, so a change on another replica drops this cache too; and session
+// revocation, which ValidateAccessToken checks before any of this and never
+// caches.
 //
 // Set GRIT_USER_CACHE=off to read the row on every request instead.
 const userCacheTTL = 5 * time.Second
@@ -2609,11 +2396,9 @@ var errInactiveUser = errors.New("user is not active")
 // Auth creates a JWT authentication middleware.
 func Auth(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Resolve the access token. The HttpOnly cookie path is the
-		// recommended flow for browser clients — JS never sees the token,
-		// so XSS cannot exfiltrate it. The Authorization: Bearer header
-		// path is the fallback for native mobile / desktop clients that
-		// can't or don't want to use cookies.
+		// The access token comes from the HttpOnly cookie, which is the flow for browser
+		// clients because JS never sees the token, or from the Authorization: Bearer
+		// header, which is the fallback for native clients.
 		token := ""
 		if cookieValue, err := c.Cookie("grit_access"); err == nil && cookieValue != "" {
 			token = cookieValue
@@ -2659,57 +2444,34 @@ func Auth(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 		c.Set("user_id", user.ID)
 		c.Set("user_email", user.Email)
 		c.Set("user_role", user.Role)
-		// The session this access token belongs to. Logout needs it: a client
-		// holding a bearer token has no grit_refresh cookie to identify the
-		// session by, and without this its logout revoked nothing and said it
-		// had worked.
+		// The session this access token belongs to. Logout needs it: a client holding a
+		// bearer token has no grit_refresh cookie to identify the session by, and without
+		// this its logout revoked nothing and said it had worked.
 		if claims.SessionID != "" {
 			c.Set("session_id", claims.SessionID)
 		}
 
-		// Resolve the caller's permission grants once per request so route
-		// guards and handlers don't each hit the database. authz.GrantsFor is
-		// cached and invalidated on role changes, so this is usually free.
-		// A failure here is not fatal: the request continues with no grants and
-		// role-name checks still apply, which fails closed rather than 500ing
+		// The caller's grants, once per request, so route guards and handlers do not each
+		// hit the database. A failure here is not fatal: the request continues with no
+		// grants and role-name checks still apply, which fails closed rather than 500ing
 		// every route the moment the roles table has a problem.
 		if grants, err := authz.GrantsFor(dbtx.Use(c.Request.Context(), db), user.ID); err == nil {
 			c.Set("user_grants", grants)
 		}
 
-		// And the role NAMES, from the same store the grants came from.
-		//
-		// user_role was set from users.role above, which made it a second
-		// source of an authorization answer: grant resolution reads the
-		// user_roles join table and falls back to the column, while a route
-		// guarded by a role name read the column outright. Where the two
-		// disagree, RequireRole("ADMIN") and RequireRole("perm:users.delete")
-		// answered from different data, and which you got depended on how the
-		// route happened to be written.
-		//
-		// The column is still the fallback inside RoleNamesFor, so a project
-		// that predates user_roles behaves exactly as before. What it is no
-		// longer is an independent answer. A failure leaves the value set from
-		// the column, which is the old behaviour and fails no more open.
+		// And the role names, from the same store the grants came from, so a route
+		// guarded by a role name and one guarded by a permission cannot answer from
+		// different data. RoleNamesFor still falls back to the users.role column, so a
+		// project that predates user_roles behaves as it did before.
 		if names, err := authz.RoleNamesFor(dbtx.Use(c.Request.Context(), db), user.ID); err == nil && len(names) > 0 {
 			c.Set("user_role", names[0])
 			c.Set("user_roles", names)
 		}
 
-		// The caller, on the request context, once.
-		//
-		// A generated resource handler built its own context with
-		// authz.WithActor and the framework handlers passed c.Request.Context()
-		// straight through, so anything reading authz.ActorFrom below the
-		// handler saw an actor for generated resources and nothing for uploads,
-		// notifications or any other framework table. A project guarding reads
-		// in a GORM callback got a guard that worked everywhere except the one
-		// table holding the files.
-		//
-		// Standing aside for a context with no actor is right, because that is
-		// a job or a migration acting as the server. The bug was that a
-		// request-scoped call was indistinguishable from one. Set here, after
-		// the role and grants are resolved, because ActorOf reads them.
+		// The caller on the request context, once, so anything reading authz.ActorFrom
+		// below the handler sees one on every table and not only on generated resources.
+		// A context with no actor is a job or a migration acting as the server. Set here,
+		// after the role and the grants are resolved, because ActorOf reads them.
 		c.Request = c.Request.WithContext(authz.WithActor(c.Request.Context(), authz.ActorOf(c)))
 
 		c.Next()
@@ -2719,21 +2481,16 @@ func Auth(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 // Identify is Auth without the wall: it reads the session if there is one and
 // lets the request through either way.
 //
-// It exists for the public pages that are not the same page for everybody. A
+// It is for the public pages that are not the same page for everybody: a
 // catalogue that marks what the reader already owns, a pricing page that knows
-// their current plan, an article with their own comment on it: each has to be
-// readable signed out, which means no guard, which with Auth alone means the
-// handler cannot tell who is reading even when they are signed in. Every app
-// that wants this ends up parsing the Authorization header by hand in a
-// handler, and that is how the cookie flow gets forgotten.
-//
-// It sets exactly what Auth sets, so c.GetString("user_id") reads the same on
-// both kinds of route, and nothing else changes: a missing, malformed, expired
-// or revoked token is simply an anonymous request, not a 401.
+// their plan, an article with their own comment on it. It sets exactly what Auth
+// sets, so c.GetString("user_id") reads the same on both kinds of route, and a
+// missing, malformed, expired or revoked token is simply an anonymous request
+// rather than a 401.
 //
 // It is not a guard and cannot be used as one. A handler behind Identify must
-// treat "there is a user" as information, never as permission: anything that
-// must not be served to a stranger belongs behind Auth.
+// treat "there is a user" as information, never as permission: anything that must
+// not be served to a stranger belongs behind Auth.
 func Identify(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Same two places Auth looks, in the same order: the HttpOnly cookie
@@ -2767,10 +2524,8 @@ func Identify(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 		c.Set("user_id", user.ID)
 		c.Set("user_email", user.Email)
 		c.Set("user_role", user.Role)
-		// The session this access token belongs to. Logout needs it: a client
-		// holding a bearer token has no grit_refresh cookie to identify the
-		// session by, and without this its logout revoked nothing and said it
-		// had worked.
+		// The session this access token belongs to, which logout needs: a bearer client
+		// has no grit_refresh cookie to identify the session by.
 		if claims.SessionID != "" {
 			c.Set("session_id", claims.SessionID)
 		}
@@ -2778,39 +2533,19 @@ func Identify(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 			c.Set("user_grants", grants)
 		}
 
-		// And the role NAMES, from the same store the grants came from.
-		//
-		// user_role was set from users.role above, which made it a second
-		// source of an authorization answer: grant resolution reads the
-		// user_roles join table and falls back to the column, while a route
-		// guarded by a role name read the column outright. Where the two
-		// disagree, RequireRole("ADMIN") and RequireRole("perm:users.delete")
-		// answered from different data, and which you got depended on how the
-		// route happened to be written.
-		//
-		// The column is still the fallback inside RoleNamesFor, so a project
-		// that predates user_roles behaves exactly as before. What it is no
-		// longer is an independent answer. A failure leaves the value set from
-		// the column, which is the old behaviour and fails no more open.
+		// And the role names, from the same store the grants came from, so a route
+		// guarded by a role name and one guarded by a permission cannot answer from
+		// different data. RoleNamesFor still falls back to the users.role column, so a
+		// project that predates user_roles behaves as it did before.
 		if names, err := authz.RoleNamesFor(dbtx.Use(c.Request.Context(), db), user.ID); err == nil && len(names) > 0 {
 			c.Set("user_role", names[0])
 			c.Set("user_roles", names)
 		}
 
-		// The caller, on the request context, once.
-		//
-		// A generated resource handler built its own context with
-		// authz.WithActor and the framework handlers passed c.Request.Context()
-		// straight through, so anything reading authz.ActorFrom below the
-		// handler saw an actor for generated resources and nothing for uploads,
-		// notifications or any other framework table. A project guarding reads
-		// in a GORM callback got a guard that worked everywhere except the one
-		// table holding the files.
-		//
-		// Standing aside for a context with no actor is right, because that is
-		// a job or a migration acting as the server. The bug was that a
-		// request-scoped call was indistinguishable from one. Set here, after
-		// the role and grants are resolved, because ActorOf reads them.
+		// The caller on the request context, once, so anything reading authz.ActorFrom
+		// below the handler sees one on every table and not only on generated resources.
+		// A context with no actor is a job or a migration acting as the server. Set here,
+		// after the role and the grants are resolved, because ActorOf reads them.
 		c.Request = c.Request.WithContext(authz.WithActor(c.Request.Context(), authz.ActorOf(c)))
 
 		c.Next()
@@ -2819,15 +2554,11 @@ func Identify(db *gorm.DB, authService *services.AuthService) gin.HandlerFunc {
 
 // RequireRole guards a route by role name, permission, or both.
 //
-// Each argument is either a legacy role name ("ADMIN") or a permission key
-// prefixed with "perm:" ("perm:users.delete"). Access is granted if ANY
-// argument matches — so the two styles can be mixed during a migration:
+// Each argument is either a role name ("ADMIN") or a permission key prefixed with
+// "perm:", and any one of them matching is enough, so the two styles mix during a
+// migration:
 //
-//	protected.Use(middleware.RequireRole("ADMIN", "perm:users.delete"))
-//
-// The signature is unchanged on purpose: every existing RequireRole("ADMIN")
-// call site keeps working untouched, and permissions can be adopted route by
-// route instead of in one breaking sweep.
+// protected.Use(middleware.RequireRole("ADMIN", "perm:users.delete"))
 func RequireRole(rolesOrPerms ...string) gin.HandlerFunc {
 	// Split once at construction rather than per request.
 	var roles, perms []string
@@ -2840,7 +2571,7 @@ func RequireRole(rolesOrPerms ...string) gin.HandlerFunc {
 	}
 
 	return func(c *gin.Context) {
-		// Permission check first — it's the model we want callers to move to.
+		// Permission first: it is the model callers should move to.
 		if len(perms) > 0 {
 			if grants, ok := c.Get("user_grants"); ok {
 				if list, ok := grants.([]string); ok {
@@ -2875,13 +2606,9 @@ func RequireRole(rolesOrPerms ...string) gin.HandlerFunc {
 			return
 		}
 
-		// Every role the caller holds, not just one. user_roles is many to
-		// many, so once role names are resolved from it rather than from the
-		// users.role column, a caller can hold several, and matching only the
-		// first would refuse somebody whose ADMIN is their second assignment:
-		// a new way to be wrong in exchange for fixing an old one.
-		//
-		// user_role remains the first of them, so a handler reading it still
+		// Every role the caller holds, not just one: user_roles is many to many, so
+		// matching only the first would refuse somebody whose ADMIN is their second
+		// assignment. user_role remains the first of them, so a handler reading it still
 		// gets a sensible single answer.
 		held := []string{role}
 		if all, ok := c.Get("user_roles"); ok {
@@ -8563,16 +8290,11 @@ import (
 	// grit:imports
 )
 
-// splitOrigins parses the cors.origins setting.
-//
-// Newlines or commas, because the admin renders a textarea and people type
-// both. Blank lines and stray whitespace are dropped rather than becoming an
-// origin nothing can ever match.
+// splitOrigins parses the cors.origins setting: newlines or commas, because the admin renders
+// a textarea and people type both.
 func splitOrigins(raw string) []string {
 	fields := strings.FieldsFunc(raw, func(r rune) bool {
-		// No escapes here on purpose. unicode.IsSpace covers newline, carriage
-		// return, tab and space in one call, rather than four rune literals a
-		// shell heredoc can eat on the way in.
+		// unicode.IsSpace covers newline, carriage return, tab and space in one call.
 		return r == ',' || unicode.IsSpace(r)
 	})
 	out := make([]string, 0, len(fields))
@@ -8584,45 +8306,27 @@ func splitOrigins(raw string) []string {
 	return out
 }
 
-// eventBusStatus summarises the domain event bus for /api/health.
-//
-// Nil-safe so a project whose routes.go predates events.Init still answers
-// the health check rather than panicking on it.
+// eventBusStatus summarises the domain event bus for /api/health. Nil-safe, so a project whose
+// routes.go predates events.Init still answers the health check.
 ` + eventBusStatusBlock + llmsRegisterFunc + `
-// APIVersion is the version segment every /api route is served under, so the
-// public surface is /api/v1/... rather than /api/....
+// APIVersion is the version segment every /api route is served under, so the public surface is
+// /api/v1/... rather than /api/....
 //
-// Why a prefix at all: once anything outside this repo calls your API — a
-// mobile build you can't force-update, a partner integration, a customer's
-// script — you can no longer change a response shape without breaking them.
-// A version in the path gives you somewhere to put the new shape. When that
-// day comes, add a v2 group next to v1 and leave v1 answering the old way
-// until consumers have moved; delete it when your logs say nobody's left.
-//
-// Unversioned /api/... requests are rewritten to this version (see
-// mountLegacyAPIAlias), so existing clients keep working after an upgrade.
-// That alias is a courtesy for the transition, not a second API: it always
-// points at whatever APIVersion currently is, so a client that never adopts
-// the prefix will eventually be dragged onto a version it wasn't written for.
+// When a breaking change is unavoidable, add a v2 group beside v1 and leave v1 answering the
+// old way until consumers have moved. Unversioned /api/... requests are rewritten to this
+// version by mountLegacyAPIAlias, so existing clients keep working.
 const APIVersion = "v1"
 
 ` + routesAuthLimitsFunc + `
-// wafExcludedRoutes lists the paths Sentinel's WAF steps aside for, under the
-// live API prefix.
+// wafExcludedRoutes lists the paths Sentinel's WAF steps aside for, under the live API prefix.
 //
-// Uploads are here because the WAF rejects any body over its inspection cap
-// before the route runs, and a photograph is larger than that cap by design.
-// The richtext resources are here because the XSS heuristics flag ordinary
-// markup: a blog body is <p> and <strong> and <img> by definition.
+// Uploads, because the WAF refuses any body over its inspection cap and a photograph is larger
+// than that by design. The richtext resources, because the XSS heuristics flag ordinary markup.
+// Each richtext resource is listed twice, at its public path and under /admin, since the
+// admin's writes are the ones that carry the markup.
 //
-// Every richtext resource is listed twice, once at its public path and once
-// under /admin, because a body is inspected on the way in and the writes are
-// what carry the markup: the admin panel's are the /admin ones. With only the
-// public path listed, a post whose body quotes a shell command could be
-// published and then never edited, every PUT from the admin answered 403.
-//
-// Exclusion is from body inspection only. These routes still pass through
-// auth, RBAC, binding validation, sanitize:"html" and rate limiting.
+// Body inspection only: these routes still pass auth, RBAC, binding validation,
+// sanitize:"html" and rate limiting.
 func wafExcludedRoutes() []string {
 	prefix := "/api/" + APIVersion
 	paths := []string{
@@ -8634,8 +8338,8 @@ func wafExcludedRoutes() []string {
 		"/admin/articles", "/admin/articles/*",
 		"/uploads", "/uploads/*",
 ` + wafImportExclusion + `		// Public form-share submissions. Auth is the share's bcrypt password
-		// (optional) and the token itself; Sentinel rate-limits the path. The
-		// subtree match also covers .../submit.
+		// The token is the credential, and Sentinel rate-limits the path. The subtree match covers
+		// the .../submit route too.
 		"/public/forms/*",
 ` + wafRichtextMarkerBlock + `
 	}
@@ -8652,70 +8356,47 @@ type Services struct {
 	Mailer  *mail.Mailer
 	AI      *ai.AI
 	Jobs    *jobs.Client
-	// SecObsBridge talks to Sentinel + Pulse over loopback so the
-	// in-app Security/Observability dashboards can show summary cards
-	// without iframing. Nil when Sentinel/Pulse are both disabled.
+	// SecObsBridge talks to Sentinel and Pulse over loopback, so the dashboards can show summary
+	// cards without an iframe. Nil when both are disabled.
 	SecObs  *services.SecObsBridge
 }
 
-// Setup wires the application, and these five are the parts of it that are
-// configuration rather than wiring.
+// Setup wires the application. These five functions are the parts of it that are configuration
+// rather than wiring, each named for what it mounts.
 //
-// Setup was 902 lines. Most of that was not the shape of the application, which
-// is what you open routes.go to see: it was the Sentinel config literal, the
-// Pulse options, the Studio mount and the middleware chain, in the middle of
-// it. They are here now, each named for what it mounts, and Setup reads as the
-// sequence it always was.
-//
-// What deliberately stays in Setup: the handler construction and every route
-// group with a // grit: marker in it. Those markers are where plugins and
-// grit generate resource inject code, and injected code refers to handlers
-// Setup builds, so the marker and the variable have to share a scope.
+// What stays in Setup: the handler construction and every route group with a // grit: marker,
+// because injected code refers to handlers Setup builds and the two have to share a scope.
 
-// mountGlobalMiddleware installs the chain every request passes through.
-//
-// Order matters and is the reason this is one function rather than a list:
-// maintenance mode answers before anything else does the work, the request id
-// exists before the logger prints it, and CSRF runs after the body limits so an
-// oversized body is refused before it is parsed.
-// It returns the CORS origin resolver, because two things outside the chain
-// read the same list: the realtime socket, which accepts a cookie handshake
-// only from an origin CORS allows.
+// mountGlobalMiddleware installs the chain every request passes through, in the order that
+// matters: maintenance mode answers before anything does the work, the request id exists
+// before the logger prints it, and CSRF runs after the body limits. It returns the CORS origin
+// resolver, because the realtime socket accepts a cookie handshake only from an origin CORS
+// allows.
 func mountGlobalMiddleware(r *gin.Engine, cfg *config.Config, svc *Services) func() []string {
 	r.Use(middleware.Maintenance())
 	r.Use(middleware.SecurityHeaders())
 ` + routesRequestLimitsBlock + `	r.Use(middleware.RequestID())
-	// A span per request, continuing one the caller sent. Mounted after
-	// RequestID because it replaces the generated id with the trace id when
-	// the request is sampled, so a log line and a span share one id, and
-	// before RequestMeta so what RequestMeta puts on the context is that id.
-	//
-	// Unconditional: with no OTEL_EXPORTER_OTLP_ENDPOINT the provider is a
-	// no-op and the span costs an allocation. A conditional mount is a line
-	// somebody reorders.
+	// A span per request, continuing one the caller sent. After RequestID, because it replaces the
+	// generated id with the trace id, and before RequestMeta, so that is the id on the context.
+	// With no OTEL_EXPORTER_OTLP_ENDPOINT the provider is a no-op.
 	r.Use(tracing.Middleware())
 	// The client IP, the user agent and the request id, on the request's
 	// context, so a service can read them without taking a *gin.Context.
 	r.Use(middleware.RequestMeta())
-	// Request timing, for the percentiles grit scale reads. A ring buffer
-	// of the last few thousand requests: no allocation, no time series, and the
-	// only question it answers is how the service is doing right now.
+	// Request timing, for the percentiles grit scale reads: a ring buffer of the last few thousand
+	// requests, so measuring allocates nothing.
 	r.Use(middleware.Latency())
-	// Pins a person's reads to the primary for a few seconds after they write,
-	// so their own post is never missing from their own feed. A no-op until
-	// DATABASE_REPLICA_URLS is set.
+	// Pins a person's reads to the primary for a few seconds after they write, so their own post
+	// is never missing from their own feed. A no-op until DATABASE_REPLICA_URLS is set.
 	r.Use(middleware.ReadYourWrites())
 	r.Use(middleware.Logger())
 	r.Use(gin.Recovery())
-	// Origins come from the cors.origins setting when it has a value, and from
-	// CORS_ORIGINS otherwise. Resolved per request, so adding a domain in the
-	// admin takes effect immediately rather than at the next deploy.
+	// Origins come from the cors.origins setting when it has one, and from CORS_ORIGINS otherwise.
+	// Resolved per request, so adding a domain in the admin takes effect immediately.
 ` + routesCORSNew + `	r.Use(middleware.Gzip())
 
-	// CSRF defence — only enforces on cookie-authenticated mutations.
-	// Bearer (mobile/desktop) flows pass through with no header required.
-	// Pairs with services.AuthService.SetAuthCookies (the HttpOnly cookie
-	// path documented in /docs/backend/authentication).
+	// CSRF, enforced only on cookie-authenticated mutations. A bearer client passes through with
+	// no header required.
 	r.Use(middleware.AutoCSRF())
 
 	// Idempotent retries for unsafe methods. Activates only when the client
@@ -8725,14 +8406,9 @@ func mountGlobalMiddleware(r *gin.Engine, cfg *config.Config, svc *Services) fun
 	return corsOrigins
 }
 
-// sentinelMySQLDSN turns this project's DATABASE_URL into what the MySQL
-// driver wants.
-//
-// The scheme is stripped rather than parsed, because go-sql-driver takes
-// "user:pass@tcp(host:port)/db" and not a URL. parseTime is not optional: the
-// audit log's hash chain covers a timestamp, and without it the driver hands
-// back a []byte that never recomputes to the value that was hashed, so every
-// entry fails verification.
+// sentinelMySQLDSN turns DATABASE_URL into what the MySQL driver wants. parseTime is not
+// optional: the audit log's hash chain covers a timestamp, and without it the driver hands
+// back bytes that never recompute to the value that was hashed.
 func sentinelMySQLDSN(dsn string) string {
 	my := strings.TrimPrefix(strings.TrimPrefix(dsn, "mysql://"), "mysql:")
 	if !strings.Contains(my, "parseTime=") {
@@ -8745,25 +8421,12 @@ func sentinelMySQLDSN(dsn string) string {
 	return my
 }
 
-// autoBlockNeverBlocked are the addresses auto-block is never allowed to bar,
-// whatever they do.
+// autoBlockNeverBlocked are the addresses auto-block is never allowed to bar.
 //
-// Auto-block bars an address, and an address is only the attacker's when
-// Sentinel is reading the real client. Behind a reverse proxy it has not been
-// told to trust, every request carries the proxy's own address instead, and
-// TrustedProxies is empty by default because trusting a forwarded header you
-// have not configured is worse. So on a deployment where Caddy, Traefik,
-// nginx or an ingress terminates TLS and SENTINEL_TRUSTED_PROXIES was never
-// set, ten probes through that proxy would bar the proxy: every user, for a
-// day, from one scanner.
-//
-// Loopback and the private ranges are where such a proxy appears, so they are
-// exempt. Nothing is given up by it that you would want: a client genuinely on
-// one of these ranges is on your own network, and barring one address there is
-// not the control you want anyway.
-//
-// Set SENTINEL_TRUSTED_PROXIES and the real client address is read, after
-// which this list stops applying to anybody who matters.
+// An address is only the attacker's when Sentinel is reading the real client. Behind a proxy
+// it has not been told to trust, every request carries the proxy's own address, so ten probes
+// would bar the proxy and with it every user. Loopback and the private ranges are where such a
+// proxy appears. Set SENTINEL_TRUSTED_PROXIES and the real client address is read.
 var autoBlockNeverBlocked = []string{
 	"127.0.0.0/8", "::1/128",
 	"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
@@ -8775,8 +8438,7 @@ var autoBlockNeverBlocked = []string{
 func autoBlockExempt(cfg *config.Config) []string {
 	named := cfg.SentinelAutoBlockExemptIPs
 	if len(named) == 0 {
-		// Whose egress address is thousands of people is one question, and a
-		// project that answered it for the sign-in lockout has answered it for
+		// A project that named its shared egress addresses for the sign-in lockout has named them for
 		// auto-block too. SENTINEL_AUTOBLOCK_EXEMPT_IPS parts them.
 		named = cfg.SentinelLockoutExemptIPs
 	}
@@ -8785,35 +8447,25 @@ func autoBlockExempt(cfg *config.Config) []string {
 	return append(out, named...)
 }
 
-// mountSentinel mounts the security suite: WAF, rate limiting, auth shield and
-// anomaly detection, with its dashboard at /sentinel.
-//
-// A mount failure is logged rather than fatal. Sentinel refuses to start on a
-// misconfiguration, and in development that should not take the API down with
-// it.
+// mountSentinel mounts the security suite: WAF, rate limiting, auth shield and anomaly
+// detection, with its dashboard at /sentinel. A mount failure is logged rather than fatal,
+// because Sentinel refuses to start on a misconfiguration.
 func mountSentinel(r *gin.Engine, db *gorm.DB, cfg *config.Config, svc *Services) {
-	// Mount Sentinel security suite (WAF, rate limiting, auth shield, anomaly detection)
 	if cfg.SentinelEnabled {
-		// In development, use relaxed rate limits so devs don't get blocked while testing
+		// Relaxed limits in development, so testing does not block you.
 		isDev := cfg.AppEnv == "development"
 		ipLimit := &sentinel.Limit{Requests: 100, Window: 1 * time.Minute}
 ` + routesLimitsBlock + `
-		// Sentinel persists its security data (threat log, blocked IPs,
-		// audit trail) through its own storage adapter, NOT the *gorm.DB we
-		// pass in. Left unset it silently falls back to a local sentinel.db
-		// SQLite file — which is ephemeral inside a container, so every
-		// redeploy would drop the threat log and the blocked-IP list. Point
-		// it at the same database the app uses when that's Postgres.
+		// Sentinel keeps its own security data (threat log, blocked IPs, audit trail) through this
+		// adapter and not the *gorm.DB. Unset, it falls back to a sentinel.db file, which is ephemeral
+		// inside a container: every redeploy would drop the threat log and the blocked-IP list.
 		sentinelStorage := sentinel.StorageConfig{Driver: sentinel.SQLite, DSN: config.ResolveSQLitePath("sentinel.db")}
 		switch {
 		case strings.HasPrefix(cfg.DatabaseURL, "sqlite:"):
 			// Already the SQLite default above.
 		case strings.HasPrefix(cfg.DatabaseURL, "mysql:"), strings.HasPrefix(cfg.DatabaseURL, "mysql://"):
-			// Sentinel v2.7.0 added a MySQL adapter. Before it existed, every
-			// branch that was not SQLite was handed to the Postgres driver, so
-			// a MySQL project pointed Sentinel's Postgres driver at a MySQL
-			// DSN: it could not connect, Mount failed, and the API carried on
-			// with no security storage at all.
+			// A MySQL project needs Sentinel's MySQL driver. Handed the Postgres one, it cannot connect,
+			// Mount fails, and the API carries on with no security storage at all.
 			sentinelStorage = sentinel.StorageConfig{Driver: sentinel.MySQL, DSN: sentinelMySQLDSN(cfg.DatabaseURL)}
 		default:
 			sentinelStorage = sentinel.StorageConfig{Driver: sentinel.Postgres, DSN: cfg.DatabaseURL}
@@ -8823,24 +8475,21 @@ func mountSentinel(r *gin.Engine, db *gorm.DB, cfg *config.Config, svc *Services
 		sentinelStorage.AuditKey = cfg.SentinelAuditKey
 ` + sentinelPoolLine + `
 
-		// Rate limits and AuthShield lockouts counted in Redis, so replicas
-		// share them. Counted per process, N replicas gave a client N times
-		// every limit and N times the failed logins before a lockout.
+		// Rate limits and lockouts counted in Redis, so replicas share them. Counted per process, N
+		// replicas gave a client N times every limit.
 		var sentinelCounters sentinel.CounterStore
 		if svc.Cache != nil {
 			sentinelCounters = redisstore.New(svc.Cache.Client())
 		}
 
-		// Sentinel v2 — use MountE so we can recover gracefully on
-		// misconfiguration in dev instead of log.Fatalf-ing the host.
-		// Mount runs sentinel.ValidateConfig and logs any dead config.
+		// MountE rather than Mount, so a misconfiguration in development is logged instead of taking
+		// the host down.
 		if err := sentinel.MountE(r, db, sentinel.Config{
 			Storage:  sentinelStorage,
 			Counters: sentinelCounters,
-			// Who made each request, for the Users page, the GDPR report and
-			// anomaly detection, which sees nothing without it. Sentinel reads
-			// it after the handler chain, by when the auth middleware has put
-			// the caller on the context.
+			// Who made each request, for the Users page, the GDPR report and anomaly detection, which sees
+			// nothing without it. Read after the handler chain, by when the auth middleware has put the
+			// caller on the context.
 			UserExtractor: func(c *gin.Context) *sentinel.UserContext {
 				id := c.GetString("user_id")
 				if id == "" {
@@ -8862,40 +8511,17 @@ func mountSentinel(r *gin.Engine, db *gorm.DB, cfg *config.Config, svc *Services
 					if isDev { return sentinel.ModeLog }
 					return sentinel.ModeBlock
 				}(),
-				// v2.0 X-Forwarded-For trust closed. Empty list = ignore
-				// XFF entirely (the safe default). Operators behind a known
-				// reverse proxy should populate via SENTINEL_TRUSTED_PROXIES.
+				// An empty list ignores X-Forwarded-For entirely, which is the safe default. Behind a known
+				// reverse proxy, set SENTINEL_TRUSTED_PROXIES.
 				TrustedProxies:        cfg.SentinelTrustedProxies,
-				// 1 MB cap covers richtext admin payloads — Tiptap blog
-				// bodies with embedded inline images comfortably exceed
-				// the prior 64 KB ceiling. Bump higher if your content
-				// embeds large base64 images.
+				// 1 MB covers richtext admin payloads with inline images. Raise it if your content embeds
+				// large base64 images.
 				MaxBodyBytes:          1 * 1024 * 1024,
 				RejectOversizedBody:   true,
-				// Authenticated admin write endpoints handle their own
-				// HTML/richtext payloads via Tiptap. The WAF's XSS detection
-				// otherwise flags every <p>/<strong>/<img> tag in a blog
-				// body as a payload. These routes still pass through auth
-				// + RBAC + binding validation; WAF is just stepped aside
-				// for their bodies.
-				//
-				// IMPORTANT: the WAF matches these against the real request
-				// path (c.Request.URL.Path), NOT gin's route template. Gin
-				// params like "/api/blogs/:id" therefore match only the
-				// literal string ":id" and never "/api/blogs/123" — they
-				// were silent dead config. Use "/*" (a subtree match) so the
-				// id/token routes are actually excluded.
-				//
-				// They are built from APIVersion for the same reason. Every
-				// entry here was once written as a literal "/api/blogs", while
-				// the router mounts "/api/" + APIVersion, so not one of them
-				// ever matched. Two things were broken by that and neither
-				// announced itself: an upload over MaxBodyBytes was rejected
-				// with 413 before the handler saw it, and richtext bodies were
-				// never actually stepped aside, so in production (ModeBlock) a
-				// blog post containing markup could be refused as an XSS
-				// payload. Deriving the prefix means the next version bump
-				// cannot quietly disable all of it again.
+				// The WAF matches these against the real request path and not gin's route template, so a param
+				// like "/:id" matches only that literal string: use "/*" for a subtree. They are built from
+				// APIVersion because the router mounts /api/<version>, and the literals written here once
+				// never matched a single request.
 				ExcludeRoutes: wafExcludedRoutes(),
 			},
 			RateLimit: sentinel.RateLimitConfig{
@@ -8906,42 +8532,22 @@ func mountSentinel(r *gin.Engine, db *gorm.DB, cfg *config.Config, svc *Services
 			AuthShield: sentinel.AuthShieldConfig{
 				Enabled:    !isDev,
 				LoginRoute: "/api/" + APIVersion + "/auth/login",
-				// Since v2.7.0 a lockout bars the (address, account) pair by
-				// default rather than the address, which is what stops one
-				// person's mistakes behind an office or carrier NAT locking
-				// out everybody who shares that egress address. Failures are
-				// still counted per address as well, so one machine working
-				// through many accounts is still caught.
-				//
-				// SENTINEL_LOCKOUT_EXEMPT_IPS names egress ranges that are
-				// never locked by address: still counted, still throttled,
-				// still subject to the pair lockout.
+				// A lockout bars the (address, account) pair rather than the address, so one person's mistakes
+				// behind an office or carrier NAT cannot lock out everybody sharing that address. Failures are
+				// still counted per address, so one machine working through many accounts is still caught.
 				ExemptIPs: cfg.SentinelLockoutExemptIPs,
-				// The CAPTCHA tier sits between "let it through" and "bar this
-				// pair". Since v2.7.0 its threshold is 0 unless a provider is
-				// configured, so it is no longer a tier that exists and cannot
-				// fire. Set SENTINEL_TURNSTILE_SECRET or one of its siblings
-				// below to bring it into play.
+				// The CAPTCHA tier sits between letting a request through and barring the pair. Its threshold
+				// is 0 until a provider below is configured.
 			},
-			// Passing these is what makes the tier above reachable. Empty
-			// strings are the same as not setting them at all.
+			// Empty strings are the same as not setting them at all.
 			CAPTCHA: sentinel.CAPTCHAConfig{
 				TurnstileSecret: cfg.SentinelTurnstileSecret,
 				HCaptchaSecret:  cfg.SentinelHCaptchaSecret,
 				RecaptchaSecret: cfg.SentinelRecaptchaSecret,
 			},
-			// An address that keeps attacking is blocked, on what it has
-			// done to this application rather than on a third party's
-			// reputation feed, which is the only thing that stops a scanner
-			// nobody has reported yet. Sentinel's defaults: ten
-			// high-severity threats inside ten minutes bars the address for
-			// a day. A high severity is what the scanner patterns score (LFI,
-			// SQLi, path traversal), so ordinary odd traffic does not
-			// accumulate towards a block.
-			//
+			// An address that keeps attacking is blocked on what it has done to this application rather
+			// than on a reputation feed: ten high-severity threats inside ten minutes bars it for a day.
 			// Off in development, where the thing it would block is you.
-			// Counted through Counters above, so threats spread over replicas
-			// add up to one total and a block made anywhere holds everywhere.
 			AutoBlock: sentinel.AutoBlockConfig{
 				Enabled:   !isDev,
 				ExemptIPs: autoBlockExempt(cfg),
@@ -8958,7 +8564,6 @@ func mountSentinel(r *gin.Engine, db *gorm.DB, cfg *config.Config, svc *Services
 
 // mountStudio mounts the database browser at /studio.
 func mountStudio(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
-	// Mount GORM Studio
 	if cfg.GORMStudioEnabled {
 		studioCfg := studio.Config{
 			Prefix:     "/studio",
@@ -8978,45 +8583,32 @@ func mountStudio(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 // mountPulse mounts observability at /pulse: request tracing, database
 // monitoring, runtime metrics and error tracking.
 func mountPulse(r *gin.Engine, db *gorm.DB, cfg *config.Config, svc *Services) {
-	// Mount Pulse observability (request tracing, DB monitoring, runtime metrics, error tracking)
 	if cfg.PulseEnabled {
-		// Pulse v1.0 uses functional options + a context. The context
-		// drives clean shutdown of the dashboard's WebSocket + background
-		// samplers; we hand it the request context so a server shutdown
-		// also unwinds Pulse.
+		// The context drives clean shutdown of the dashboard's socket and the samplers, so a server
+		// shutdown unwinds Pulse with it.
 		pulseOpts := []pulse.Option{
 			pulse.WithAppName(cfg.AppName),
 			pulse.WithCredentials(cfg.PulseUsername, cfg.PulsePassword),
-			// The probes are excluded along with the dashboards. A kubelet
-			// calls /healthz and /readyz every few seconds, so a single
-			// replica contributes thousands of records a day: they would
-			// dominate the request log, and a flood of 2ms requests drags the
-			// RED charts down until the latency of the thing people actually
-			// use is invisible inside it.
+			// The probes are excluded along with the dashboards. A kubelet calls them every few seconds,
+			// so they would dominate the request log and drag the latency charts down until the thing
+			// people use is invisible inside it.
 			pulse.WithExcludePaths("/studio/*", "/sentinel/*", "/docs/*", "/pulse/*",
 				"/healthz", "/readyz"),
 			pulse.WithPrometheus(),
-			// Request-body capture is left on, which needs pulse v1.0.1 or
-			// later. Before that the error middleware read the body and put
-			// back only the first 4 KB, so every request carrying a
-			// Content-Length reached the handler truncated: uploads from
-			// mobile and curl failed while browsers, which send chunked,
-			// did not. v1.2.0 wraps the body instead and passes it through
-			// whole. Pin below v1.0.1 and you want
-			// pulse.WithRequestBodyCaptureDisabled() back.
+			// Request-body capture is left on, which needs pulse v1.0.1 or later: before that the error
+			// middleware put back only the first 4 KB, so every request carrying a Content-Length reached
+			// the handler truncated.
 		}
 		if cfg.IsDevelopment() {
 			pulseOpts = append(pulseOpts, pulse.WithDevMode())
 		}
-		// Pulse v1.0 SQLite-backed storage — request/query/error data
-		// survives a restart. Stay on the in-memory ring buffer for peak
-		// write throughput.
+		// SQLite-backed storage, so request, query and error data survive a restart. The in-memory
+		// ring buffer is faster to write.
 		if cfg.PulseStorage == "sqlite" && cfg.PulseStorageDSN != "" {
 			pulseOpts = append(pulseOpts, pulse.WithSQLite(cfg.PulseStorageDSN))
 		}
 ` + routesPulseProfilingBlock + `		p := pulse.Mount(context.Background(), r, db, pulseOpts...)
 
-		// Register health checks for connected services
 		if svc.Cache != nil {
 			p.AddHealthCheck(pulse.HealthCheck{
 				Name:     "redis",
@@ -9032,15 +8624,10 @@ func mountPulse(r *gin.Engine, db *gorm.DB, cfg *config.Config, svc *Services) {
 	}
 }
 
-// mountAuthRoutes mounts everything a caller with no session yet can reach:
-// the password flow, OAuth, enterprise SSO over OIDC and SAML, and the two
-// second factors.
-//
-// Public by necessity. These are the sign-in, so there is nobody to
-// authenticate yet; what makes each safe is its own protocol, a server-side
-// challenge for passkeys and a short-lived pending token for TOTP.
+// mountAuthRoutes mounts everything a caller with no session can reach: the password flow,
+// OAuth, enterprise SSO over OIDC and SAML, and the two second factors. Public by necessity,
+// because these are the sign-in; what makes each safe is its own protocol.
 func mountAuthRoutes(v1 *gin.RouterGroup, authHandler *handlers.AuthHandler, ssoHandler *handlers.SSOHandler, totpHandler *handlers.TOTPHandler, passkeyHandler *handlers.PasskeyHandler, ssoEnabled bool) {
-	// Public auth routes
 	auth := v1.Group("/auth")
 	{
 		auth.POST("/register", authHandler.Register)
@@ -9049,35 +8636,27 @@ func mountAuthRoutes(v1 *gin.RouterGroup, authHandler *handlers.AuthHandler, sso
 		auth.POST("/forgot-password", authHandler.ForgotPassword)
 		auth.POST("/reset-password", authHandler.ResetPassword)
 		auth.POST("/verify-email", authHandler.VerifyEmail)
-		// Signing in with an emailed link. Consuming is a POST from the page
-		// the link opens, never the GET that opens it: mail scanners follow
-		// every URL in a message and would spend the token first.
+		// Consuming a magic link is a POST from the page the link opens, never the GET that opens it:
+		// mail scanners follow every URL in a message and would spend the token first.
 		auth.POST("/magic-link", authHandler.RequestMagicLink)
 		auth.POST("/magic-link/consume", authHandler.ConsumeMagicLink)
 	}
 
-	// OAuth2 social login
 	oauth := auth.Group("/oauth")
 	{
 		oauth.GET("/:provider", authHandler.OAuthBegin)
 		oauth.GET("/:provider/callback", authHandler.OAuthCallback)
-		// Where a native client swaps its one-time code for tokens. Public by
-		// design, like every other step of a login: the code IS the
-		// credential, and it is single-use and lives for a minute.
+		// Where a native client swaps its one-time code for tokens. The code is the credential, and it
+		// is single-use and lives for a minute.
 		oauth.POST("/exchange", authHandler.OAuthExchange)
 	}
 
-	// Enterprise SSO (OIDC). Public by design — these ARE the login flow.
-	// Discover tells the login form whether an address belongs to a connection;
-	// the other two are the redirect out to the IdP and the return trip.
-	//
-	// Like the OAuth callbacks above, /callback is registered in the customer's
-	// IdP console, so its unversioned path must keep working — see the note on
+	// Enterprise SSO over OIDC. Discover tells the login form whether an address belongs to a
+	// connection; the other two are the redirect out to the IdP and the return trip. /callback is
+	// registered in the customer's IdP console, so its unversioned path must keep working: see
 	// APIVersion.
 	//
-	// Only when MODULE_SSO=true. Nothing is mounted otherwise, so a project
-	// with no IdP has no SSO surface at all rather than endpoints that answer
-	// for a connection that does not exist.
+	// Mounted only when MODULE_SSO=true, so a project with no IdP has no SSO surface at all.
 	if ssoEnabled {
 		sso := auth.Group("/sso")
 		{
@@ -9087,15 +8666,11 @@ func mountAuthRoutes(v1 *gin.RouterGroup, authHandler *handlers.AuthHandler, sso
 		}
 	}
 
-	// SAML 2.0. /metadata is what the customer uploads to their IdP and /acs is
-	// where that IdP POSTs the signed assertion — both get registered on their
-	// side, so like the OAuth callbacks these unversioned paths must keep
-	// working across API version bumps.
+	// SAML 2.0. /metadata is what the customer uploads to their IdP and /acs is where that IdP
+	// POSTs the signed assertion, so both are registered on their side too.
 	//
-	// /acs is the one that parses an assertion through crewjam/saml. The
-	// advisory that made this a flag, GO-2026-6909, is fixed in the pinned
-	// v0.5.2; MODULE_SSO=false is what keeps four public routes most projects
-	// never configure off the router.
+	// /acs is the route that parses an assertion, and MODULE_SSO=false is what keeps four public
+	// routes most projects never configure off the router.
 	if ssoEnabled {
 		samlGroup := auth.Group("/saml")
 		{
@@ -9105,9 +8680,8 @@ func mountAuthRoutes(v1 *gin.RouterGroup, authHandler *handlers.AuthHandler, sso
 		}
 	}
 
-	// TOTP verification (public — uses pending tokens, not JWT)
-	// Passkey sign-in. Public because there is no session yet; the
-	// server-side challenge is what makes it safe.
+	// Passkey sign-in, public because there is no session yet: the server-side challenge is what
+	// makes it safe. TOTP verification is public for the same reason, on a pending token.
 	auth.POST("/passkeys/login/begin", passkeyHandler.BeginLogin)
 	auth.POST("/passkeys/login/finish", passkeyHandler.FinishLogin)
 	auth.POST("/totp/verify", totpHandler.Verify)
@@ -9126,11 +8700,8 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 
 	mountStudio(r, db, cfg)
 
-	// API Documentation (gin-docs — auto-generated from routes + models)
-	//
-	// The OpenAPI reference. Its 141 route overrides live in apidocs.go, where
-	// they are 500 lines of description rather than 500 lines in the middle of
-	// the file that wires your application together.
+	// The OpenAPI reference. Its route overrides live in apidocs.go, where they are 500 lines of
+	// description rather than 500 lines in the middle of the file that wires the application.
 ` + routesDocsBlock + llmsRoutesBlock + `
 	mountPulse(r, db, cfg, svc)
 
@@ -9144,7 +8715,6 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		log.Printf("Tokens signed RS256, key %s, published at /.well-known/jwks.json", signingKeys.CurrentKID())
 	}
 
-	// Auth service
 	authService := &services.AuthService{
 		Secret:        cfg.JWTSecret,
 		Keys:          signingKeys,
@@ -9153,13 +8723,11 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		// Sessions are checked on every access token, so logging out, signing out
 		// everywhere and changing a password take effect at once.
 		DB: db,
-		// The refresh cookie is scoped to the auth routes, wherever the version
-		// puts them. On the service rather than on the package, so two API
-		// instances in one process can mount at different versions.
+		// The refresh cookie is scoped to the auth routes, wherever the version puts them. On the
+		// service rather than the package, so two API instances can mount at different versions.
 		RefreshCookiePath: "/api/" + APIVersion + "/auth",
 	}
 
-	// Handlers
 	authHandler := &handlers.AuthHandler{
 		DB:          db,
 		AuthService: authService,
@@ -9191,10 +8759,8 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		Mailer: svc.Mailer,
 		Jobs:   svc.Jobs,
 	}
-	// The passkey relying party, built once from the origins the frontends
-	// actually run on. A deployment with none (CORS_ORIGINS unset or '*')
-	// gets a nil service, and every passkey route answers 501 rather than
-	// panicking: passkeys are optional, a broken boot is not.
+	// The passkey relying party, built from the origins the frontends run on. A deployment with
+	// none gets a nil service and every passkey route answers 501 rather than panicking.
 	passkeys, passkeyErr := services.NewPasskeys(db, cfg.AppName, cfg.CORSOrigins)
 	if passkeyErr != nil {
 		log.Printf("Passkeys disabled: %v", passkeyErr)
@@ -9204,11 +8770,9 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	activityHandler := handlers.NewActivityHandler(db)
 	webhookHandler := handlers.NewWebhookHandler(db)
 	webhooks.Setup(db)
-	// WithRedis is a no-op when REDIS_URL is empty, so a single-process
-	// project keeps the in-process hub and a multi-replica one fans out
-	// across every instance without a second thing to configure. Without a
-	// backplane, a user on replica A never sees an event published on
-	// replica B and nothing anywhere reports it.
+	// WithRedis is a no-op when REDIS_URL is empty, so a single-process project keeps the
+	// in-process hub and a multi-replica one fans out across every instance. Without a backplane,
+	// a user on replica A never sees an event published on replica B.
 ` + routesRealtimeHubNew + `	// Revoking a session has to close that user's live sockets too. Without
 	// this, "sign out of all devices" leaves every open WebSocket streaming.
 	//
@@ -9217,9 +8781,8 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	// instance's.
 	services.OnSessionsRevokedFor(db, realtimeHub.DisconnectUser)
 
-	// The domain event bus. Created before any handler so an emit during
-	// startup has somewhere to go, and wired to the audit log, realtime and
-	// (when the plugin is installed) outbound webhooks.
+	// The domain event bus, created before any handler so an emit during startup has somewhere to
+	// go, and wired to the audit log, realtime and (with the plugin) outbound webhooks.
 	events.Init(4)
 	services.RegisterEventSubscribers(db, realtimeHub, nil)
 	// Durable subscribers are delivered from the outbox by this relay. Every
@@ -9234,8 +8797,7 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	flagsEngine := flags.New(db, realtimeHub)
 	featureFlagHandler := handlers.NewFeatureFlagHandler(db, flagsEngine)
 ` + routesRealtimeHandlerNew + `
-	// In-app Security + Observability dashboards — read from Sentinel/Pulse APIs
-	// over loopback. notificationHandler powers the admin bell.
+	// The in-app Security and Observability dashboards read Sentinel and Pulse over loopback.
 	notificationHandler := &handlers.NotificationHandler{DB: db}
 	// The dashboard's button and the scheduled job share one sweep, so the
 	// policy shown on the page is the policy that runs at 3am.
@@ -9246,56 +8808,47 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	}
 	observabilityHandler := &handlers.ObservabilityHandler{Bridge: svc.SecObs}
 
-	// v3.30 — semantic activity log + ticket system. Mailer is optional;
-	// when nil the ticket handler skips email-out and only writes the row
-	// + admin notifications.
+	// The mailer is optional: with none, the ticket handler writes the row and the notifications
+	// and skips the email.
 	userActivityHandler := &handlers.UserActivityHandler{DB: db}
 	ocsfHandler := handlers.NewOCSFHandler(db, cfg.AppName)
 	accessReviewHandler := handlers.NewAccessReviewHandler(db)
 	gdprHandler := handlers.NewGDPRHandler(db)
 	ticketHandler := &handlers.TicketHandler{DB: db, Mail: svc.Mailer, Jobs: svc.Jobs}
-	// v3.31.20 — public form sharing (Phase 2)
 	formShareHandler := &handlers.FormShareHandler{DB: db}
-	// v3.31.40 — per-user dashboard customisation
 	dashboardLayoutHandler := &handlers.DashboardLayoutHandler{DB: db}
-	// v3.31.44 — per-resource dashboard stats (Total + sparkline + Latest N)
 	resourceStatsHandler := &handlers.ResourceStatsHandler{DB: db}
-	// v3.31.47 — Preset Chart builder
 	chartHandler := &handlers.ChartHandler{DB: db}
 
-	// Sync registry — list every model that should be syncable from
-	// offline-first desktop clients. The resource generator injects
-	// new resources at the marker below.
+	// The sync registry: every model an offline-first client may mirror. The resource generator
+	// injects new resources at the marker below.
 	syncRegistry := sync.NewRegistry()
-	// Never users or uploads. A push is a generic write: a user row carries its
-	// own role and email, an upload row the key of any object in the bucket.
-	// Both have their own APIs with their own checks, and syncing them let any
-	// account make itself ADMIN.
+	// Never users or uploads. A push is a generic write: a user row carries its own role and
+	// email, an upload row the key of any object in the bucket. Both have their own APIs with
+	// their own checks, and syncing them let any account make itself ADMIN.
 	syncRegistry.Register("blogs", &models.Blog{})
 	// grit:sync
 	syncHandler := handlers.NewSyncHandler(db, syncRegistry)
 	// The bin reads the same registry: every resource that can be synced is a
 	// resource whose rows soft-delete, which is the same list.
 	trashHandler := handlers.NewTrashHandler(db, syncRegistry)
-	// v3.31.68 — shared background CSV import status endpoint
 	importJobHandler := &handlers.ImportJobHandler{DB: db}
 ` + sagaHandlerBlock + `` + routeExplorerHandlerBlock + `	// v3.31.77 — full-database backups (weekly cron + manual + download)
 	backupHandler := &handlers.BackupHandler{DB: db, Storage: svc.Storage}
 	roleHandler := handlers.NewRoleHandler(db)
-	// Which scaling stage this deployment is at, measured rather than guessed.
-	// Reads the live request percentiles, the connection count against the
-	// ceiling, and what Postgres says about its own slowest queries.
+	// Which scaling stage this deployment is at, measured rather than guessed: the live request
+	// percentiles, the connection count against its ceiling, and what Postgres says about its
+	// own slowest queries.
 	scaleHandler := &handlers.ScaleHandler{DB: db, Cache: svc.Cache}
 	// Permission caches are per process. Share makes a role change on one
 	// replica reach every other within a second.
 	authz.Share(db)
 	sessionHandler := handlers.NewSessionHandler(db)
 
-	// Enterprise SSO. Providers are built once here (each one performs OIDC
-	// discovery against the customer's IdP) and rebuilt whenever an admin saves
-	// a connection, so adding a customer never needs a restart. A connection
-	// whose discovery fails is logged and skipped — one broken IdP must not
-	// stop everyone else signing in.
+	// Enterprise SSO providers are built once here, each performing OIDC discovery against the
+	// customer's IdP, and rebuilt whenever an admin saves a connection, so adding a customer
+	// never needs a restart. One whose discovery fails is logged and skipped, because a single
+	// broken IdP must not stop everyone else signing in.
 	ssoRegistry := services.NewSSORegistry(cfg.AppURL)
 	for _, err := range ssoRegistry.Reload(db) {
 		log.Printf("sso: %v", err)
@@ -9310,111 +8863,67 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	// grit:handlers
 
 ` + routesLocalFilesBlock + healthQueueStatsSetup + `	// Health check
-	// /api/health probes every infrastructure dependency the dashboard's
-	// System Health page wants to render. Each probe is bounded by a 500ms
-	// timeout so a hung dependency doesn't pile up health requests; failing
-	// probes mark themselves down and the overall status downgrades to
+	// /api/health probes every infrastructure dependency the System Health page renders. Each
+	// probe is bounded by a 500ms timeout, and a failing one downgrades the overall status to
 	// "degraded" rather than failing the endpoint.
-	// Registered at two paths, not one. The frontends' axios client rewrites
-	// /api/... to /api/v1/..., so the admin's System Health page asked for
-	// /api/v1/health, no route matched, and the unversioned fallback refused to
-	// rewrite a path that already names the version: the page read "degraded"
-	// with a 404 behind it. /api/health stays for probes, load balancers and the
-	// desktop client's heartbeat, which are configured outside this repo.
+	//
+	// Registered at two paths: /api/health for probes, load balancers and the desktop client's
+	// heartbeat, which are configured outside this repo, and the versioned one for the frontends,
+	// whose client rewrites /api/... to /api/v1/....
 ` + healthCheckBlock + `	r.GET("/api/health", healthCheck)
 	r.GET("/api/"+APIVersion+"/health", healthCheck)
 
-	// /healthz and /readyz, for the orchestrator rather than for the System
-	// Health page. See internal/routes/probes_routes.go for why liveness probes
-	// nothing and readiness gates on the database alone.
+	// /healthz and /readyz, for the orchestrator rather than the System Health page. See
+	// internal/routes/probes_routes.go for why liveness probes nothing.
 	mountProbes(r, db)
 
-	// The public keys that verify this API's tokens, so another service can
-	// check them without holding anything that can mint one. Unauthenticated,
-	// because everything it serves is public by construction, and present even
-	// on a shared secret, where it serves an empty set: a verifier then learns
-	// "this issuer publishes nothing" rather than "this URL is wrong".
+	// The public keys that verify this API's tokens, so another service can check them without
+	// holding anything that can mint one. Present even on a shared secret, where it serves an
+	// empty set: a verifier then learns that this issuer publishes nothing.
 	jwksHandler := &handlers.JWKSHandler{Keys: signingKeys}
 	r.GET("/.well-known/jwks.json", jwksHandler.Serve)
 
 ` + routesRealtimeRouteNew + `
-	// Public webhook receiver — no auth on the route itself; each
-	// provider's signature verification is the real auth boundary.
-	// POST /webhooks/:provider routes to whatever was registered via
-	// webhooks.Register(...) at app boot.
+	// Public webhook receiver: each provider's signature verification is the real auth boundary.
+	// POST /webhooks/:provider routes to whatever webhooks.Register named at boot.
 	r.POST("/webhooks/:provider", webhookHandler.Receive)
-	// The same handler with a tenant segment, for a provider whose signing
-	// secret differs per organization: Provider.Secret reads the segment and
-	// returns that organization's secret.
+	// The same handler with a tenant segment, for a provider whose signing secret differs per
+	// organization: Provider.Secret reads the segment.
 	r.POST("/webhooks/:provider/:tenant", webhookHandler.Receive)
 
 
 	// ── API version ──────────────────────────────────────────────────────
-	// Every /api route hangs off this group, so the whole surface is served
-	// under /api/v1. When a breaking change is unavoidable, add a v2 group
-	// beside it and keep v1 serving the old shape until consumers migrate —
-	// that's the entire point of the prefix.
-	//
-	// Unversioned /api/... requests are rewritten to the current version by
-	// the fallback at the bottom of this file, so older clients (and the
-	// generated frontends) keep working untouched.
+	// Every /api route hangs off this group, so the whole surface is served under /api/v1.
+	// Unversioned /api/... requests are rewritten by the fallback at the bottom of this file.
 	v1 := r.Group("/api/" + APIVersion)
 
-	// The limit on the sign-in routes, whether or not Sentinel is mounted.
-	//
-	// Review 2.8: every one of these numbers was read inside mountSentinel, so
-	// SENTINEL_ENABLED=false left /auth/login, /auth/forgot-password and the
-	// code routes with no limiter at all. This reads the same table and is the
-	// floor under it. Mounted here rather than on the auth group because the
-	// passkey and TOTP routes are mounted elsewhere and the table is keyed by
-	// the whole path: a path it does not list costs one map lookup and is let
-	// through.
+	// The limit on the sign-in routes, whether or not Sentinel is mounted: the same numbers are
+	// read inside mountSentinel, so SENTINEL_ENABLED=false left /auth/login and the code routes
+	// with no limiter at all. Mounted here rather than on the auth group because the table is
+	// keyed by the whole path and the passkey and TOTP routes are mounted elsewhere.
 	v1.Use(middleware.AuthRateLimit(builtInAuthLimits(cfg.AppEnv == "development")))
 
-	// And the table that covers everything else.
-	//
-	// The line above limits the routes somebody listed. This limits the ones
-	// nobody did, which is the set that keeps growing: a rule matches the
-	// route, then the route without its method, then the class of action,
-	// then a prefix, so a handler written tomorrow is bounded by "/api/"
-	// whether or not anybody thought about it. See internal/ratelimit.
-	//
-	// Both are mounted, and that is not duplication: the auth table is
-	// per-route numbers somebody chose deliberately, and this is the floor
-	// under everything. Where both apply the stricter refuses first, which is
-	// the behaviour either of them alone would have had.
+	// And the table that covers everything else. The line above limits the routes somebody listed;
+	// this limits the ones nobody did: a rule matches the route, then the route without its
+	// method, then the class of action, then a prefix, so a handler written tomorrow is bounded
+	// whether or not anybody thought about it. Where both apply, the stricter refuses first.
 	v1.Use(middleware.RateLimit(rateLimitRules(cfg.AppEnv == "development"), nil))
 
-	// Public blog routes (no auth required)
 	blogs := v1.Group("/blogs")
 	{
 		blogs.GET("", blogHandler.ListPublished)
 		blogs.GET("/:slug", blogHandler.GetBySlug)
 	}
 
-	// Public API surface, for clients with no logged-in user: a storefront, a
-	// mobile app, a public directory.
-	//
-	// Guarded by an API key rather than open. That is not secrecy, because a
-	// publishable key ships inside your app where anyone can read it. It buys
-	// identification, a rate-limit bucket per key, per-endpoint and per-origin
-	// narrowing, and the ability to turn one client off without a deploy.
-	//
-	// Resources land here through: grit generate resource <Name> --public
+	// The public API surface, for clients with no logged-in user: a storefront, a mobile app, a
+	// public directory. Guarded by an API key, which is not secrecy, since a publishable key
+	// ships inside your app, but identification: a rate-limit bucket per key, per-endpoint and
+	// per-origin narrowing, and the ability to turn one client off without a deploy.
 	publicAPI := v1.Group("/public")
 	publicAPI.Use(middleware.RequireAPIKey(db, svc.Cache))
-	// Response caching, and only here.
-	//
-	// The cache key is the URL, nothing else. On a public endpoint that is
-	// exactly right: every caller gets the same answer, so one cached copy
-	// serves all of them and a catalogue page stops hitting Postgres on every
-	// visit. On a protected endpoint the same key would serve one user's data
-	// to another, which is why this middleware is mounted on this group and
-	// nowhere else.
-	//
-	// The TTL is read once at boot rather than per request. A cache lifetime is
-	// not something anybody changes at 9pm, and re-reading it on the hot path
-	// of a cached response would cost more than it saves.
+	// Response caching, and only here. The cache key is the URL and nothing else, which is exactly
+	// right on a public endpoint, where every caller gets the same answer, and would serve one
+	// user's data to another anywhere else. The TTL is read once at boot.
 	if svc.Cache != nil {
 		ttl := time.Duration(settings.Int(context.Background(), "cache.public_ttl_seconds")) * time.Second
 		if ttl <= 0 {
@@ -9429,29 +8938,24 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 
 	mountAuthRoutes(v1, authHandler, ssoHandler, totpHandler, passkeyHandler, cfg.Modules.SSO)
 
-	// Protected routes
 	protected := v1.Group("")
-	// Accepts an API key OR the usual JWT. With no key header present this
-	// delegates straight to middleware.Auth, so browser sessions behave
-	// exactly as before; with one, it sets the same context values so every
-	// downstream handler and RequireRole check works unchanged.
+	// Accepts an API key or the usual JWT. With no key header this delegates straight to
+	// middleware.Auth, and with one it sets the same context values, so every downstream handler
+	// and RequireRole check works unchanged.
 	protected.Use(middleware.APIKeyOrAuth(db, middleware.Auth(db, authService)))
-	// Activity logger writes one row per successful authenticated mutation.
-	// Records who/what/when/where for audit. Read-only — see admin/activity.
+	// One row per successful authenticated mutation: who, what, when and where.
 	protected.Use(middleware.ActivityLogger(db))
-	// Request middleware added by plugins. It runs after auth, so anything
-	// here can read the authenticated user.
+	// Request middleware added by plugins. It runs after auth, so anything here can read the
+	// authenticated user.
 	// grit:middleware:protected
 	{
 		protected.GET("/auth/me", authHandler.Me)
-		// The caller's own permissions, for the frontend can() helper and nav
-		// gating. Any authenticated user may read their own — it tells them
-		// nothing they can't already discover by clicking.
+		// The caller's own permissions, for the frontend's can() helper and nav gating. Any
+		// authenticated user may read their own.
 		protected.GET("/auth/permissions", roleHandler.MyPermissions)
 
-		// Which optional modules are enabled. The admin reads this to hide nav
-		// entries for modules that are switched off — a dead link to a route
-		// that no longer exists is worse than no link.
+		// Which optional modules are enabled, so the admin can hide the nav entries for the ones that
+		// are switched off.
 		protected.GET("/system/modules", func(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"data": cfg.Modules.Map()})
 		})
@@ -9462,14 +8966,11 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		protected.DELETE("/auth/sessions/:id", sessionHandler.Revoke)
 		protected.POST("/auth/sessions/revoke-all", sessionHandler.RevokeAll)
 
-		// Two-Factor Authentication (TOTP)
 		protected.POST("/auth/totp/setup", totpHandler.Setup)
 		protected.POST("/auth/totp/enable", totpHandler.Enable)
-		// The second factor by email rather than by app. Two steps, like the
-		// authenticator: send a code to prove the address works, then confirm
-		// it, so nobody turns on a factor they cannot receive.
-		// Who has been asking for sign-in links to this account. Read-only,
-		// and never the token itself.
+		// The second factor by email rather than by app, in two steps like the authenticator: send a
+		// code to prove the address works, then confirm it, so nobody turns on a factor they cannot
+		// receive. And who has been asking for sign-in links to this account, never the token itself.
 		protected.GET("/auth/magic-link/recent", authHandler.RecentMagicLinks)
 		protected.POST("/auth/totp/email/send", totpHandler.SendEmailSetupCode)
 		protected.POST("/auth/totp/email/enable", totpHandler.EnableEmail)
@@ -9479,9 +8980,8 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		protected.DELETE("/auth/totp/trusted-devices", totpHandler.RevokeTrustedDevices)
 		protected.POST("/auth/verify-email/send", authHandler.SendVerificationEmail)
 
-		// Recovery contacts. Every write takes the account password, because a
-		// recovery address is a second way in and a live session is exactly what
-		// somebody on a borrowed laptop already has.
+		// Recovery contacts. Every write takes the account password, because a recovery address is a
+		// second way in and a live session is what somebody on a borrowed laptop already has.
 		recoveryHandler := handlers.NewRecoveryHandler(db, svc.Mailer)
 		// Passkeys. Registration is behind auth because you add one to an
 		// account you are already in; the sign-in pair is public by necessity.
@@ -9503,12 +9003,9 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		protected.GET("/auth/totp/trusted-devices", totpHandler.ListTrustedDevices)
 		protected.DELETE("/auth/totp/trusted-devices/:id", totpHandler.RevokeTrustedDevice)
 
-		// User routes (authenticated)
-
 		// GDPR right-to-access: a user may export their own data; an admin, anyone's.
 		protected.GET("/users/:id/gdpr-export", gdprHandler.Export)
 
-		// File uploads
 		protected.POST("/uploads", uploadHandler.Create)
 		// The client optimises before it uploads, so it needs the same numbers
 		// the server would have used.
@@ -9525,9 +9022,8 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		protected.GET("/sync/pull", syncHandler.Pull)
 		protected.GET("/sync/policy", syncHandler.Policy)
 
-		// Reading settings is open to any authenticated caller, because a
-		// screen needs app.name to render its header. Writing is admin-only
-		// and mounted with the other admin routes below.
+		// Reading settings is open to any authenticated caller, because a screen needs app.name to
+		// render its header. Writing is admin-only, with the other admin routes below.
 		protected.GET("/settings", settingsHandler.List)
 
 		// AI — only mounted when the module is enabled, so an app that
@@ -9539,20 +9035,17 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		}
 
 
-		// In-app notification bell — every authenticated user. Pulls
-		// from a single Notification table that the SecObs poller
-		// writes into when Sentinel/Pulse fires a high-severity event.
+		// The in-app notification bell, for every authenticated user, from the table the SecObs poller
+		// writes into.
 		protected.GET("/notifications", notificationHandler.List)
 		protected.POST("/notifications/:id/read", notificationHandler.MarkRead)
 		protected.POST("/notifications/read-all", notificationHandler.MarkAllRead)
 
-		// v3.31.40 — per-user dashboard layout customisation.
 		protected.GET("/dashboard-layout", dashboardLayoutHandler.Get)
 		protected.PUT("/dashboard-layout", dashboardLayoutHandler.Put)
 
-		// v3.30 — tickets. Any authenticated user can open + reply; the
-		// handler scopes List/Get visibility to the caller unless they're
-		// ADMIN/EDITOR (then they see the full queue).
+		// Tickets: any authenticated user can open one and reply, and the handler scopes what List and
+		// Get show to the caller unless they are staff.
 		protected.POST("/tickets", ticketHandler.Create)
 		protected.GET("/tickets", ticketHandler.List)
 		protected.GET("/tickets/:id", ticketHandler.Get)
@@ -9561,13 +9054,11 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		protected.PATCH("/tickets/:id/reopen", ticketHandler.Reopen)
 		protected.PATCH("/tickets/:id/assign", ticketHandler.Assign) // admin-gated inside the handler
 
-		// v3.31.68 — poll a background CSV import's progress/result.
 		protected.GET("/imports/:id", importJobHandler.GetByID)
 
 		// grit:routes:protected
 	}
 
-	// Profile routes (any authenticated user)
 	profile := protected.Group("/profile")
 	{
 		profile.GET("", userHandler.GetProfile)
@@ -9575,24 +9066,17 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		profile.DELETE("", userHandler.DeleteProfile)
 	}
 
-	// Staff routes: anyone who holds a permission reaches this group, and each
-	// route names the one it needs. Before v3.220.0 all of these sat behind the
-	// ADMIN role, so a custom role granted users.view was refused by every admin
-	// endpoint. The admin group below stays ADMIN-only, so a route that names no
-	// permission, a plugin's included, fails closed there.
+	// Staff routes: anyone who holds a permission reaches this group, and each route names the one
+	// it needs. The admin group below stays ADMIN-only, so a route that names no permission, a
+	// plugin's included, fails closed there.
 	staff := v1.Group("")
 	staff.Use(middleware.APIKeyOrAuth(db, middleware.Auth(db, authService)))
 	// Plugin middleware for the staff group, between authentication and the gate.
 	//
-	// This group carries every DELETE and every bulk route, so a plugin that
-	// scopes queries has to run here: with the multitenant plugin mounted on the
-	// protected group alone, deleting a tenant-owned row answered 500 because no
-	// organization was ever resolved.
-	//
-	// Before the gate, not after, because a plugin can decide what the caller may
-	// do: a role held through an organization membership has to be in hand before
-	// RequireStaff reads the grants, or the answer is 403 for somebody who is
-	// staff of the organization they are acting in.
+	// This group carries every DELETE and every bulk route, so a plugin that scopes queries has
+	// to run here. Before the gate and not after, because a plugin can decide what the caller may
+	// do: a role held through an organization membership has to be in hand before RequireStaff
+	// reads the grants.
 	// grit:middleware:staff
 	staff.Use(middleware.RequireStaff())
 	{
@@ -9618,9 +9102,8 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 
 		// Roles, the permission catalog, and access reviews over the grants.
 		staff.GET("/permissions", middleware.RequireRole("ADMIN", "perm:roles.view"), roleHandler.Catalog)
-		// Admin only, and rightly: it reports connection counts, the slowest
-		// queries and their shapes. That is a map of the database to anybody
-		// who can read it.
+		// Admin only, and rightly: it reports connection counts and the slowest queries, which is a
+		// map of the database to anybody who can read it.
 		staff.GET("/scale", middleware.RequireRole("ADMIN", "perm:system.view"), scaleHandler.Report)
 		staff.GET("/roles", middleware.RequireRole("ADMIN", "perm:roles.view"), roleHandler.List)
 		staff.POST("/roles", middleware.RequireRole("ADMIN", "perm:roles.create"), roleHandler.Create)
@@ -9643,27 +9126,24 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		staff.GET("/admin/security/trends", middleware.RequireRole("ADMIN", "perm:system.view"), securityHandler.Trends)
 		staff.GET("/admin/security/top", middleware.RequireRole("ADMIN", "perm:system.view"), securityHandler.Top)
 		staff.GET("/admin/security/threats", middleware.RequireRole("ADMIN", "perm:system.view"), securityHandler.Threats)
-		// Banning is a write, and one that can take the site off the internet
-		// if it is pointed at the wrong address, so it is ADMIN and nothing
-		// weaker. perm:system.view reads; it does not ban.
+		// Banning is a write, and one that can take the site off the internet if it is pointed at the
+		// wrong address, so it is ADMIN and nothing weaker.
 		staff.POST("/admin/security/ban", middleware.RequireRole("ADMIN"), securityHandler.Ban)
 		staff.DELETE("/admin/security/ban/:ip", middleware.RequireRole("ADMIN"), securityHandler.Unban)
 		staff.POST("/admin/security/ban-offenders", middleware.RequireRole("ADMIN"), securityHandler.BanOffenders)
 		staff.GET("/admin/observability/summary", middleware.RequireRole("ADMIN", "perm:system.view"), observabilityHandler.Summary)
 
-		// The bin. Reading it is a system view; restoring somebody else's
-		// delete, or making one permanent, is ADMIN and nothing less: a
-		// resource's own delete permission says you may remove a row, not that
-		// you may undo another person's removal or put it beyond recovery.
+		// The bin. Reading it is a system view; restoring somebody else's delete, or making one
+		// permanent, is ADMIN: a resource's own delete permission says you may remove a row, not
+		// that you may undo another person's removal.
 		staff.GET("/admin/trash", middleware.RequireRole("ADMIN", "perm:system.view"), trashHandler.Buckets)
 		staff.GET("/admin/trash/:table", middleware.RequireRole("ADMIN", "perm:system.view"), trashHandler.List)
 		staff.POST("/admin/trash/:table/:id/restore", middleware.RequireRole("ADMIN"), trashHandler.Restore)
 		staff.DELETE("/admin/trash/:table/:id", middleware.RequireRole("ADMIN"), trashHandler.Purge)
 		staff.DELETE("/admin/trash/:table", middleware.RequireRole("ADMIN"), trashHandler.Empty)
 
-		// Closed accounts, which are a soft delete the bin cannot show: users
-		// are deliberately not in the sync registry it reads, because a row
-		// carrying its own role is not something a generic restore should write.
+		// Closed accounts, which are a soft delete the bin cannot show: users are deliberately not in
+		// the sync registry it reads.
 		staff.GET("/admin/deleted-accounts", middleware.RequireRole("ADMIN"), userHandler.DeletedAccounts)
 		staff.POST("/admin/deleted-accounts/:id/restore", middleware.RequireRole("ADMIN"), userHandler.RestoreAccount)
 		staff.DELETE("/admin/deleted-accounts/:id", middleware.RequireRole("ADMIN"), userHandler.PurgeAccount)
@@ -9678,22 +9158,18 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		staff.PUT("/admin/blogs/:id", middleware.RequireRole("ADMIN", "perm:blogs.edit"), blogHandler.Update)
 		staff.DELETE("/admin/blogs/:id", middleware.RequireRole("ADMIN", "perm:blogs.delete"), blogHandler.Delete)
 
-		// Uploads the scanner refused. Admin-only: the list names files and
-		// the clients that sent them, and the detail says what was detected,
-		// which is not something to hand to the person who sent it.
+		// Uploads the scanner refused. Admin-only: the list names files and the clients that sent
+		// them, which is not something to hand to the sender.
 		staff.GET("/admin/threats", middleware.RequireRole("ADMIN"), uploadHandler.Threats)
 		staff.GET("/admin/threats/summary", middleware.RequireRole("ADMIN"), uploadHandler.ThreatSummary)
 
-		// Per-resource dashboard stats and charts. The resource is in the URL, so
-		// the permission is that resource's view. Only resources registered in
-		// the stats and chart dispatchers are reachable at all.
+		// Per-resource dashboard stats and charts. The resource is in the URL, so the permission is
+		// that resource's view, and only registered resources are reachable at all.
 		staff.GET("/admin/dashboard/resource-stats/:resource", middleware.RequirePermissionFor("resource", "view"), resourceStatsHandler.Get)
 		staff.GET("/admin/dashboard/chart/:resource", middleware.RequirePermissionFor("resource", "view"), chartHandler.Get)
 
-		// Full-database backups: a weekly cron writes them, and an operator can
-		// take one on demand (once a day) and download it through a short-lived
-		// pre-signed URL. The settings live at their own path so they do not
-		// collide with the /backups/:id wildcard.
+		// Full-database backups: a weekly cron writes them, and an operator can take one a day and
+		// download it through a short-lived pre-signed URL.
 		staff.GET("/backups", middleware.RequireRole("ADMIN", "perm:backups.view"), backupHandler.List)
 		staff.POST("/backups/generate", middleware.RequireRole("ADMIN", "perm:backups.create"), backupHandler.Generate)
 		staff.GET("/backups/:id/download", middleware.RequireRole("ADMIN", "perm:backups.view"), backupHandler.Download)
@@ -9701,13 +9177,12 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		staff.PUT("/backup-settings", middleware.RequireRole("ADMIN", "perm:backups.edit"), backupHandler.UpdateSettings)
 	}
 
-	// Admin routes: the ADMIN role and nothing less. Anything that should be
-	// grantable to a custom role belongs in the staff group above, naming its
-	// permission.
+	// Admin routes: the ADMIN role and nothing less. Anything that should be grantable to a
+	// custom role belongs in the staff group above, naming its permission.
 	admin := v1.Group("")
 	admin.Use(middleware.APIKeyOrAuth(db, middleware.Auth(db, authService)))
-	// Plugin middleware for the admin group, for the same reasons and in the same
-	// order as the staff one.
+	// Plugin middleware for the admin group, for the same reasons and in the same order as the
+	// staff one.
 	// grit:middleware:admin
 	admin.Use(middleware.RequireRole("ADMIN"))
 	{
@@ -9717,12 +9192,10 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		admin.PUT("/admin/flags/:id", featureFlagHandler.Update)
 		admin.DELETE("/admin/flags/:id", featureFlagHandler.Delete)
 
-		// SSO connections. Client secrets are write-only: they go in on create
-		// and update and are never returned, so a compromised admin session
-		// cannot read a customer's IdP credentials back out.
-		// The management side of the same module. A disabled module mounts no
-		// routes at all, which is what ModuleFlags promises, and the admin nav
-		// hides the screen because /system/modules reports it off.
+		// SSO connections. Client secrets are write-only: they go in on create and update and are
+		// never returned, so a compromised admin session cannot read a customer's IdP credentials
+		// back out. A disabled module mounts no routes at all, and the nav hides the screen because
+		// /system/modules reports it off.
 		if cfg.Modules.SSO {
 			admin.GET("/sso/connections", ssoHandler.List)
 			admin.POST("/sso/connections", ssoHandler.Create)
@@ -9740,18 +9213,16 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		admin.GET("/admin/form-shares/resources/:resource/fields", formShareHandler.FieldsPreview)
 		admin.GET("/admin/form-submissions", formShareHandler.ListSubmissions)
 
-		// Writing settings. Per-setting permissions are checked inside the
-		// handler, because which permission applies depends on which setting
-		// is being changed and a route can only know one.
+		// Writing settings. Per-setting permissions are checked inside the handler, because which one
+		// applies depends on which setting is being changed and a route can only know one.
 		admin.PUT("/settings", settingsHandler.Update)
 		admin.DELETE("/settings/:key", settingsHandler.Reset)
 
 		// grit:routes:admin
 	}
 
-	// Public form-sharing endpoints. NO auth, NO CSRF — Sentinel rate
-	// limits each token aggressively. The dispatch service is the
-	// security boundary (whitelists which resources are reachable).
+	// Public form-sharing endpoints: no auth and no CSRF, with Sentinel rate-limiting each token.
+	// The dispatch service is the security boundary, because it allows only the resources it lists.
 	publicForms := v1.Group("/public/forms")
 	{
 		publicForms.GET("/:token", formShareHandler.PublicGet)
@@ -9761,11 +9232,9 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	// Custom role-restricted routes
 	// grit:routes:custom
 
-	// Every generated resource, each from its own <resource>_routes.go.
-	//
-	// A resource file registers itself from an init(), so this loop is the
-	// only place routes.go mentions them. Adding a resource does not edit this
-	// file, and neither does removing one.
+	// Every generated resource, each from its own <resource>_routes.go. A resource file registers
+	// itself from an init(), so adding a resource does not edit this file and neither does
+	// removing one.
 	mountResources(&Mount{
 		Engine:    r,
 		DB:        db,
@@ -9782,27 +9251,16 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 
 	mountLegacyAPIAlias(r)
 
-	// POST /api/v1/batch, last, after everything it can reach is mounted.
-	//
-	// It replays each of its requests through this same router, so a batch
-	// can only do what the caller could have done one request at a time: the
-	// same routes, the same permissions, the same row rules, the same
-	// validation. Registered here rather than with the resources because it
-	// needs the finished engine, and because it belongs to no resource.
-	//
-	// Authenticated: a batch is a way to write several things at once, and
-	// there is nothing a guest may write.
+	// POST /api/v1/batch, last, after everything it can reach is mounted. It replays each of its
+	// requests through this same router, so a batch can only do what the caller could have done
+	// one request at a time: the same routes, permissions, row rules and validation.
 	batch := handlers.NewBatchHandler(db, r)
 	protected.POST("/batch", batch.Execute)
 
-	// The first run, when nobody can sign in yet.
-	//
-	// Unauthenticated by necessity and safe by the token: the link is minted
-	// at start-up, printed once, lasts half an hour, is spent the moment it
-	// creates an administrator, and refuses outright as soon as the
-	// deployment has one. Outside /api/ because it is a page, not an
-	// endpoint, and because the page has to be reachable before any frontend
-	// has been built. See internal/setup.
+	// The first run, when nobody can sign in yet. Safe by the token: minted at start-up, printed
+	// once, good for half an hour, spent the moment it creates an administrator, and refused
+	// outright once the deployment has one. Outside /api/ because it is a page, not an endpoint.
+	// See internal/setup.
 	if setupToken != nil {
 		setupHandler := &handlers.SetupHandler{DB: db, Token: setupToken}
 		r.GET("/setup/:token", setupHandler.Page)
@@ -9812,29 +9270,22 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	return r
 }
 
-// setupToken is this process's first-run link, or nil when the deployment
-// already has an administrator.
-//
-// A package variable because Setup builds the router and main decides whether
-// a token is needed, and threading it through every call site of Setup would
-// change a signature a dozen projects have already edited.
+// setupToken is this process's first-run link, or nil when the deployment already has an
+// administrator. A package variable because main decides whether a token is needed and Setup
+// builds the router.
 var setupToken *setup.Token
 
 // EnableFirstRunSetup arms the setup route with a token, and returns the link
 // to print. Called from main before Setup.
 func EnableFirstRunSetup(token *setup.Token) { setupToken = token }
 
-// mountLegacyAPIAlias keeps unversioned /api/... paths working by re-dispatching
-// them to /api/<APIVersion>/... .
+// mountLegacyAPIAlias keeps unversioned /api/... paths working by re-dispatching them to
+// /api/<APIVersion>/....
 //
-// It runs as the 404 fallback rather than as middleware because Gin resolves the
-// route before middleware executes — by the time a handler could rewrite the
-// path, the routing decision is already made. Landing here means no route
-// matched, so the only cost is on requests that were going to 404 anyway.
-//
-// /api/ws is deliberately excluded: a WebSocket upgrade re-dispatched through
-// HandleContext does not survive reliably, and a transport endpoint isn't part
-// of the REST surface being versioned.
+// It runs as the 404 fallback rather than as middleware, because Gin resolves the route
+// before middleware executes: landing here means no route matched, so the only cost is on
+// requests that were going to 404 anyway. /api/ws is excluded, because a WebSocket upgrade
+// does not survive HandleContext.
 func mountLegacyAPIAlias(r *gin.Engine) {
 	versioned := "/api/" + APIVersion + "/"
 
@@ -9849,13 +9300,9 @@ func mountLegacyAPIAlias(r *gin.Engine) {
 			// ignore, but it shows up in their logs before v2 forces the issue.
 			c.Header("Deprecation", "true")
 			c.Header("Link", "</api/"+APIVersion+">; rel=\"successor-version\"")
-			// Clear the 404 gin set on the way into NoRoute. HandleContext
-			// does not reset the writer, so a handler that streams bytes
-			// without calling WriteHeader flushes that status instead of its
-			// own: every generated /export answered 404 with the whole file
-			// in the body, and the browser saved a failed download. Writing
-			// nothing, this only resets the pending status, so a handler that
-			// sets its own is unaffected.
+			// Clear the 404 gin set on the way into NoRoute. HandleContext does not reset the writer, so a
+			// handler that streams bytes without calling WriteHeader would flush that status instead of
+			// its own. Writing nothing only resets the pending status.
 			c.Status(http.StatusOK)
 			r.HandleContext(c)
 			return

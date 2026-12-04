@@ -45,30 +45,18 @@ func scanGo() string {
 	return `// Package scan inspects an uploaded file's bytes and decides whether it is
 // what it claims to be.
 //
-// It exists because every other check in the upload path trusts something the
-// uploader controls. The Content-Type header is whatever the client typed. The
-// filename is whatever the client typed. The extension is part of the
+// Every other check in the upload path trusts something the uploader controls:
+// the Content-Type header, the filename, and the extension that is part of the
 // filename. An attacker who renames payload.exe to holiday.jpg and sets
-// Content-Type: image/jpeg satisfies all three, and before this package the
-// only thing standing in the way was that the image pipeline could not decode
-// it, which stored the file unchanged and called it a day.
+// Content-Type: image/jpeg satisfies all three. What this package trusts is
+// byte 0, because a Windows executable begins "MZ" whatever it is called.
 //
-// What this package trusts is byte 0. A Windows executable begins "MZ"
-// whatever it is called, and no renaming changes that.
-//
-// Two layers, and they answer different questions:
-//
-//   - Signatures, always on, no dependencies. "Is this file the kind of thing
-//     it says it is, and is it a kind of thing we accept at all?" This catches
-//     renamed executables, web shells, polyglots and script payloads welded
-//     onto real images. It does not know about any particular malware family.
-//   - ClamAV, opt-in, over a socket. "Is this specific file known malware?"
-//     That is a question only a signature database updated daily can answer,
-//     and it is one this package will never answer on its own.
-//
-// Running the first without the second is the common case and is worth doing:
-// most malicious uploads to a web application are not novel malware, they are
-// an executable or a web shell with a lying name.
+// Two layers answer different questions. Signatures, always on and with no
+// dependencies, ask whether the file is the kind of thing it says it is and a
+// kind we accept at all, which catches renamed executables, web shells and
+// payloads welded onto real images. ClamAV, opt in over a socket, asks whether
+// this specific file is known malware, which only a signature database updated
+// daily can answer.
 package scan
 
 import (
@@ -156,9 +144,8 @@ type Options struct {
 // Scan reads r to the end and returns what it found.
 //
 // The reader is rewound before returning, so a caller can go on to store or
-// transform the file. Nothing is buffered beyond the head and tail windows:
-// a 300 MB video is hashed in a stream, because the alternative is that the
-// scanner is the thing that runs the server out of memory.
+// transform the file, and nothing is buffered beyond the head and tail windows:
+// a 300 MB video is hashed in a stream.
 func Scan(r io.ReadSeeker, opts Options) (Result, error) {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return Result{}, fmt.Errorf("rewinding before the scan: %w", err)
@@ -211,19 +198,14 @@ func Scan(r io.ReadSeeker, opts Options) (Result, error) {
 }
 
 // inspect is the decision tree, separated from the reading so it can be tested
-// against byte slices directly.
-//
-// Order matters, and it is worst-first: the most serious and least ambiguous
-// findings are checked before the ones that need a judgement call, so a
-// renamed executable is reported as a renamed executable rather than as
-// whatever softer rule it also happens to trip.
+// against byte slices directly. Order matters and it is worst first, so a renamed
+// executable is reported as one rather than as whatever softer rule it also trips.
 func inspect(head, tail []byte, size int64, opts Options) *Result {
 	declaredImage := strings.HasPrefix(strings.ToLower(opts.DeclaredMIME), "image/")
 	ext := strings.ToLower(extensionOf(opts.Filename))
 
-	// 1. Known malware test string. First, because when somebody is checking
-	// that scanning works at all, this is the file they use, and an answer
-	// that blamed some other rule would be confusing.
+	// 1. Known malware test string. First, because this is the file somebody uses
+	// when they are checking that scanning works at all.
 	if bytes.Contains(head, eicarSignature()) {
 		return &Result{
 			Verdict: Malicious, Rule: "eicar.test",
@@ -232,9 +214,8 @@ func inspect(head, tail []byte, size int64, opts Options) *Result {
 		}
 	}
 
-	// 2. A native executable, whatever it is called. No field in a web
-	// application accepts one, so the name and the declared type are not
-	// consulted at all.
+	// 2. A native executable, whatever it is called. No field in a web application
+	// accepts one, so the name and the declared type are not consulted.
 	if sig, ok := matchSignature(executableSignatures, head); ok {
 		detail := fmt.Sprintf("The file is %s.", sig.Kind)
 		if declaredImage || isImageExt(ext) {
@@ -281,13 +262,9 @@ func inspect(head, tail []byte, size int64, opts Options) *Result {
 		}
 	}
 
-	// 5. An SVG, which is a program that renders a picture.
-	//
-	// Checked by content rather than by content type, because Go's sniffer
-	// reports an SVG as text/xml: the storage package had a branch testing
-	// for "image/svg+xml" that could therefore never fire, and the file was
-	// refused by a different rule that happened to catch it. Relying on an
-	// accident is how a defence disappears during a refactor.
+	// 5. An SVG, which is a program that renders a picture. Checked by content and
+	// not by content type, because Go's sniffer reports an SVG as text/xml: a branch
+	// testing for "image/svg+xml" could never fire.
 	if isSVG(head) {
 		kind := "an SVG, which can carry script"
 		if name, what, found := findScriptMarker(head); found {
@@ -302,34 +279,26 @@ func inspect(head, tail []byte, size int64, opts Options) *Result {
 		}
 	}
 
-	// 6. A payload welded onto something that is otherwise a real file.
-	//
-	// This is the polyglot: a valid JPEG whose bytes continue past the
-	// end-of-image marker with a web shell. It renders in a browser, it
-	// decodes in a library, and it is still carrying the payload. For JPEG,
-	// PNG and WebP the re-encode in internal/media destroys it, but GIF is
-	// deliberately not re-encoded (that would discard the animation) and
-	// neither is any file the transform declined, so the only thing standing
-	// between a GIF polyglot and the bucket is this check.
+	// 6. A payload welded onto something that is otherwise a real file: a valid JPEG
+	// whose bytes continue past the end-of-image marker with a web shell. It renders
+	// in a browser and still carries the payload. The re-encode in internal/media
+	// destroys it for JPEG, PNG and WebP, but GIF is deliberately not re-encoded and
+	// neither is a file the transform declined, so for those this check is the only
+	// thing between a polyglot and the bucket.
 	term, isContainer := terminator(head)
 	wellFormed := isContainer && endsWith(tail, term.magic, term.at, size)
 	if isContainer && !wellFormed {
-		// Only the appended region, not the whole tail window. The tail
-		// begins in the middle of the image's compressed bytes, and those are
-		// high-entropy: searching them for a two-byte magic like "MZ" matches
-		// by chance roughly one time in eight, which would report a clean
-		// photograph as carrying an executable.
+		// Only the appended region, not the whole tail window. The tail begins in the
+		// middle of the image's compressed bytes, which are high-entropy: searching them
+		// for a two-byte magic like "MZ" matches by chance about one time in eight.
 		appended := trailingRegion(tail, term.magic)
-		// Markers are searched across the whole window rather than only the
-		// appended region, because the region cannot always be located (see
-		// trailingRegion) and every marker is now long enough that a chance
-		// match is not a practical concern: "<?php" occurring by accident in
-		// an 8 KB window is about one in a hundred million.
+		// Markers are searched across the whole window rather than only the appended
+		// region, because the region cannot always be located, and every marker is long
+		// enough that a chance match is not a practical concern.
 		rule, kind, found := findScriptMarker(tail)
 		if !found {
-			// A short magic is only trusted at the start of the appended
-			// region, where a real payload begins. "MZ" searched across the
-			// window would match compressed bytes by chance.
+			// A short magic is only trusted at the start of the appended region, where a real
+			// payload begins.
 			if sig, isExe := matchSignature(executableSignatures, appended); isExe {
 				rule, kind, found = "polyglot."+sig.Name, sig.Kind, true
 			} else if sig, isExe := findLongExecutableMagic(tail); isExe {
@@ -350,13 +319,11 @@ func inspect(head, tail []byte, size int64, opts Options) *Result {
 
 	// 7. Script inside a file claiming to be an image but which is not one.
 	//
-	// The wellFormed guard is load-bearing, and its absence was a bug: a real
-	// JPEG's compressed bytes are high-entropy, so scanning them for short
-	// markup markers matches by chance. Measured, it flagged 5% of generated
-	// photographs as web shells. A file that is a complete, properly
-	// terminated image container does not get its pixel data searched for
-	// markup: any payload hidden in there is inert, and the re-encode in
-	// internal/media destroys it anyway.
+	// The wellFormed guard is load-bearing. A real JPEG's compressed bytes are
+	// high-entropy, so scanning them for short markup markers matches by chance:
+	// measured, it flagged 5% of generated photographs as web shells. A file that is
+	// a complete, properly terminated image container does not get its pixel data
+	// searched, because any payload hidden there is inert.
 	if !wellFormed && (declaredImage || isImageExt(ext)) {
 		if name, what, found := findScriptMarker(head); found {
 			return &Result{
@@ -381,11 +348,10 @@ func inspect(head, tail []byte, size int64, opts Options) *Result {
 	return nil
 }
 
-// zipKind tells the three things a ZIP can be apart.
-//
-// A .docx is a ZIP. A .jar is a ZIP. An .apk is a ZIP. The central directory
-// is not in the head window for a large file, but the local file headers are
-// at the front in the order they were added, and the names are enough.
+// zipKind tells the three things a ZIP can be apart: a .docx, a .jar and an .apk
+// are all ZIPs. The central directory is not in the head window for a large file,
+// but the local file headers are at the front in the order they were added, and
+// their names are enough.
 func zipKind(head []byte, ext string) (rule, kind string, risk Risk) {
 	switch {
 	case bytes.Contains(head, []byte("AndroidManifest.xml")):
@@ -423,22 +389,18 @@ func terminator(head []byte) (imageTerminator, bool) {
 	return imageTerminator{}, false
 }
 
-// endsWith reports whether the terminator sits at exactly the position the
-// format puts it, counted back from the end of the file.
+// endsWith reports whether the terminator sits at exactly the position the format
+// puts it, counted back from the end of the file.
 //
-// Exactly, not "somewhere near the end", and that distinction is a bug this
-// had. Searching a sixteen-byte window let a GIF polyglot through: GIF's
-// terminator is the single byte 0x3B, which is ";", and the appended PHP
-// payload ended in "); ?>". The semicolon in the attacker's own code was
-// accepted as the end of the image.
+// Exactly, and not somewhere near the end. Searching a sixteen-byte window let a
+// GIF polyglot through: GIF's terminator is the single byte 0x3B, which is ";",
+// and the appended PHP payload ended in "); ?>", so the semicolon in the
+// attacker's own code was accepted as the end of the image. Each format states
+// where its marker belongs: JPEG's two bytes are the last two, GIF's one byte is
+// the last one, and PNG's IEND is eight from the end because its four-byte CRC
+// follows it.
 //
-// A one-byte terminator looked for anywhere is not a check at all. Each
-// format states where its marker belongs: JPEG's two bytes are the last two,
-// GIF's one byte is the last one, and PNG's IEND is eight from the end
-// because its four-byte CRC follows it.
-//
-// tail is the last tailSize bytes, so this stays exact for a file of any
-// size: the end of the file is always inside the window.
+// tail is the last tailSize bytes, so this stays exact for a file of any size.
 func endsWith(tail, magic []byte, at int, size int64) bool {
 	if size == 0 || at < len(magic) || len(tail) < at {
 		return false
@@ -448,17 +410,14 @@ func endsWith(tail, magic []byte, at int, size int64) bool {
 }
 
 // trailingRegion is the part of the tail that comes after the container's last
-// terminator: the appended bytes, and nothing of the real file.
-//
-// When the terminator is not in the window at all, everything appended is
-// bigger than the window, so the whole tail is payload.
+// terminator: the appended bytes, and nothing of the real file. When the
+// terminator is not in the window at all, everything appended is bigger than the
+// window, so the whole tail is payload.
 func trailingRegion(tail, magic []byte) []byte {
-	// A one-byte terminator cannot be located this way, and pretending
-	// otherwise was a bug: GIF ends with 0x3B, which is ";", and the last
-	// semicolon in an appended PHP payload is inside the attacker's own code.
-	// Isolating from there left " ?>" and the verdict dropped from malicious
-	// to suspicious. JPEG's 0xFFD9 and PNG's "IEND" are unambiguous, because
-	// a raw 0xFF in JPEG scan data is escaped as 0xFF00.
+	// A one-byte terminator cannot be located this way: GIF ends with 0x3B, which is
+	// ";", and the last semicolon in an appended PHP payload is inside the attacker's
+	// own code, which left " ?>" and dropped the verdict from malicious to
+	// suspicious. JPEG's 0xFFD9 and PNG's "IEND" are unambiguous.
 	if len(magic) < 2 {
 		return tail
 	}

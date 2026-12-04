@@ -48,9 +48,8 @@ const (
 		"\t\trespond.Fail(c, respond.CodeStorageUnavailable, \"File storage is not configured. Set STORAGE_DRIVER=local in .env to keep uploads in a folder on this server, or point the bucket settings at a running object store.\")\n" +
 		"\t\treturn\n" +
 		"\t}\n" + `
-	// Read before the body is. The route is behind the auth middleware, and a
-	// handler that assumed so, rather than checking, panicked on every request
-	// the day it was mounted anywhere else.
+	// Read before the body is. The route is behind the auth middleware, and a handler
+	// that assumed so rather than checking panicked the day it was mounted elsewhere.
 	userID := authz.CurrentUserID(c)
 	if userID == "" {
 		respond.Fail(c, respond.CodeUnauthorized, "Not signed in")

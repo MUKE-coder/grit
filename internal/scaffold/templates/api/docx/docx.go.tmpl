@@ -1,39 +1,22 @@
 // Package docx writes .docx documents.
 //
 // A .docx is a zip of XML parts, and this writes them with archive/zip and
-// encoding/xml from the standard library. No dependency: the Go libraries for
-// this are either thinly maintained or AGPL, and the subset a report needs is
-// small enough that owning it costs less than depending on one.
+// encoding/xml from the standard library. The Go libraries for this are either
+// thinly maintained or AGPL, and the subset a report needs is small.
 //
-// It is deliberately a document writer, not a table writer. A resource's list
-// already exports as CSV, XLSX and JSON, and a Word table of rows is the same
-// thing again. What a list export cannot do is the thing people actually ask
-// Word for: a document with a page size, a named font at a given size,
-// justified text, a line spacing, and a page break before each chapter.
-// Those four are often a marking scheme rather than a preference.
+// It is a document writer and not a table writer: a resource's list already
+// exports as CSV, XLSX and JSON. What those cannot do is the thing people ask
+// Word for, which is a page size, a named font at a given size, justified text, a
+// line spacing, and a page break before each chapter.
 //
-// Two layers, the same shape as internal/pdf:
+// Two layers, the same shape as internal/pdf: the Doc primitives (Heading,
+// Chapter, Para, Rich, Bullet, Numbered, Table, PageBreak), and RenderReport in
+// report.go for the common case. Copy and adapt it.
 //
-//  1. Doc primitives: Heading, Chapter, Para, Rich, Bullet, Numbered, Table,
-//     PageBreak. Compose them into any document.
-//
-//  2. A pre-built template, RenderReport in report.go, for the common case.
-//     Copy and adapt it.
-//
-// Everything is written on Bytes or WriteTo, so a Doc can be built up and
-// discarded cheaply.
-//
-//	doc := docx.New(docx.Style{
-//		Font:        "Times New Roman",
-//		Size:        12,
-//		LineSpacing: 1.5,
-//		Justify:     true,
-//	})
-//	doc.Chapter("Introduction")
-//	doc.Para("...")
-//	doc.Chapter("Literature Review")
-//	doc.Para("...")
-//	b, err := doc.Bytes()
+// doc := docx.New(docx.Style{Font: "Times New Roman", Size: 12, LineSpacing: 1.5})
+// doc.Chapter("Introduction")
+// doc.Para("...")
+// b, err := doc.Bytes()
 package docx
 
 import (
@@ -47,20 +30,16 @@ import (
 	"strings"
 )
 
-// ContentType is the MIME type of a .docx, which is long enough to get wrong
-// by hand and is what tells a browser to open Word rather than offer a
-// download of something it cannot identify.
+// ContentType is the MIME type of a .docx, which is what tells a browser to open
+// Word rather than offer a download of something it cannot identify.
 const ContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 // Attachment is a Content-Disposition value for a download called name.
 //
-// The quoting is the point. A filename holding a quote or a newline, which is
+// The quoting is the point: a filename holding a quote or a newline, which is
 // what you get the first time a document is named after user input, either
 // truncates the header or injects another one. Anything outside a safe set is
-// replaced, and a UTF-8 name is also sent in the RFC 5987 form so that an
-// accented or non-Latin title survives.
-//
-//	c.Header("Content-Disposition", docx.Attachment(title+".docx"))
+// replaced, and a UTF-8 name is also sent in the RFC 5987 form.
 func Attachment(name string) string {
 	if name == "" {
 		name = "document.docx"
@@ -91,11 +70,8 @@ const (
 	Justify Align = "both"
 )
 
-// Margin is the page margin on each side, in inches.
-//
-// Inches rather than twips because every marking scheme and house style is
-// written in inches or centimetres and nobody has ever been asked for a 1440
-// twip margin. Convert once, here, and the caller never sees the unit.
+// Margin is the page margin on each side, in inches, because every marking scheme
+// and house style is written in inches or centimetres and never in twips.
 type Margin struct {
 	Top, Right, Bottom, Left float64
 }
@@ -291,12 +267,9 @@ func (d *Doc) Heading(level int, text string) {
 	d.heading(level, text, false)
 }
 
-// Chapter is a level 1 heading that starts a new page.
-//
-// A page break before each chapter is the single most commonly specified
-// requirement in a university or departmental submission scheme, and doing it
-// with pageBreakBefore rather than an empty paragraph means the break moves
-// with the heading when the text above it grows.
+// Chapter is a level 1 heading that starts a new page, through pageBreakBefore
+// rather than an empty paragraph, so the break moves with the heading when the
+// text above it grows.
 func (d *Doc) Chapter(title string) {
 	d.heading(1, title, true)
 }
@@ -352,11 +325,9 @@ func (d *Doc) listItem(text string, numID, level int) {
 	d.body.WriteString(`</w:p>`)
 }
 
-// PageBreak starts a new page.
-//
-// Prefer Chapter when the next thing is a heading: this emits a paragraph of
-// its own, which is an empty line at the top of the new page if the content
-// after it moves.
+// PageBreak starts a new page. Prefer Chapter when the next thing is a heading:
+// this emits a paragraph of its own, which is an empty line at the top of the new
+// page if the content after it moves.
 func (d *Doc) PageBreak() {
 	d.body.WriteString(`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`)
 }
@@ -388,10 +359,9 @@ func (d *Doc) Table(headers []string, rows [][]string) {
 		`<w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/>` +
 		`</w:tblBorders></w:tblPr>`)
 
-	// <w:tblGrid> is required, and a table without one is rejected by a reader
-	// that follows the schema even though Word opens it. Equal columns across
-	// the text width: a table that sets its own widths can still override them
-	// per cell.
+	// <w:tblGrid> is required, and a table without one is rejected by a reader that
+	// follows the schema even though Word opens it. Equal columns across the text
+	// width, which a table that sets its own can still override per cell.
 	colWidth := d.textWidthTwips() / cols
 	d.body.WriteString(`<w:tblGrid>`)
 	for i := 0; i < cols; i++ {
@@ -576,11 +546,9 @@ const (
 		`</Relationships>`
 )
 
-// numberingXML defines one bulleted and one numbered list, nine levels each.
-//
-// Word needs an abstract definition and a concrete num that points at it.
-// Without the concrete num a list item renders with no marker at all and no
-// indent, which looks like the text simply lost its bullet.
+// numberingXML defines one bulleted and one numbered list, nine levels each. Word
+// needs an abstract definition and a concrete num that points at it, and without
+// the concrete num a list item renders with no marker and no indent.
 var numberingXML = func() string {
 	var b strings.Builder
 	b.WriteString(xmlHeader + `<w:numbering xmlns:w="` + nsWord + `">`)

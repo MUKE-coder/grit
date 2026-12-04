@@ -32,37 +32,22 @@ import (
 )
 
 // defaultAllowedMIME is the upload allowlist every project starts from. A field
-// with accepts narrows it; UPLOAD_ALLOWED_MIME adds to it, through
-// UploadMIMEAllowlist. Nothing writes to this map after startup.
+// with accepts narrows it; UPLOAD_ALLOWED_MIME adds to it.
 var defaultAllowedMIME = map[string]bool{
 	"image/jpeg":      true,
 	"image/png":       true,
 	"image/gif":       true,
 	"image/webp":      true,
-	// AVIF, because the "image" accept group in internal/files lists it and
-	// so does the admin's file picker: without it here, a field declared
-	// file:image offered an .avif and the server refused the upload. That is
-	// the same trap the audio block below was added to close.
-	//
-	// Nothing decodes it, so it is stored as it arrived rather than
-	// optimised, which is the right answer for AVIF anyway: re-encoding one
-	// to JPEG makes it bigger.
-	//
-	// HEIC is deliberately not here, because no picker offers it, but a shop
-	// taking photographs straight off an iPhone wants
-	// UPLOAD_ALLOWED_MIME=image/heic and that now works: the sniffer in
-	// internal/storage names it, where before it saw octet-stream and
-	// refused the file for not being the image it said it was.
+	// AVIF, because the "image" accept group and the admin's file picker both offer
+	// it. Nothing decodes it, so it is stored as it arrived. HEIC is not here because
+	// no picker offers it, but UPLOAD_ALLOWED_MIME=image/heic works.
 	"image/avif":      true,
 	"video/mp4":       true,
 	"video/webm":      true,
 	"video/quicktime": true,
-	// Audio, mirroring the "audio" accept group in the admin's file-accepts
-	// lib. Without these a field declared accepts:"audio" offers an audio
-	// picker and then fails the upload against this fallback, which is the
-	// same trap the archive types above were added to close. Browsers record
-	// as "audio/webm;codecs=opus"; parameters are stripped before the lookup,
-	// so the bare type is what has to be listed.
+	// Audio, mirroring the "audio" accept group in the admin. Browsers record as
+	// "audio/webm;codecs=opus", and parameters are stripped before the lookup, so the
+	// bare type is what has to be listed.
 	"audio/webm":  true,
 	"audio/ogg":   true,
 	"audio/mpeg":  true,
@@ -77,20 +62,16 @@ var defaultAllowedMIME = map[string]bool{
 	"application/json": true,
 	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": true,
 	"application/vnd.openxmlformats-officedocument.wordprocessingml.document": true,
-	// PowerPoint, which was missing while Word and Excel were here. An
-	// oversight rather than a decision, and an expensive one: a project could
-	// accept a RAR archive and not a deck.
+	// PowerPoint, which was missing while Word and Excel were here.
 	"application/vnd.openxmlformats-officedocument.presentationml.presentation": true,
 	// Legacy Office, still what "doc"/"excel"/"ppt" resolve to for older files.
 	"application/msword":            true,
 	"application/vnd.ms-excel":      true,
 	"application/vnd.ms-powerpoint": true,
-	// TIFF, which scanners and document pipelines produce and which the
-	// "image" accept group already offers.
+	// TIFF, which scanners and document pipelines produce.
 	"image/tiff": true,
-	// Archives. The accept-aliases "zip" and "archive" have always resolved to
-	// these; leaving them out of the fallback made those fields impossible to
-	// upload through the admin, which presigns before it knows the field.
+	// Archives. The accept aliases "zip" and "archive" resolve to these, and the
+	// admin presigns before it knows the field.
 	"application/zip":              true,
 	"application/x-zip-compressed": true,
 	"application/gzip":             true,
@@ -99,35 +80,19 @@ var defaultAllowedMIME = map[string]bool{
 	"application/x-7z-compressed":  true,
 }
 
-// UploadMIMEAllowlist is the allowlist an UploadHandler checks: the baseline
-// above plus extra, which is config.UploadAllowedMIME, from UPLOAD_ALLOWED_MIME
-// (comma separated):
+// UploadMIMEAllowlist is the allowlist an UploadHandler checks: the baseline above
+// plus extra, which is UPLOAD_ALLOWED_MIME read as a comma-separated list.
 //
-//	UPLOAD_ALLOWED_MIME=audio/flac,image/avif,model/gltf+json
+// It extends, because the usual request is for one more type. A project that
+// wants a smaller set prefixes the value with only:, and then the baseline is not
+// used at all:
 //
-// It extends, because the usual request is for one more type and the list above
-// is a safety baseline. A project that wants a smaller set says so with an
-// only: prefix, and then the baseline is not used at all:
+// UPLOAD_ALLOWED_MIME=only:application/pdf,image/png,image/jpeg
 //
-//	UPLOAD_ALLOWED_MIME=only:application/pdf,image/png,image/jpeg
-//
-// That exists because the baseline is wide on purpose, and a project whose
-// uploads are four document types had no way to refuse the other thirty
-// (grit#201). It accepted a RAR archive whatever it wanted, and the only
-// alternative was editing the line in routes.go that builds this, which means
-// owning 1600 lines of central routing for the sake of an allowlist.
-//
-// The prefix rather than a second environment variable: a second one needs a
-// second config field, a second load line and a second constructor argument,
-// and the repair that adds the first is gated on it being absent, so an
-// existing project would never receive the second.
-//
-// It is built once, at startup, into a new map: the environment is read by
-// config.Load, not when this package loads.
+// Built once at startup into a new map.
 func UploadMIMEAllowlist(extra []string) map[string]bool {
-	// only: on any entry, because "only:" on its own line reads naturally in
-	// .env and a leading one is what people will write. It is not a MIME type
-	// and cannot collide with one: every type has a slash in it.
+	// only: on any entry, because a leading one is what people will write. It is not
+	// a MIME type and cannot collide with one: every type has a slash in it.
 	exact := false
 	cleaned := make([]string, 0, len(extra))
 	for _, m := range extra {
@@ -142,8 +107,8 @@ func UploadMIMEAllowlist(extra []string) map[string]bool {
 	}
 
 	allowed := make(map[string]bool, len(defaultAllowedMIME)+len(cleaned))
-	// An only: with nothing after it would refuse every upload, which is
-	// never what somebody meant to type. Fall back to the baseline.
+	// An only: with nothing after it would refuse every upload, which nobody meant to
+	// type. Fall back to the baseline.
 	if !exact || len(cleaned) == 0 {
 		for m := range defaultAllowedMIME {
 			allowed[m] = true
@@ -164,41 +129,27 @@ func (h *UploadHandler) mimeAllowed(contentType string) bool {
 	return h.AllowedMIME[contentType]
 }
 
-// uploads is the service every method below reads and writes through. The bucket
-// stays here: a row and an object are two systems, and only this knows which
-// order to fail in.
+// uploads is the service every method below reads and writes through.
 func (h *UploadHandler) uploads() *services.UploadService {
 	return &services.UploadService{DB: h.DB}
 }
 
 // uploadOwner is whose uploads a caller may reach: an empty string means
-// everybody's.
-//
-// A holder of uploads.<action>, or ADMIN, reaches every upload; anybody else
-// reaches only their own. Before this scoping existed, GET and DELETE
-// /uploads/:id handed the path segment to GORM as a raw SQL condition (First with
-// a string argument is a WHERE clause, not a primary key), and List and Stats
-// covered every user's files.
-//
-// Reading the request is the handler's job, which is why the decision is here and
-// the query is the service's.
+// everybody's. A holder of uploads.<action>, or ADMIN, reaches every upload;
+// anybody else reaches only their own.
 func (h *UploadHandler) uploadOwner(c *gin.Context, action string) string {
-	// UPLOADS_CONFIDENTIAL: the files are customer content, so being an
-	// administrator is not a reason to read them.
-	//
-	// Checked before the ADMIN branch, because the whole point is that the
-	// ADMIN branch stops applying. The grant is the only way through, and the
-	// read is audited like any other confidential read.
+	// UPLOADS_CONFIDENTIAL: the files are customer content, so being an administrator
+	// is not a reason to read them. Checked before the ADMIN branch, because the
+	// whole point is that the ADMIN branch stops applying.
 	if storage.UploadsConfidential() {
 		if grants, ok := c.Get("user_grants"); ok {
 			if list, ok := grants.([]string); ok && authz.Granted(list, uploadsConfidentialPermission) {
 				return ""
 			}
 		}
-		// Not "" : an empty owner means every upload. A caller with no user
-		// id would then see the whole table, which is the failure direction a
-		// guard must never take. A id that matches nothing is the right
-		// answer for a request that cannot say who it is.
+		// Not "": an empty owner means every upload, so a caller with no user id would
+		// see the whole table. An id that matches nothing is the right answer for a
+		// request that cannot say who it is.
 		if id := c.GetString("user_id"); id != "" {
 			return id
 		}
@@ -216,28 +167,22 @@ func (h *UploadHandler) uploadOwner(c *gin.Context, action string) string {
 	return c.GetString("user_id")
 }
 
-// uploadsConfidentialPermission is the grant that reads other people's
-// uploads when UPLOADS_CONFIDENTIAL is on.
-//
-// The predicate itself lives in the storage package, because that package
-// also drops uploads/ from the public prefixes when the setting is on: hiding
-// the rows from an administrator while the files stayed readable to anyone
-// holding a URL would be no protection at all, and the two have to be decided
-// in one place or they drift apart.
+// uploadsConfidentialPermission is the grant that reads other people's uploads
+// when UPLOADS_CONFIDENTIAL is on. The predicate lives in the storage package,
+// which also drops uploads/ from the public prefixes when the setting is on: the
+// two have to be decided in one place or they drift apart.
 const uploadsConfidentialPermission = "uploads.confidential"
 
 // MaxUploadSize is the maximum file size (50 MB).
 const MaxUploadSize = 50 << 20
 
-// MaxVideoUploadSize is the ceiling for a video, which a minute of phone video
-// passes long before 50 MB: the same 300 MB the multipart path allows a field
-// that accepts video.
+// MaxVideoUploadSize is the ceiling for a video, the same 300 MB the multipart
+// path allows a field that accepts video.
 const MaxVideoUploadSize = 300 << 20
 
 // maxUploadFor is the size ceiling for a file of this type. The presigned path
 // used MaxUploadSize for everything, so a video that uploaded fine as a form
-// field was refused, or deleted after it landed, when it went straight to the
-// bucket.
+// field was refused when it went straight to the bucket.
 func maxUploadFor(mimeType string) int64 {
 	if strings.HasPrefix(strings.ToLower(mimeType), "video/") {
 		return MaxVideoUploadSize
@@ -254,35 +199,25 @@ type UploadHandler struct {
 	// routes.go builds it with UploadMIMEAllowlist(cfg.UploadAllowedMIME).
 	AllowedMIME map[string]bool
 
-	// FileTokenSecret signs the short-lived keys that let an <img src> show a
-	// private upload. routes.go sets it from cfg.JWTSecret, so rotating that
-	// invalidates every outstanding file link at the same moment it signs out
-	// every session. Empty disables the feature rather than signing with
-	// nothing.
+	// FileTokenSecret signs the short-lived keys that let an <img src> show a private
+	// upload. routes.go sets it from cfg.JWTSecret. Empty disables the feature rather
+	// than signing with nothing.
 	FileTokenSecret string
 
-	// ClamAV is the optional second scanning layer. nil means it is not
-	// configured, which every call site handles without asking: the
-	// signature checks in internal/scan always run regardless.
+	// ClamAV is the optional second scanning layer. nil means it is not configured;
+	// the signature checks in internal/scan always run regardless.
 	ClamAV *scan.ClamAV
 	// BlockSuspicious refuses the verdicts that are a judgement call, not
 	// just the certain ones. routes.go sets it from UPLOAD_BLOCK_SUSPICIOUS.
 	BlockSuspicious bool
-	// QuarantinePrefix, when set, keeps the bytes of a refused upload under
-	// that private prefix so somebody can look at them later. Empty means the
-	// file is discarded and only its hash is recorded, which is the default:
-	// storing attacker-supplied files indefinitely is a decision an operator
-	// should make on purpose.
+	// QuarantinePrefix, when set, keeps the bytes of a refused upload under that
+	// private prefix. Empty, the default, discards the file and records only its hash.
 	QuarantinePrefix string
 }
 
-// UploadScanner builds the optional clamd client from configuration.
-//
-// A malformed CLAMAV_ADDR logs and disables that layer rather than refusing to
-// start: the signature checks still run, so the product is scanned either way,
-// and a typo in an environment variable should not be the reason a deploy will
-// not boot. Mirrors UploadMIMEAllowlist, which is built the same way for the
-// same reason.
+// UploadScanner builds the optional clamd client from configuration. A malformed
+// CLAMAV_ADDR logs and disables that layer rather than refusing to start: the
+// signature checks still run, so the product is scanned either way.
 func UploadScanner(addr string, failOpen bool) *scan.ClamAV {
 	client, err := scan.ParseClamAVAddr(addr, failOpen)
 	if err != nil {
@@ -297,14 +232,10 @@ func UploadScanner(addr string, failOpen bool) *scan.ClamAV {
 
 // Threats lists the uploads the scanner refused or flagged, newest first.
 //
-// Filterable by verdict, by rule, and by the two things worth pivoting on: the
-// file's hash, which finds the same payload under every name it arrived
-// under, and the client fingerprint, which finds everything one actor tried.
-//
-// Admin-only, because the list names files and clients.
+// Filterable by verdict, by rule, by the file's hash, which finds the same payload
+// under every name it arrived under, and by the client fingerprint, which finds
+// everything one actor tried. Admin only, because the list names files and clients.
 func (h *UploadHandler) Threats(c *gin.Context) {
-	// paginate.Bind is how every other list in the framework reads these, so
-	// ?page and ?page_size behave the same here as everywhere else.
 	params := paginate.Bind(c)
 	page, pageSize := params.Page, params.PageSize
 
@@ -339,7 +270,6 @@ func (h *UploadHandler) Threats(c *gin.Context) {
 		return
 	}
 
-	// The envelope from CLAUDE.md: data plus meta, with pages rounded up.
 	pages := int(total) / pageSize
 	if int(total)%pageSize != 0 {
 		pages++
@@ -355,8 +285,7 @@ func (h *UploadHandler) Threats(c *gin.Context) {
 	})
 }
 
-// ThreatSummary is the counts the admin header shows: enough to know whether
-// anything is happening without reading the list.
+// ThreatSummary is the counts the admin header shows.
 func (h *UploadHandler) ThreatSummary(c *gin.Context) {
 	type bucket struct {
 		Key   string `json:"key"`
@@ -400,8 +329,7 @@ func (h *UploadHandler) ThreatSummary(c *gin.Context) {
 		"total":     count(""),
 		"malicious": count("verdict = ?", string(scan.Malicious)),
 		"suspicious": count("verdict = ?", string(scan.Suspicious)),
-		// The rows that matter most: flagged, and kept. The file is in the
-		// bucket, so somebody should decide about it.
+		// The rows that matter most: flagged, and kept. The file is in the bucket.
 		"allowed":      count("action = ?", threats.ActionAllowed),
 		"last_24h":     count("created_at > ?", time.Now().Add(-24*time.Hour)),
 		"by_rule":      byRule,
@@ -416,14 +344,10 @@ func (h *UploadHandler) ThreatSummary(c *gin.Context) {
 //
 // Returns true when the request has already been answered and the caller must
 // stop. Called from both ways a file gets into this system, because a check on
-// one path is not a check: Create takes multipart uploads through the API, and
-// CompleteUpload records a file the browser PUT straight into the bucket.
-//
-// The reader is left rewound, so the caller can go on to transform and store.
+// one path is not a check. The reader is left rewound.
 func (h *UploadHandler) scanOrRefuse(c *gin.Context, r io.ReadSeeker, mimeType, filename string, acceptsList []string) bool {
-	// An archive is a threat on an avatar field and the entire point of a
-	// "supporting documents" field, so the verdict depends on what the field
-	// said it takes rather than on a global opinion.
+	// An archive is a threat on an avatar field and the point of a supporting
+	// documents field, so the verdict depends on what the field said it takes.
 	expectArchive := false
 	for _, a := range acceptsList {
 		switch strings.ToLower(strings.TrimSpace(a)) {
@@ -444,9 +368,8 @@ func (h *UploadHandler) scanOrRefuse(c *gin.Context, r io.ReadSeeker, mimeType, 
 		return true
 	}
 
-	// The second layer, when it is configured. Only for a file the first
-	// layer let through: there is no point paying for a socket round trip to
-	// confirm a verdict already reached.
+	// The second layer, when it is configured, and only for a file the first layer
+	// let through.
 	if result.Verdict == scan.Clean && h.ClamAV != nil {
 		av, averr := h.ClamAV.Scan(c.Request.Context(), r, result.Size)
 		switch {
@@ -463,8 +386,8 @@ func (h *UploadHandler) scanOrRefuse(c *gin.Context, r io.ReadSeeker, mimeType, 
 	}
 
 	if !result.Bad(h.BlockSuspicious) {
-		// A suspicious file that policy allows is still recorded, because the
-		// file is now in the bucket and somebody should be able to find out.
+		// A suspicious file that policy allows is still recorded, because the file is now
+		// in the bucket.
 		if result.Verdict == scan.Suspicious {
 			if _, rerr := threats.Record(c.Request.Context(), h.DB, result,
 				h.threatClient(c), threats.ActionAllowed, "", filename); rerr != nil {
@@ -487,9 +410,8 @@ func (h *UploadHandler) scanOrRefuse(c *gin.Context, r io.ReadSeeker, mimeType, 
 	log.Printf("scan: REFUSED %s [%s] %s sha256=%s fingerprint=%s attempts=%d",
 		filename, result.Rule, result.Detail, result.SHA256, event.Fingerprint, seen)
 
-	// What the uploader is told is deliberately not what was recorded. Naming
-	// the rule would let somebody tune a payload against it one upload at a
-	// time, and the detail is in the admin for the people who should see it.
+	// What the uploader is told is deliberately not what was recorded: naming the rule
+	// would let somebody tune a payload against it one upload at a time.
 	respond.Fail(c, respond.CodeInvalidFileType, "This file was rejected by a security scan")
 	return true
 }
@@ -498,9 +420,8 @@ func (h *UploadHandler) scanOrRefuse(c *gin.Context, r io.ReadSeeker, mimeType, 
 // scan refuses it.
 //
 // Returns true when the request has been answered. The object is streamed to a
-// temporary file rather than into memory: this runs on uploads up to the video
-// cap, and a scanner that holds 300 MB per concurrent request is a worse
-// problem than the one it was added to solve.
+// temporary file rather than into memory, because this runs on uploads up to the
+// video cap.
 func (h *UploadHandler) scanStoredOrRefuse(c *gin.Context, key, mimeType, filename string, acceptsList []string) bool {
 	obj, err := h.Storage.Disk().Get(c.Request.Context(), key)
 	if err != nil {
@@ -538,11 +459,9 @@ func (h *UploadHandler) scanStoredOrRefuse(c *gin.Context, key, mimeType, filena
 	if !h.scanOrRefuse(c, tmp, mimeType, filename, acceptsList) {
 		return false
 	}
-	// Refused, and the file is in the bucket. Take it out.
-	//
-	// Not conditional on the quarantine copy having succeeded: leaving a
-	// refused file at a key the uploader knows, because a forensic copy could
-	// not be written, would be the worst of both.
+	// Refused, and the file is in the bucket. Take it out, whether or not a quarantine
+	// copy was written: leaving a refused file at a key the uploader knows would be
+	// the worst of both.
 	if derr := h.Storage.Delete(c.Request.Context(), key); derr != nil {
 		log.Printf("scan: REFUSED %s but could not delete it from storage: %v", key, derr)
 	}
@@ -567,10 +486,8 @@ func (h *UploadHandler) threatClient(c *gin.Context) threats.Client {
 	}
 }
 
-// quarantine keeps the bytes of a refused upload, when that is switched on.
-//
-// Under a private prefix and never under the public one: the point is to let
-// an operator examine the file, not to host it. Returns the key, or "" when
+// quarantine keeps the bytes of a refused upload, when that is switched on. Under
+// a private prefix and never the public one. Returns the key, or "" when
 // quarantine is off or the write failed, and a failure here never changes the
 // refusal.
 func (h *UploadHandler) quarantine(c *gin.Context, r io.ReadSeeker, result scan.Result) string {
@@ -599,44 +516,38 @@ func (h *UploadHandler) quarantine(c *gin.Context, r io.ReadSeeker, result scan.
 	return key
 }
 
-// Create handles file upload via multipart form.
+// Create handles a multipart form upload.
 //
-// Query params (v3.31.30):
-//   accepts   — comma-separated list of CLI accept aliases
-//               (image, video, pdf, doc, excel, csv, zip, archive, all).
-//               When present, validates the upload's MIME against the
-//               alias set. Absent = fall back to the global allowlist.
-//   max_size  — per-field byte cap. Overrides MaxUploadSize when set
-//               (e.g. video fields raise it to 300MB).
+// accepts is a comma-separated list of CLI accept aliases (image, video, pdf,
+// doc, excel, csv, zip, archive, all), and the upload's MIME is validated against
+// that set; absent, the global allowlist applies. max_size is a per-field byte
+// cap that overrides MaxUploadSize.
 //
-// Response: a files.FileRef directly under data so the frontend can
-// store it verbatim in form state, no shape massaging needed.
+// The response is a files.FileRef directly under data, so the frontend can store
+// it verbatim in form state.
 func (h *UploadHandler) Create(c *gin.Context) {
 	if h.Storage == nil {
 		respond.Fail(c, respond.CodeStorageUnavailable, "File storage is not configured. Set STORAGE_DRIVER=local in .env to keep uploads in a folder on this server, or point the bucket settings at a running object store.")
 		return
 	}
 
-	// Read before the body is. The route is behind the auth middleware, and a
-	// handler that assumed so, rather than checking, panicked on every request
-	// the day it was mounted anywhere else.
+	// Read before the body is. The route is behind the auth middleware, and a handler
+	// that assumed so rather than checking panicked the day it was mounted elsewhere.
 	userID := authz.CurrentUserID(c)
 	if userID == "" {
 		respond.Fail(c, respond.CodeUnauthorized, "Not signed in")
 		return
 	}
 
-	// Cap the request body before multipart parsing so a malicious huge upload
-	// isn't fully spooled to temp disk before the per-field size check rejects
-	// it. 512MB comfortably clears the largest legitimate accept (video).
+	// Cap the request body before multipart parsing, so a huge upload is not spooled
+	// to temp disk before the per-field size check refuses it.
 	const absoluteMaxUpload = 512 << 20
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, absoluteMaxUpload)
 
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
-		// Fall back to the first file part under ANY field name — some clients
-		// name the field differently. ParseMultipartForm is cheap once gin has
-		// already touched the body.
+		// Fall back to the first file part under any field name: some clients name the
+		// field differently.
 		if perr := c.Request.ParseMultipartForm(32 << 20); perr == nil && c.Request.MultipartForm != nil {
 			for _, fhs := range c.Request.MultipartForm.File {
 				if len(fhs) > 0 {
@@ -649,9 +560,8 @@ func (h *UploadHandler) Create(c *gin.Context) {
 		}
 	}
 	if err != nil || file == nil {
-		// Log what actually arrived so a client-side multipart problem — e.g. a
-		// manually-set Content-Type that drops the boundary, or an empty body
-		// from a broken native uploader — is diagnosable from the server log.
+		// Log what actually arrived, so a client-side multipart problem is diagnosable
+		// from the server log.
 		fields := []string{}
 		if c.Request.MultipartForm != nil {
 			for k := range c.Request.MultipartForm.File {
@@ -683,8 +593,8 @@ func (h *UploadHandler) Create(c *gin.Context) {
 			maxSize = parsed
 		}
 	} else if len(acceptsList) > 0 {
-		// No explicit max_size, but field type is known — use the
-		// default-for-accepts (5MB for most, 300MB for video).
+		// No explicit max_size, but the field type is known: use the default for those
+		// accepts.
 		maxSize = files.DefaultMaxSizeBytes(acceptsList)
 	}
 
@@ -699,20 +609,14 @@ func (h *UploadHandler) Create(c *gin.Context) {
 	mimeType, err := storage.DetectContentType(file, header.Header.Get("Content-Type"))
 	switch {
 	case errors.Is(err, storage.ErrContentMismatch), errors.Is(err, storage.ErrFileTypeNotAllowed):
-		// These two refusals ARE the renamed-payload case, so they get
-		// characterised and recorded before the refusal rather than after.
+		// These two refusals are the renamed-payload case, so they are characterised and
+		// recorded before the refusal rather than after. An executable called
+		// holiday-photo.jpg sniffs as octet-stream against a declared image/jpeg, so the
+		// mismatch rule refused it and the scanner never ran: the upload was blocked and
+		// nothing recorded that somebody had tried.
 		//
-		// This was a real gap, and the test that found it is in
-		// upload_scan_test.go. A Windows executable called holiday-photo.jpg
-		// sniffs as octet-stream against a declared image/jpeg, so the
-		// mismatch rule above refused it and returned, and the scanner never
-		// ran. The upload was blocked, which is the important half, and
-		// nothing anywhere recorded that somebody had tried: no rule, no file
-		// hash, no client fingerprint, nothing in the admin. The one attempt
-		// most worth knowing about was the one that left no trace.
-		//
-		// The declared type passed in is the raw header rather than mimeType,
-		// which is empty on this path.
+		// The declared type passed in is the raw header rather than mimeType, which is
+		// empty on this path.
 		if h.scanOrRefuse(c, file, header.Header.Get("Content-Type"), header.Filename, acceptsList) {
 			return
 		}
@@ -739,19 +643,12 @@ func (h *UploadHandler) Create(c *gin.Context) {
 	}
 	// Before the allowlist, deliberately.
 	//
-	// Everything above trusts something the uploader chose: the Content-Type
-	// header, the filename, the extension. Rename payload.exe to avatar.jpg
-	// and all three agree. This reads byte 0.
-	//
-	// It runs before the type allowlist because of what the ordering decides.
-	// With the allowlist first, an executable sent as application/octet-stream
-	// is refused as an unsupported type and nothing is recorded, so the
-	// attempt leaves no trace: no rule, no file hash, no client fingerprint.
-	// That is exactly what the first version of this did, and the test in
-	// upload_scan_test.go is what caught it. Scanning first means the content
-	// is always characterised, and a benign wrong type still gets the
-	// friendlier allowlist message below because the scanner finds nothing to
-	// say about it.
+	// Everything above trusts something the uploader chose: the Content-Type header,
+	// the filename, the extension. This reads byte 0. With the allowlist first, an
+	// executable sent as application/octet-stream is refused as an unsupported type
+	// and nothing is recorded, so the attempt leaves no trace. Scanning first means
+	// the content is always characterised, and a benign wrong type still gets the
+	// friendlier allowlist message below.
 	if h.scanOrRefuse(c, file, mimeType, header.Filename, acceptsList) {
 		return
 	}
@@ -767,8 +664,7 @@ func (h *UploadHandler) Create(c *gin.Context) {
 	disk := h.Storage.Disk()
 
 	// The optimisation profile this field asked for. An unknown or absent name
-	// resolves to the default profile rather than failing, so a stale name in a
-	// client build degrades to sensible behaviour instead of a broken upload.
+	// resolves to the default profile rather than failing.
 	profileName := c.Query("profile")
 	profile := media.Get(profileName)
 
@@ -779,15 +675,10 @@ func (h *UploadHandler) Create(c *gin.Context) {
 		Profile: profileName,
 	}
 
-	// Optimise before storing, not after.
-	//
-	// The version this replaces uploaded the original, queued a job, and
-	// returned a ref whose ThumbnailURL was still empty because the worker had
-	// not run yet. That ref is what got written into the record, so every
-	// thumbnail Grit generated for a resource field was orphaned: produced,
-	// paid for, and referenced by nothing. Doing the primary transform inline
-	// means the row is only ever written with final URLs, and the 5 MB original
-	// never lands in the public prefix at all.
+	// Optimise before storing, not after. Uploading the original and queueing a job
+	// returned a ref whose ThumbnailURL was still empty, so every thumbnail was
+	// orphaned: produced, paid for, and referenced by nothing. Doing the primary
+	// transform inline means the row is only ever written with final URLs.
 	optimised := false
 	if media.IsOptimisable(mimeType) {
 		res, terr := media.Transform(file, profile)
@@ -804,9 +695,8 @@ func (h *UploadHandler) Create(c *gin.Context) {
 			key = storage.NewKey("uploads", res.Primary.Ext)
 			stem := strings.TrimSuffix(key, res.Primary.Ext)
 
-			// The original, under a prefix of its own. Private, because it is
-			// kept for reprocessing rather than for serving, and a 5 MB file
-			// reachable by anyone who guesses the key defeats the exercise.
+			// The original, under a prefix of its own. Private, because it is kept for
+			// reprocessing rather than for serving.
 			if !profile.DiscardOriginal {
 				if _, serr := file.Seek(0, io.SeekStart); serr == nil {
 					origKey := "originals/" + strings.TrimPrefix(stem, "uploads/") + storage.Extension(header.Filename, mimeType)
@@ -832,8 +722,7 @@ func (h *UploadHandler) Create(c *gin.Context) {
 			ref.Width, ref.Height = &w, &hgt
 			ref.Format = strings.TrimPrefix(res.Primary.MIME, "image/")
 
-			// Renditions upload side by side, four at a time. One after another,
-			// an image with several sizes kept the request waiting on each.
+			// Renditions upload side by side, four at a time.
 			var (
 				renditionsMu sync.Mutex
 				renditionsWG sync.WaitGroup
@@ -895,17 +784,16 @@ func (h *UploadHandler) Create(c *gin.Context) {
 	upload := models.Upload{
 		Filename:     filepath.Base(key),
 		OriginalName: header.Filename,
-		// The stored file, not the file that arrived. Recording the source
-		// type and size here would make every storage total in the admin a
-		// report of bytes the bucket does not hold.
+		// The stored file, not the file that arrived. Recording the source type and size
+		// would make every storage total in the admin a report of bytes the bucket does
+		// not hold.
 		MimeType:     storedMIME,
 		Size:         storedSize,
 		Path:         key,
 		URL:          h.Storage.GetURL(key),
 		ThumbnailURL: ref.ThumbnailURL,
-		// What else this upload owns, so the three delete paths that only see
-		// this row can delete it. Empty for a file the pipeline did not
-		// touch, which owns nothing but itself.
+		// What else this upload owns, so the three delete paths that only see this row
+		// can delete it.
 		Derived:      ref.DerivedKeys(),
 		UserID:       userID,
 	}
@@ -916,9 +804,8 @@ func (h *UploadHandler) Create(c *gin.Context) {
 		return
 	}
 
-	// Only images the pipeline declined reach the worker now. Anything it
-	// handled already has its renditions, and enqueueing here would generate a
-	// second thumbnail that nothing reads.
+	// Only images the pipeline declined reach the worker: anything it handled already
+	// has its renditions.
 	if h.Jobs != nil && !optimised && storage.IsImageMimeType(storedMIME) {
 		_ = h.Jobs.EnqueueProcessImage(c.Request.Context(), upload.ID, key, storedMIME, jobs.EnqueueOption{
 			IdempotencyKey: "image:process:" + upload.ID,
@@ -938,14 +825,11 @@ func (h *UploadHandler) Create(c *gin.Context) {
 	})
 }
 
-// Stats returns aggregate storage usage across the uploads table.
-// Surfaces total count, total bytes, and a per-kind breakdown
-// (image / video / audio / document / other) so the storage admin
-// page can show usage at a glance. v3.31.32.
+// Stats returns aggregate storage usage: total count, total bytes, and a per-kind
+// breakdown for the storage admin page.
 func (h *UploadHandler) Stats(c *gin.Context) {
-	// All three counts report their errors now. Two of them used to discard
-	// theirs, so a storage page of zeros meant either an empty bucket or a
-	// question the database did not answer, with no way to tell which.
+	// All three counts report their errors, because a page of zeros used to mean
+	// either an empty bucket or a question the database did not answer.
 	stats, err := h.uploads().Stats(c.Request.Context(), h.uploadOwner(c, "view"))
 	if err != nil {
 		respond.Fail(c, respond.CodeInternalError, "Failed to compute stats")
@@ -963,10 +847,8 @@ func (h *UploadHandler) Stats(c *gin.Context) {
 
 // List returns a paginated list of uploads.
 func (h *UploadHandler) List(c *gin.Context) {
-	// Through paginate, like every other list in the framework. This one clamped
-	// the page and did the offset arithmetic itself, which is why it answered none
-	// of the search, sort or counts parameters the rest of the API does. The
-	// envelope is the same one it already returned.
+	// Through paginate, like every other list in the framework, so search, sort and
+	// the counts parameters all work here too.
 	params := paginate.Bind(c).With("mime_type", c.Query("mime_type"))
 	res, err := h.uploads().List(c.Request.Context(), params, h.uploadOwner(c, "view"))
 	if err != nil {
@@ -989,13 +871,12 @@ func (h *UploadHandler) GetByID(c *gin.Context) {
 	})
 }
 
-// Download streams one stored file through the API under the name it was
-// uploaded with, as an attachment, or inline with ?inline=true.
+// Download streams one stored file through the API under the name it was uploaded
+// with, as an attachment, or inline with ?inline=true.
 //
-// The caller must be able to see the upload, and the bytes never need a public
-// URL, so this serves private files on every driver, R2 and B2 included, where
-// the bucket rather than the key decides what is public. Range requests work,
-// so a video seeks and a large download resumes.
+// The caller must be able to see the upload and the bytes never need a public URL,
+// so this serves private files on every driver. Range requests work, so a video
+// seeks and a large download resumes.
 func (h *UploadHandler) Download(c *gin.Context) {
 	if h.Storage == nil {
 		respond.Fail(c, respond.CodeStorageUnavailable, "File storage is not configured. Set STORAGE_DRIVER=local in .env to keep uploads in a folder on this server, or point the bucket settings at a running object store.")
@@ -1015,17 +896,13 @@ func (h *UploadHandler) Download(c *gin.Context) {
 
 // ByToken serves one file to a caller holding a short-lived key for it.
 //
-//	GET /api/v1/uploads/u_123/file/<token>
+// GET /api/v1/uploads/u_123/file/<token>
 //
-// Unauthenticated, and that is the point: a browser asking for an image does
-// not send an Authorization header and never will. What stands in for it is
-// the token, which names this one upload, is signed, and lasts two minutes.
-//
-// Its own route rather than a ?token= on the download above, because that
-// route is behind required authentication: relaxing it so the handler could
-// decide would put a private file one mistake away from public, on the path
-// that already works. Here the token is in the URL, so the route cannot be
-// reached without one.
+// Unauthenticated, and that is the point: a browser asking for an image does not
+// send an Authorization header. The token names this one upload, is signed, and
+// lasts two minutes. Its own route rather than a ?token= on the download above,
+// because relaxing that route's required authentication would put a private file
+// one mistake away from public.
 func (h *UploadHandler) ByToken(c *gin.Context) {
 	if h.Storage == nil {
 		respond.Fail(c, respond.CodeStorageUnavailable, "File storage is not configured.")
@@ -1039,9 +916,8 @@ func (h *UploadHandler) ByToken(c *gin.Context) {
 		return
 	}
 
-	// No owner scope, because there is no caller. The token is the
-	// authorisation, and it was minted for somebody who had already passed
-	// that scope on the route below.
+	// No owner scope, because there is no caller. The token is the authorisation, and
+	// it was minted for somebody who had already passed that scope.
 	upload, err := h.uploads().ByID(c.Request.Context(), id, "")
 	if err != nil {
 		respond.Fail(c, respond.CodeNotFound, "Upload not found")
@@ -1056,12 +932,11 @@ func (h *UploadHandler) ByToken(c *gin.Context) {
 
 // Token mints a short-lived key for one upload.
 //
-//	POST /api/v1/uploads/u_123/token
-//	{"data": {"token": "...", "expires_at": "...", "url": "/api/v1/uploads/u_123/file/<token>"}}
+// POST /api/v1/uploads/u_123/token
 //
-// Authenticated and scoped exactly as the download is, which is what makes
-// the token safe to put in a URL: it can only be obtained by somebody who
-// could already have downloaded the file.
+// Authenticated and scoped exactly as the download is, which is what makes the
+// token safe to put in a URL: only somebody who could already have downloaded
+// the file can obtain one.
 func (h *UploadHandler) Token(c *gin.Context) {
 	id := c.Param("id")
 
@@ -1084,21 +959,16 @@ func (h *UploadHandler) Token(c *gin.Context) {
 	}})
 }
 
-// signingSecret is the key file tokens are signed with.
-//
-// The application's own JWT secret, so rotating it invalidates every
-// outstanding file link at the same moment it signs out every session. That
-// is the behaviour you want from a rotation, and it needs no second secret
-// for somebody to forget to set.
+// signingSecret is the key file tokens are signed with: the application's own JWT
+// secret, so rotating it invalidates every outstanding file link at the same
+// moment it signs out every session.
 func (h *UploadHandler) signingSecret() string {
 	if h.FileTokenSecret != "" {
 		return h.FileTokenSecret
 	}
-	// The same value config read, for a project whose routes.go predates the
-	// field. Reading the environment here rather than threading config into
-	// this handler, because the alternative is an upgrade that silently
-	// leaves file links unsigned: Mint refuses an empty secret, so the
-	// feature would simply not work and nothing would say why.
+	// The same value config read, for a project whose routes.go predates the field.
+	// Read here rather than threading config into this handler, because the
+	// alternative is an upgrade that silently leaves file links unsigned.
 	return os.Getenv("JWT_SECRET")
 }
 
@@ -1116,21 +986,18 @@ func (h *UploadHandler) Delete(c *gin.Context) {
 	if h.Storage != nil {
 		_ = h.Storage.Delete(c.Request.Context(), upload.Path)
 
-		// The renditions a media profile produced and the original kept for
-		// reprocessing, as recorded at upload time. Nothing else will ever
-		// look for them: they have no row of their own, and the orphan sweep
-		// walks rows.
+		// The renditions a media profile produced and the original kept for reprocessing,
+		// as recorded at upload time. Nothing else will look for them: they have no row
+		// of their own, and the orphan sweep walks rows.
 		for _, key := range upload.Derived {
 			if key != "" {
 				_ = h.Storage.Delete(c.Request.Context(), key)
 			}
 		}
 
-		// A thumbnail the async worker made, which uses a prefix swap rather
-		// than the pipeline's suffix and predates Derived. Still derived by
-		// rule here because the rows that have one were written before there
-		// was anywhere to record it; a row that records its own renditions
-		// never had a thumbnails/ object to begin with.
+		// A thumbnail the async worker made, which uses a prefix swap rather than the
+		// pipeline's suffix and predates Derived. Derived by rule here because the rows
+		// that have one were written before there was anywhere to record it.
 		if upload.ThumbnailURL != "" && len(upload.Derived) == 0 {
 			thumbKey := strings.Replace(upload.Path, "uploads/", "thumbnails/", 1)
 			_ = h.Storage.Delete(c.Request.Context(), thumbKey)
@@ -1155,8 +1022,7 @@ type PresignRequest struct {
 	Accepts     []string `json:"accepts"`
 }
 
-// Presign generates a presigned PUT URL for direct browser-to-storage upload.
-
+// Presign generates a presigned PUT URL for a direct browser-to-storage upload.
 func (h *UploadHandler) Presign(c *gin.Context) {
 	if h.Storage == nil {
 		respond.Fail(c, respond.CodeStorageUnavailable, "File storage is not configured. Set STORAGE_DRIVER=local in .env to keep uploads in a folder on this server, or point the bucket settings at a running object store.")
@@ -1169,8 +1035,8 @@ func (h *UploadHandler) Presign(c *gin.Context) {
 		return
 	}
 
-	// Mirror the multipart path: when the caller names the field's accept
-	// aliases, honour them; otherwise fall back to the global allow-list.
+	// Mirror the multipart path: honour the field's accept aliases when the caller
+	// names them, otherwise fall back to the global allowlist.
 	allowed := h.mimeAllowed(req.ContentType)
 	if len(req.Accepts) > 0 {
 		allowed = files.AllowsMIME(req.Accepts, req.ContentType)
@@ -1188,8 +1054,8 @@ func (h *UploadHandler) Presign(c *gin.Context) {
 	ext := filepath.Ext(req.Filename)
 	filename := fmt.Sprintf("%d-%s%s", time.Now().UnixNano(), strings.TrimSuffix(filepath.Base(req.Filename), ext), ext)
 	// Every presigned key sits under the caller's own prefix, and CompleteUpload
-	// records nothing else. That is what stops a user filing a row for an object
-	// that is not theirs, and then deleting the object through that row.
+	// records nothing else. That is what stops a user filing a row for an object that
+	// is not theirs, and then deleting the object through that row.
 	userID := c.GetString("user_id")
 	if userID == "" {
 		respond.Fail(c, respond.CodeUnauthorized, "Sign in to upload")
@@ -1221,12 +1087,9 @@ func (h *UploadHandler) Presign(c *gin.Context) {
 	})
 }
 
-// Profiles publishes the image optimisation profiles.
-//
-// The client optimises before uploading, because a presigned PUT goes straight
-// to storage and never passes through here. Serving the profiles keeps one set
-// of numbers: without this the browser would carry its own copy of every size
-// and quality, and the two would drift the first time one changed.
+// Profiles publishes the image optimisation profiles, because a presigned PUT goes
+// straight to storage and the client has to optimise before uploading. Serving
+// them keeps one set of numbers.
 func (h *UploadHandler) Profiles(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
@@ -1250,8 +1113,7 @@ type CompleteUploadRequest struct {
 	Accepts     []string `json:"accepts"`
 }
 
-// CompleteUpload records a file that was uploaded directly to storage via presigned URL.
-
+// CompleteUpload records a file that was uploaded directly to storage.
 func (h *UploadHandler) CompleteUpload(c *gin.Context) {
 	var req CompleteUploadRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -1259,9 +1121,8 @@ func (h *UploadHandler) CompleteUpload(c *gin.Context) {
 		return
 	}
 
-	// The presign gated the PUT; this call decides what gets recorded. Check
-	// the type again so a client cannot presign a PDF and then file the row as
-	// something else.
+	// The presign gated the PUT; this call decides what gets recorded. Check the type
+	// again so a client cannot presign a PDF and then file the row as something else.
 	allowed := h.mimeAllowed(req.ContentType)
 	if len(req.Accepts) > 0 {
 		allowed = files.AllowsMIME(req.Accepts, req.ContentType)
@@ -1271,12 +1132,10 @@ func (h *UploadHandler) CompleteUpload(c *gin.Context) {
 		return
 	}
 
-	// Only a key this server presigned for this user. Presign puts every key
-	// under uploads/<user_id>/ and nothing else writes there, so a key outside
-	// it is another user's file, a backup, or a guess. It used to be recorded
-	// for whoever asked, and deleting that row deleted the object. Checked
-	// before the bucket is asked, so the answer says nothing about whether a
-	// key exists.
+	// Only a key this server presigned for this user. Presign puts every key under
+	// uploads/<user_id>/ and nothing else writes there, so a key outside it is another
+	// user's file, a backup, or a guess. Checked before the bucket is asked, so the
+	// answer says nothing about whether a key exists.
 	userID := c.GetString("user_id")
 	if userID == "" || !strings.HasPrefix(req.Key, "uploads/"+userID+"/") || strings.Contains(req.Key, "..") {
 		respond.Fail(c, respond.CodeUploadKeyForbidden, "That upload was not issued to you")
@@ -1294,13 +1153,10 @@ func (h *UploadHandler) CompleteUpload(c *gin.Context) {
 		return
 	}
 
-	// Ask the bucket what it actually received.
-	//
-	// The bytes never came through this server, so every number in the request
-	// is a claim. Believing req.Size means a client can upload anything and
-	// report two kilobytes, which makes every storage total in the admin
-	// fiction and removes the only size ceiling there is. The signed
-	// Content-Length already makes a mismatch hard; this makes it pointless.
+	// Ask the bucket what it actually received. The bytes never came through this
+	// server, so every number in the request is a claim: believing req.Size makes
+	// every storage total in the admin fiction and removes the only size ceiling
+	// there is.
 	storedSize, storedType, err := h.Storage.Stat(c.Request.Context(), req.Key)
 	if err != nil {
 		respond.Fail(c, respond.CodeUploadNotFound, "No file was uploaded to that key")
@@ -1318,13 +1174,9 @@ func (h *UploadHandler) CompleteUpload(c *gin.Context) {
 		req.ContentType = storedType
 	}
 
-	// Scan what the bucket actually holds.
-	//
-	// This path is the one that needs it most, and the one that is easiest to
-	// forget. A presigned PUT goes browser to bucket: the bytes never pass
-	// through this process, so nothing above has looked at a single one of
-	// them. Create scans before storing; here the file is already stored, so
-	// the order inverts and a refusal has to delete.
+	// Scan what the bucket actually holds. A presigned PUT goes browser to bucket, so
+	// nothing above has looked at a single byte. Create scans before storing; here the
+	// file is already stored, so the order inverts and a refusal has to delete.
 	if stop := h.scanStoredOrRefuse(c, req.Key, req.ContentType, req.Filename, req.Accepts); stop {
 		return
 	}
@@ -1344,9 +1196,8 @@ func (h *UploadHandler) CompleteUpload(c *gin.Context) {
 		return
 	}
 
-	// Enqueue image processing job if it's an image.
-	// IdempotencyKey = upload.ID so a client retry of the same upload
-	// (rare but possible after a network drop) doesn't re-process.
+	// IdempotencyKey = upload.ID, so a client retry of the same upload does not
+	// re-process it.
 	if h.Jobs != nil && storage.IsImageMimeType(req.ContentType) {
 		_ = h.Jobs.EnqueueProcessImage(c.Request.Context(), upload.ID, req.Key, req.ContentType, jobs.EnqueueOption{
 			IdempotencyKey: "image:process:" + upload.ID,

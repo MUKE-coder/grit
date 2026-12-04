@@ -34,9 +34,8 @@ const probesMountOld = "\tr.GET(\"/api/health\", healthCheck)\n\tr.GET(\"/api/\"
 // template is a repair whose behaviour changes when somebody reformats a
 // comment.
 const probesMountNew = probesMountOld + `
-	// /healthz and /readyz, for the orchestrator rather than for the System
-	// Health page. See internal/routes/probes_routes.go for why liveness probes
-	// nothing and readiness gates on the database alone.
+	// /healthz and /readyz, for the orchestrator rather than the System Health page. See
+	// internal/routes/probes_routes.go for why liveness probes nothing.
 	mountProbes(r, db)
 `
 

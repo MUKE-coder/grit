@@ -177,11 +177,10 @@ const (
 
 // M10: a marker cookie the web app's middleware can read, and the admin gate.
 const (
-	signedInCookieSet = "\t// grit_signed_in carries no secret. It lives as long as the session so the\n" +
-		"\t// web app's middleware can tell a signed-in browser from a stranger on the\n" +
-		"\t// same host: grit_access expires with its token and grit_refresh is scoped\n" +
-		"\t// to the auth routes, so neither can be seen on an admin page.\n" +
-		"\tc.SetCookie(\"grit_signed_in\", \"1\", refreshSeconds, \"/\", \"\", secure, true)\n"
+	// The call, and not the comment above it: a guard that matches the prose
+	// explaining a line passes when somebody rewrites the prose and deletes
+	// the line.
+	signedInCookieSet = "\tc.SetCookie(\"grit_signed_in\", \"1\", refreshSeconds, \"/\", \"\", secure, true)\n"
 	signedInCookieClear = "\tc.SetCookie(\"grit_signed_in\", \"\", -1, \"/\", \"\", secure, true)\n"
 
 	adminGateTS = `// ── The admin panel ──────────────────────────────────────────────────────

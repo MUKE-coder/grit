@@ -23,6 +23,21 @@ Also worth knowing:
 ---
 
 
+## v3.592.0 - December 4, 2026
+
+### Generated code stops explaining itself at length
+
+A generated project arrived with 6,600 lines of comment in its Go, and a lot of it was not documentation. It was the reasoning behind a decision, the bug that prompted it, the benchmark that settled it, and the issue number: worth keeping in the framework, where the next person to change the code reads it, and not in a file somebody has just been handed to work in. A 36-line package comment on `internal/health` is a design document in the way of the code.
+
+1,524 of those lines are gone, across the 21 heaviest files: routes.go, config.go, the auth middleware, database.go, the upload handler, the scanner, the testkit, auth, the OAuth and SSO callbacks, docx, health, notify, rowrules, the role and user services, the saga runner, TOTP, sync and the admin data grid. What is left is the one line that says what a function is for, and the short note where the code would otherwise read as a mistake: why the SQLite DSN carries two pragmas, why the upload scanner runs before the type allowlist, why a role write and its assignment share a transaction.
+
+Three real defects turned up while reading: a doc comment for `resolveDatabaseURL` sitting above `resolveRedisURL` and describing a resolution order that had since changed, a comment for `ssoStateCookie` attached to the type below it, and `Presign` and `CompleteUpload` with a blank line between their doc comment and the function, so neither was a doc comment at all. `ModuleFlags` was documented as "Config holds all application configuration" while `Config` had no comment. All four fixed.
+
+Nine repairs that insert this text into an existing project were brought back into step in the same change, which is what keeps an upgraded project byte-identical to a new one.
+
+And `internal/respond/codes.go` lists every error code with a colon rather than an em dash. One `fmt.Sprintf` in the writer put 125 of them in a generated file.
+
+
 ## v3.591.0 - December 4, 2026
 
 ### The upload scanner says what bounds its chunk length

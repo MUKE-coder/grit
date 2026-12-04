@@ -19,23 +19,17 @@ const (
 	oauthVerifiedPredicate = `// providerVerifiedTheEmail is whether the provider says it owns this address.
 //
 // An address a provider has not verified is an address anybody can claim, and
-// claiming one is enough to be matched to somebody else's account by email.
-// goth puts the provider's own userinfo response in RawData, which is where
-// the answer is, and review 2.9 found nothing reading it.
+// claiming one is enough to be matched to somebody else's account by email. goth
+// puts the provider's own userinfo response in RawData, which is where the answer
+// is.
 //
-// Per provider, because they do not agree on how to say it:
-//
-//   - Google returns email_verified, and older responses verified_email. Both
-//     arrive as a bool through encoding/json, but a provider that hands back
-//     "true" as a string is one string compare away, so both are handled.
-//   - GitHub does not say, because it does not need to: the public profile
-//     email must be a verified address, and when that is empty goth falls back
-//     to /user/emails and takes the one that is primary AND verified. There is
-//     no path through goth's github provider that yields an unverified
-//     address.
-//   - Anything else: not asserted. A provider added here without a rule is
-//     treated as unverified rather than trusted by default, so adding one
-//     cannot quietly open the hole this closed.
+// Per provider, because they do not agree on how to say it. Google returns
+// email_verified, and older responses verified_email, either as a bool or as a
+// string. GitHub does not say and does not need to: its public profile email must
+// be a verified address, and when that is empty goth falls back to /user/emails
+// and takes the one that is primary and verified. Anything else is treated as
+// unverified rather than trusted, so adding a provider cannot quietly open the
+// hole this closed.
 func providerVerifiedTheEmail(provider string, raw map[string]interface{}) bool {
 	if provider == "github" {
 		return true
@@ -67,11 +61,10 @@ func providerVerifiedTheEmail(provider string, raw map[string]interface{}) bool 
 				IPAddress:       c.ClientIP(),
 			}
 
-			// Only if the provider verified it. Setting this from an
-			// unverified claim turns "somebody typed this address into a
-			// provider" into "this address is confirmed", and the address is
-			// what every later match is made on. Left nil, the account goes
-			// through the same verification email a local sign-up does.
+			// Only if the provider verified it. Setting this from an unverified claim turns
+			// "somebody typed this address into a provider" into "this address is confirmed",
+			// and the address is what every later match is made on. Left nil, the account
+			// goes through the same verification email a local sign-up does.
 			if emailVerified {
 				user.EmailVerifiedAt = &now
 			}
@@ -80,22 +73,17 @@ func providerVerifiedTheEmail(provider string, raw map[string]interface{}) bool 
 
 	oauthVerifiedNewAccountOld = "\t\t\t\tActive:          true,\n\t\t\t\tEmailVerifiedAt: &now,\n\t\t\t\tIPAddress:       c.ClientIP(),\n\t\t\t}\n\n"
 
-	oauthVerifiedRefusal = `		// This provider account has signed in to this user before, so the link
-		// was established deliberately and is not being claimed now. Checked
-		// first: a returning user whose provider does not assert verification
-		// must not be locked out by the refusal below.
+	oauthVerifiedRefusal = `		// This provider account has signed in to this user before, so the link was
+		// established deliberately and is not being claimed now. Checked first, so a
+		// returning user whose provider does not assert verification is not locked out
+		// by the refusal below.
 		alreadyLinked := (provider == "google" && user.GoogleID != "" && user.GoogleID == gothUser.UserID) ||
 			(provider == "github" && user.GithubID != "" && user.GithubID == gothUser.UserID)
 
-		// An unverified claim does not reach an account that already exists.
-		// Anybody can put somebody else's address into a provider that does
-		// not check it, and everything below this line treats the address as
-		// proof of who is signing in: it links the provider to the account, and
-		// for an unconfirmed account it removes the password outright.
-		//
-		// Refused with the way forward rather than silently creating a second
-		// account, because a second account with the same address is its own
-		// kind of mess.
+		// An unverified claim does not reach an account that already exists. Anybody can
+		// put somebody else's address into a provider that does not check it, and
+		// everything below this line treats the address as proof of who is signing in.
+		// Refused with the way forward rather than silently creating a second account.
 		if !emailVerified && !alreadyLinked {
 			log.Printf("oauth: %s did not verify %s, and an account with that address exists", provider, gothUser.Email)
 			redirectURL := fmt.Sprintf("%s/login?error=%s", h.Config.OAuthFrontendURL, url.QueryEscape("Your provider has not confirmed that email address. Sign in with your password, then connect "+provider+" from your profile."))
@@ -108,16 +96,10 @@ func providerVerifiedTheEmail(provider string, raw map[string]interface{}) bool 
 	oauthVerifiedRefusalAnchor = "\t\t// An account whose address was never confirmed may have been registered by\n"
 
 	oauthVerifiedNotice = `
-			// And say so. In the case this exists for, the person who had the
-			// password was not the owner and should hear nothing useful; in the
-			// benign case somebody registered, never confirmed, and later used
-			// the provider, and their password silently stopped working. The
-			// second case is far more common, and the mail is how they find out
-			// why their password no longer works.
-			//
-			// SendRaw rather than a template: this is one paragraph, and a
-			// project that has not configured a mailer gets a log line instead
-			// of a failed sign-in.
+			// And say so, because the common case is benign: somebody registered, never
+			// confirmed, and later signed in with the provider, and this mail is how they
+			// find out why their password stopped working. SendRaw rather than a template, so
+			// a project with no mailer gets a log line instead of a failed sign-in.
 			if h.Mailer != nil {
 				body := fmt.Sprintf(
 					"<p>You signed in to %s with %s.</p>"+

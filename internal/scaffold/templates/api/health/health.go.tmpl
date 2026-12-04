@@ -1,47 +1,24 @@
 // Package health is the vocabulary /api/health answers in, and the registry a
 // subsystem adds itself to.
 //
-// # Why four states and not a boolean
+// Four states rather than a boolean, because {"ok": false} covered two opposite
+// situations: Redis is down, and this deployment has no Redis.
 //
-// Every component used to report {"ok": false}, and that one word covered two
-// opposite situations: Redis is down, and this deployment has no Redis. A reader
-// cannot tell them apart, so a dashboard either cries wolf about a component
-// nobody asked for or stays quiet about one that just died. The two that matter
-// are separated here:
+// ok        wired up, and nothing known to be wrong
+// degraded  wired up, and not working, or working worse than it should
+// off       deliberately not wired up; this is not a problem
+// unknown   wired up, but this probe could not find out
 //
-//	ok        wired up, and nothing known to be wrong
-//	degraded  wired up, and not working, or working worse than it should
-//	off       deliberately not wired up; this is not a problem
-//	unknown   wired up, but this probe could not find out
+// Only degraded lowers the overall status, and that rule lives here so a new
+// component cannot quietly invent its own.
 //
-// "unknown" is the honest answer when a count has not been taken yet or a probe
-// could not run, and it is deliberately not "degraded": not knowing is not the
-// same as being broken, and treating it as broken is how an on-call rota learns
-// to ignore a page.
+// A probe reports state its subsystem already holds, or makes one bounded call
+// with the deadline the caller sets. /api/health is what somebody reaches for
+// during an outage, so a probe that blocks on a hung database turns the endpoint
+// that could explain it into another symptom of it.
 //
-// # What Overall does with them
-//
-// Only degraded lowers the overall status. A component that is off was never
-// asked for, and one that is unknown has not accused anybody of anything, so
-// neither drags a deployment's status down. That rule is in one place, here, so
-// a new component cannot quietly invent its own.
-//
-// # What a probe may do
-//
-// Nothing slow. A probe reports state its subsystem already holds, or makes one
-// bounded call with a deadline the caller sets. It must not block on a
-// dependency that is already unwell, because /api/health is exactly what somebody
-// reaches for when it is, and a probe that waits on a hung database turns the one
-// endpoint that could explain the outage into another symptom of it.
-//
-// # No probe reports a secret
-//
-// A report goes out over HTTP, and /api/health is reachable without
-// authentication so a load balancer can use it. Report a credential by presence
-// or by length, never by value:
-//
-//	health.OK("configured", map[string]any{"signing_key": true})     // yes
-//	health.OK("configured", map[string]any{"signing_key": cfg.Key})  // never
+// A report goes out over HTTP, without authentication so a load balancer can use
+// it. Report a credential by presence or by length, never by value.
 package health
 
 import (
@@ -54,9 +31,7 @@ import (
 type State string
 
 const (
-	// StateOK means wired up with nothing known to be wrong. It does not
-	// promise a round trip was made: a component that cannot be probed without
-	// I/O says so in its detail.
+	// StateOK means wired up with nothing known to be wrong.
 	StateOK State = "ok"
 	// StateDegraded means wired up and not working, or working worse than it
 	// should. This is the only state that lowers the overall status.
@@ -68,24 +43,19 @@ const (
 	StateUnknown State = "unknown"
 )
 
-// Report is one component's answer.
-//
-// Fields carries whatever that component measures: a latency, a queue depth, a
-// driver name. It is merged into the JSON object rather than nested under a key,
-// so a reader sees {"state":"ok","latency_ms":3} and not {"state":"ok","fields":{...}}.
+// Report is one component's answer. Fields carries whatever that component
+// measures, merged into the JSON object rather than nested under a key, so a
+// reader sees {"state":"ok","latency_ms":3}.
 type Report struct {
 	State  State
 	Detail string
 	Fields map[string]any
 }
 
-// MarshalJSON writes state, the legacy ok flag, the detail, and then whatever
-// the component measured, flattened into the same object.
-//
-// ok is still written because clients read it: a desktop heartbeat, a load
-// balancer check and an admin page that predates this package. It is exactly
-// State == StateOK, so a reader that only knows the boolean sees "off" as false,
-// which is what it saw before.
+// MarshalJSON writes state, the legacy ok flag, the detail, and then whatever the
+// component measured, flattened into the same object. ok is still written because
+// clients read it, and it is exactly State == StateOK, so a reader that only
+// knows the boolean sees "off" as false, which is what it saw before.
 func (r Report) MarshalJSON() ([]byte, error) {
 	out := make(map[string]any, len(r.Fields)+3)
 	for k, v := range r.Fields {
@@ -108,9 +78,8 @@ func OK(detail string, fields map[string]any) Report {
 	return Report{State: StateOK, Detail: detail, Fields: fields}
 }
 
-// Degraded reports a component that is wired up and not working. The detail is
-// what an operator reads first, so it says what is wrong rather than naming the
-// component again.
+// Degraded reports a component that is wired up and not working. The detail says
+// what is wrong rather than naming the component again.
 func Degraded(detail string, fields map[string]any) Report {
 	return Report{State: StateDegraded, Detail: detail, Fields: fields}
 }
@@ -126,12 +95,8 @@ func Unknown(detail string) Report {
 	return Report{State: StateUnknown, Detail: detail}
 }
 
-// Overall is the status for the whole deployment: degraded when any component
-// is, ok otherwise.
-//
-// Off and unknown never lower it. A deployment with no Redis is healthy, and one
-// whose queue depth has not been sampled yet is healthy until something says
-// otherwise.
+// Overall is the status for the whole deployment: degraded when any component is,
+// ok otherwise. Off and unknown never lower it.
 func Overall(components map[string]Report) State {
 	for _, c := range components {
 		if c.State == StateDegraded {
@@ -152,21 +117,17 @@ var (
 	probes []probe
 )
 
-// Register adds a component to /api/health.
+// Register adds a component to /api/health, for anything the route file does not
+// already hold a handle to: a plugin, a client wired in main.go. Call it once
+// while the application is being built, never per request, and registering the
+// same name twice replaces the first.
 //
-// For anything the route file does not already hold a handle to: a plugin, a
-// client you wired in main.go, a dependency only your code knows about. Call it
-// once while the application is being built, never per request.
-//
-//	health.Register("billing", func() health.Report {
-//		if !gateway.Configured() {
-//			return health.Off("no payment gateway; set BILLING_KEY")
-//		}
-//		return health.OK("", map[string]any{"charges_settled": settled.Load()})
-//	})
-//
-// Registering the same name twice replaces the first, so a reload cannot show
-// one component twice.
+// health.Register("billing", func() health.Report {
+// 	if !gateway.Configured() {
+// 		return health.Off("no payment gateway; set BILLING_KEY")
+// 	}
+// 	return health.OK("", map[string]any{"charges_settled": settled.Load()})
+// })
 func Register(name string, fn func() Report) {
 	if name == "" || fn == nil {
 		return
@@ -195,11 +156,8 @@ func Registered() []string {
 	return out
 }
 
-// Snapshot runs every registered probe and returns what they said.
-//
-// A probe that panics is reported as unknown rather than taking the endpoint
-// down with it: somebody else's broken probe is not a reason to stop answering
-// the question "is the database up".
+// Snapshot runs every registered probe and returns what they said. A probe that
+// panics is reported as unknown rather than taking the endpoint down with it.
 func Snapshot() map[string]Report {
 	mu.RLock()
 	current := make([]probe, len(probes))

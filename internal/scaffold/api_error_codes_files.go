@@ -97,7 +97,7 @@ const (
 		}
 	}
 	for _, entry := range entries {
-		b.WriteString(fmt.Sprintf("\t// %s — %s\n", entry.Code, entry.Meaning))
+		b.WriteString(fmt.Sprintf("\t// %s: %s\n", entry.Code, entry.Meaning))
 		b.WriteString(fmt.Sprintf("\t%-*s Code = %q\n", width, goConstName(entry.Code), entry.Code))
 	}
 

@@ -13,11 +13,9 @@ import (
 
 // RoleService owns every read and write behind the roles and permissions API.
 //
-// The handler decides who may ask: a built-in role is an ADMIN's to change, a
-// role hands out no more than its author holds, an unknown permission key is a
-// 400. Those are decisions about the request. What a role is, how its holders
-// are counted, and which writes have to happen together are decisions about the
-// data, and they are here, where a job or a console command reaches them too.
+// The handler decides who may ask. What a role is, how its holders are counted,
+// and which writes have to happen together are decisions about the data, and they
+// are here, where a job or a console command reaches them too.
 //
 // Every write drops the grant cache, because the moment a role's permissions
 // change is the moment that cache is wrong, and a caller that forgets leaves a
@@ -30,14 +28,13 @@ func (s *RoleService) db(ctx context.Context) *gorm.DB {
 	return s.DB.WithContext(ctx)
 }
 
-// All returns every PLATFORM role, built-in ones first and then
-// alphabetically, which is the order the admin's roles page shows them in.
+// All returns every platform role, built-in ones first and then alphabetically,
+// which is the order the admin's roles page shows them in.
 //
-// Not every role in the table. An organization's own roles belong to that
-// organization and are read through ForOrg: without the narrowing, the
-// operator's roles page listed every customer's roles alongside its own, with
-// nothing on screen to tell them apart, and the delete button next to each.
-// See grit#130.
+// Not every role in the table: an organization's own roles belong to that
+// organization and are read through ForOrg. Without the narrowing, the operator's
+// roles page listed every customer's roles alongside its own, with nothing to
+// tell them apart and a delete button next to each.
 func (s *RoleService) All(ctx context.Context) ([]models.Role, error) {
 	var roles []models.Role
 	if err := models.PlatformRoles(s.db(ctx)).
@@ -119,20 +116,19 @@ func (s *RoleService) ByIDs(ctx context.Context, ids []string) ([]models.Role, e
 	return roles, nil
 }
 
-// OrgRoleForbiddenPrefixes are the permission families an organization's own
-// role may never hold.
+// OrgRoleForbiddenPrefixes are the permission families an organization's own role
+// may never hold.
 //
-// Everything here is about the PLATFORM rather than about a customer's data:
-// the people who can sign in, what roles exist, what the API keys are, the
-// settings every organization shares. A membership role's grants are merged
-// into the request by the multitenant middleware, and the routes that serve
-// these check the key and not who owns the role, so one of them in a
-// customer's role is that customer reading everybody's. See grit#130 and
-// GHSA-4j45-98gm-mv9v.
+// Everything here is about the platform rather than about a customer's data: who
+// can sign in, what roles exist, what the API keys are, the settings every
+// organization shares. A membership role's grants are merged into the request by
+// the multitenant middleware, and the routes that serve these check the key and
+// not who owns the role, so one of them in a customer's role is that customer
+// reading everybody's.
 //
-// A list of what is forbidden rather than what is allowed, deliberately: a
-// new resource permission should work in an organization role the day it is
-// generated, and a new piece of platform administration should not.
+// A list of what is forbidden rather than what is allowed, so that a new resource
+// permission works in an organization role the day it is generated and a new
+// piece of platform administration does not.
 var OrgRoleForbiddenPrefixes = []string{
 	"users.",
 	"roles.",
@@ -149,13 +145,11 @@ var OrgRoleForbiddenPrefixes = []string{
 // CheckOrgRoleGrants refuses an organization role that holds more than an
 // organization may.
 //
-// A platform role (empty OwnerOrgID) is not checked: that is the operator
-// authoring their own system, and the grant ceiling in internal/authz already
-// stops them handing out more than they hold.
-//
-// Checked where the role is WRITTEN, not where it is granted. The ceiling at
-// grant time sees the role somebody chose; it cannot see that they wrote it
-// themselves a moment earlier.
+// A platform role (empty OwnerOrgID) is not checked: the grant ceiling in
+// internal/authz already stops an operator handing out more than they hold.
+// Checked where the role is written, because the ceiling at grant time sees the
+// role somebody chose and cannot see that they wrote it themselves a moment
+// earlier.
 func CheckOrgRoleGrants(role *models.Role) error {
 	if role == nil || role.OwnerOrgID == "" {
 		return nil
@@ -177,12 +171,9 @@ func CheckOrgRoleGrants(role *models.Role) error {
 	return nil
 }
 
-// NameTaken reports whether a role of this name already exists.
-//
-// Among the PLATFORM's roles. A name is unique per owner, so two
-// organizations may each have an "Accountant" and neither collides with the
-// other or with a platform role of the same name. An organization's own
-// roles are checked against that organization.
+// NameTaken reports whether one of the platform's roles already has this name. A
+// name is unique per owner, so two organizations may each have an "Accountant"
+// and neither collides with the other or with a platform role of that name.
 func (s *RoleService) NameTaken(ctx context.Context, name string) (bool, error) {
 	return s.NameTakenFor(ctx, "", name)
 }
@@ -210,15 +201,12 @@ func (s *RoleService) Holders(ctx context.Context, roleID string) (int64, error)
 
 // Assignments counts the users holding a role, either way it can be held: the
 // user_roles join table, which is the real model, and the legacy users.role
-// string, which is what the admin's user form still writes.
+// string, which the admin's user form still writes. Counting only the join table
+// let a role be deleted out from under the users assigned to it by name.
 //
-// Both, because counting only the join table let a role be deleted out from
-// under the users assigned to it by name.
-//
-// Users, not rows: somebody holding the role both ways was counted twice, and
-// this number goes into "Role is assigned to N user(s)", which is the operator's
-// instruction for how many people to reassign before they can delete it. A
-// deleted account does not count, because it is not somebody to reassign.
+// Users and not rows, because somebody holding the role both ways was counted
+// twice, and this number is the operator's instruction for how many people to
+// reassign before the role can be deleted.
 func (s *RoleService) Assignments(ctx context.Context, role *models.Role) (int64, error) {
 	assigned := s.db(ctx).Model(&models.UserRole{}).Select("user_id").Where("role_id = ?", role.ID)
 	var n int64
@@ -253,12 +241,10 @@ func (s *RoleService) Save(ctx context.Context, role *models.Role) error {
 	return nil
 }
 
-// Delete removes a role outright.
-//
-// Unscoped, which is deliberate: roles.name has a unique index, and a soft
-// delete leaves a tombstone that makes a role of that name impossible to create
-// ever again ("duplicate key idx_roles_name"). A role with no holders has no
-// audit value, and the caller has already checked that it has none.
+// Delete removes a role outright, unscoped: roles.name has a unique index, and a
+// soft delete leaves a tombstone that makes a role of that name impossible to
+// create ever again. A role with no holders has no audit value, and the caller
+// has already checked that it has none.
 func (s *RoleService) Delete(ctx context.Context, role *models.Role) error {
 	if err := s.db(ctx).Unscoped().Delete(role).Error; err != nil {
 		return err
@@ -269,11 +255,11 @@ func (s *RoleService) Delete(ctx context.Context, role *models.Role) error {
 
 // ReplaceUserRoles makes a user's assignments exactly roleIDs.
 //
-// One transaction, because a half-applied set of roles is a user with
-// permissions nobody chose. The legacy users.role column is written in the same
-// transaction for the same reason: grant resolution prefers the join table, but
-// a route guarded by a role name reads that column, and leaving it stale is how
-// a user with the right roles got a 403 anyway.
+// One transaction, because a half-applied set of roles is a user with permissions
+// nobody chose. The legacy users.role column is written in the same transaction
+// for the same reason: grant resolution prefers the join table, but a route
+// guarded by a role name reads that column, and leaving it stale is how a user
+// with the right roles got a 403 anyway.
 func (s *RoleService) ReplaceUserRoles(ctx context.Context, userID string, roleIDs []string) error {
 	if err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", userID).Delete(&models.UserRole{}).Error; err != nil {

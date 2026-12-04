@@ -94,11 +94,9 @@ const (
 
 `
 
-	registerInsertNew = `	// Same insert as the admin's Create User, through the same helper. The
-	// check-then-insert this replaces was written out twice, and both copies
-	// had the same gap between the SELECT and the INSERT: two signups for one
-	// address in the same instant both passed the check, and the loser was
-	// told "Failed to create user" with a 500.
+	// The comment is the template's, verbatim: a fresh auth.go has to contain
+	// this block exactly, or the repair would insert a second copy of it.
+	registerInsertNew = `	// One insert, so two signups for the same address in the same instant cannot both pass.
 	if err := services.CreateUser(c.Request.Context(), h.DB, &user); err != nil {
 		if errors.Is(err, services.ErrEmailExists) {
 			c.JSON(http.StatusConflict, gin.H{

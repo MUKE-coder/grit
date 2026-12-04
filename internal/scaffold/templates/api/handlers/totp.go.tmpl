@@ -41,15 +41,9 @@ type TOTPHandler struct {
 	Jobs   *jobs.Client
 }
 
-// twoFactor is the service every method below reads and writes through. Built
-// per request because it is one field and a struct literal, and because building
-// it here means the wiring in routes.go did not have to change.
-//
-// Three of its methods are compare-and-sets, and they are why this handler could
-// not keep its own queries: whether a code, a backup code or a pending token was
-// spent by this request and not another one is a question only the write can
-// answer, and the answer has to be in one place. See
-// internal/services/two_factor.go.
+// twoFactor is the service every method below reads and writes through. Three of its methods
+// are compare-and-sets: whether a code was spent by this request and not another is a question
+// only the write can answer. See internal/services/two_factor.go.
 func (h *TOTPHandler) twoFactor() *services.TwoFactorService {
 	return &services.TwoFactorService{DB: h.DB}
 }
@@ -57,10 +51,8 @@ func (h *TOTPHandler) twoFactor() *services.TwoFactorService {
 type totpSetupResponse struct {
 	Secret string `json:"secret"`
 	URI    string `json:"uri"`
-	// QRCode is a data: URI holding a PNG of URI, ready to drop straight into
-	// an <img src>. Rendered here rather than in each client because there are
-	// four of them (admin, web, desktop, Expo) and none should have to ship a
-	// QR encoder — or handle the raw secret — to show a setup screen.
+	// QRCode is a data: URI holding a PNG of URI, ready to drop into an <img src>, so no client
+	// has to ship a QR encoder or handle the raw secret.
 	QRCode string `json:"qr_code"`
 }
 
@@ -85,13 +77,13 @@ type VerifyBackupCodeRequest struct {
 	TrustDevice  bool   `json:"trust_device"`
 }
 
-// Setup generates a new TOTP secret and QR code URI for the user.
-// The secret is NOT stored yet — the user must verify it first via Enable.
+// Setup generates a new TOTP secret and QR code URI. The secret is not stored until Enable
+// verifies a code against it.
 func (h *TOTPHandler) Setup(c *gin.Context) {
 	userID := c.GetString("user_id")
 	user, _ := c.Get("user")
-	// Set by the auth middleware. Checked rather than asserted, so the route
-	// mounted without it answers 401 instead of panicking.
+	// Set by the auth middleware. Checked rather than asserted, so a route mounted without it
+	// answers 401 instead of panicking.
 	u, ok := user.(models.User)
 	if !ok {
 		respond.Fail(c, respond.CodeUnauthorized, "Not signed in")
@@ -111,8 +103,7 @@ func (h *TOTPHandler) Setup(c *gin.Context) {
 
 	uri := totp.GenerateURI(secret, u.Email, h.Issuer)
 
-	// Medium recovery level: a phone camera reads it reliably at the size a
-	// setup dialog shows it, without the density High produces.
+	// Medium recovery: a phone camera reads it reliably at the size a setup dialog shows.
 	qrPNG, err := qrCodePNG(uri, 256)
 	if err != nil {
 		respond.Fail(c, respond.CodeTOTPError, "Failed to render the QR code")
@@ -130,17 +121,8 @@ func (h *TOTPHandler) Setup(c *gin.Context) {
 	})
 }
 
-// totpRefusal explains a refused code.
-//
-// The code is refused either way. This only decides what to tell the person,
-// and the difference matters: "your clock is 90 seconds behind" is something
-// they can fix in a minute, while "invalid code" sends them to re-scan a QR
-// that was never wrong.
-//
-// It says nothing an attacker can use. Learning that a guess landed near the
-// window requires guessing a valid six-digit code for a nearby step, which is
-// the same work as guessing the current one, and the attempt is counted the
-// same way.
+// totpRefusal explains a refused code. The code is refused either way; this only decides what
+// to tell the person, and a clock 90 seconds behind is something they can fix.
 func totpRefusal(secret, code string) string {
 	if off, found := totp.SkewSeconds(secret, code); found {
 		direction := "behind"
@@ -157,8 +139,7 @@ func totpRefusal(secret, code string) string {
 	return "Invalid verification code. Check you are reading the code for this account, and that it has not just expired."
 }
 
-// Enable verifies the initial TOTP code and activates 2FA for the user.
-// Returns backup codes that the user should save.
+// Enable verifies the initial TOTP code and activates 2FA, returning backup codes to save.
 func (h *TOTPHandler) Enable(c *gin.Context) {
 	userID := c.GetString("user_id")
 
@@ -168,17 +149,14 @@ func (h *TOTPHandler) Enable(c *gin.Context) {
 		return
 	}
 
-	// Enabling replaces the secret, so it is refused while 2FA is on: a stolen
-	// session could otherwise re-enrol the account to an authenticator the
-	// attacker holds. Disabling first asks for the password.
+	// Enabling replaces the secret, so it is refused while 2FA is on: a stolen session could
+	// otherwise re-enrol the account to an authenticator the attacker holds.
 	if h.twoFactor().IsEnabled(c.Request.Context(), userID) {
 		respond.Fail(c, respond.CodeTOTPAlreadyEnabled, "Two-factor authentication is already enabled. Disable it first.")
 		return
 	}
 
-	// Enrolment searches wider than a sign-in does, and keeps the offset it
-	// finds. Refusing a correct code because the device's clock is a minute out
-	// leaves somebody who cannot change that clock with no second factor at all.
+	// Enrolment searches wider than a sign-in does, and keeps the offset it finds.
 	step, valid, err := totp.EnrolStep(req.Secret, req.Code)
 	if err != nil || !valid {
 		respond.Fail(c, respond.CodeInvalidTOTPCode, totpRefusal(req.Secret, req.Code))
@@ -186,7 +164,6 @@ func (h *TOTPHandler) Enable(c *gin.Context) {
 	}
 	offset := step - time.Now().Unix()/totp.Period
 
-	// Generate backup codes
 	codes, hashes, err := totp.GenerateBackupCodes(0)
 	if err != nil {
 		respond.Fail(c, respond.CodeTOTPError, "Failed to generate backup codes")
@@ -214,9 +191,7 @@ func (h *TOTPHandler) Enable(c *gin.Context) {
 
 	message := "Two-factor authentication enabled. Save your backup codes in a safe place."
 	if offset != 0 {
-		// Said out loud, because the account now depends on a clock the person
-		// may not know is wrong, and because a clock that has drifted once
-		// usually keeps drifting.
+		// Said out loud, because the account now depends on a clock the person may not know is wrong.
 		message += fmt.Sprintf(
 			" Your device's clock is about %d seconds %s this server's; that has been allowed for, but it is worth fixing.",
 			abs64(offset*totp.Period), aheadOrBehind(offset))
@@ -248,10 +223,8 @@ func aheadOrBehind(offset int64) string {
 	return "behind"
 }
 
-// SendEmailSetupCode emails a code to prove the address works, before email
-// becomes this account's second factor.
-//
-//	POST /api/v1/auth/totp/email/send
+// SendEmailSetupCode emails a code to prove the address works, before email becomes this
+// account's second factor. POST /api/v1/auth/totp/email/send
 func (h *TOTPHandler) SendEmailSetupCode(c *gin.Context) {
 	userID := c.GetString("user_id")
 
@@ -261,9 +234,7 @@ func (h *TOTPHandler) SendEmailSetupCode(c *gin.Context) {
 		return
 	}
 
-	// Nothing to send with means nothing to sign in with later. Refused here
-	// rather than discovered at the next sign-in, when the person would be
-	// holding a factor they can never satisfy.
+	// Nothing to send with means nothing to sign in with later, so it is refused here.
 	if h.Mailer == nil && h.Jobs == nil {
 		respond.Fail(c, respond.CodeMailFailed, "This deployment cannot send email yet, so codes by email cannot be turned on. Set MAIL_MAILER first.")
 		return
@@ -315,8 +286,7 @@ func (h *TOTPHandler) SendEmailSetupCode(c *gin.Context) {
 }
 
 // EnableEmail turns on the email second factor once its code comes back.
-//
-//	POST /api/v1/auth/totp/email/enable
+// POST /api/v1/auth/totp/email/enable
 func (h *TOTPHandler) EnableEmail(c *gin.Context) {
 	var req struct {
 		Code string `json:"code" binding:"required"`
@@ -368,8 +338,7 @@ func (h *TOTPHandler) EnableEmail(c *gin.Context) {
 	})
 }
 
-// Verify validates a TOTP code during the login flow (after password check).
-// Exchanges a pending token + valid TOTP code for real JWT tokens.
+// Verify exchanges a pending token and a valid code for real tokens, after the password step.
 func (h *TOTPHandler) Verify(c *gin.Context) {
 	var req VerifyTOTPRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -382,17 +351,14 @@ func (h *TOTPHandler) Verify(c *gin.Context) {
 		return
 	}
 
-	// A challenge sent by email carries its own code. Nothing else about the
-	// flow changes: same pending token, same attempt counting, same trusted
-	// device, same session at the end.
+	// A challenge sent by email carries its own code. Nothing else about the flow changes.
 	if pending.CodeHash != "" {
 		if !totp.EmailCodeMatches(pending.CodeHash, req.Code) {
 			h.failSecondFactor(pending, user)
 			respond.Fail(c, respond.CodeInvalidCode, "That code is wrong or has expired. Check the email, or sign in again for a new code.")
 			return
 		}
-		// Spent, and spent by this request and no other: see
-		// SpendEmailChallengeCode.
+		// Spent, and spent by this request and no other: see SpendEmailChallengeCode.
 		spent, err := h.twoFactor().SpendEmailChallengeCode(c.Request.Context(), pending)
 		if err != nil {
 			respond.Fail(c, respond.CodeTOTPError, "Failed to complete sign-in")
@@ -408,16 +374,13 @@ func (h *TOTPHandler) Verify(c *gin.Context) {
 
 	step, valid, err := totp.ValidateCodeOffset(string(config.Secret), req.Code, config.StepOffset)
 	if err == nil && valid {
-		// A correct code is not enough: it also has to be unspent, which only the
-		// write can decide. See SpendTOTPStep.
+		// A correct code also has to be unspent, which only the write can decide. See SpendTOTPStep.
 		spent, serr := h.twoFactor().SpendTOTPStep(c.Request.Context(), config, step)
 		valid = serr == nil && spent
 	}
 	if err != nil || !valid {
 		h.failSecondFactor(pending, user)
-		// Same diagnosis as enrolment: a clock that jumped since the device was
-		// enrolled is the usual reason a correct-looking code stops working,
-		// and "invalid code" sends people to their backup codes for nothing.
+		// Same diagnosis as enrolment: a clock that jumped is the usual reason a code stops working.
 		respond.Fail(c, respond.CodeInvalidTOTPCode, totpRefusal(string(config.Secret), req.Code))
 		return
 	}
@@ -426,14 +389,8 @@ func (h *TOTPHandler) Verify(c *gin.Context) {
 	h.completeSecondFactor(c, pending, user, req.TrustDevice, nil, "Logged in successfully")
 }
 
-// sealSecret stores a secret that is still in the clear encrypted, once it has
-// verified a code.
-//
-// EncryptedString reads a value without its enc:v1: prefix as it is, so a
-// secret enabled before FIELD_ENCRYPTION_KEY was set keeps working. grit migrate
-// encrypts all of them at once; this covers a project that has not run it. The
-// update matches only a row that is still plaintext, and a failure is logged
-// and changes nothing: the secret keeps verifying either way.
+// sealSecret encrypts a secret that is still in the clear, once it has verified a code. It
+// matches only a row that is still plaintext, and a failure changes nothing.
 func (h *TOTPHandler) sealSecret(c *gin.Context, config *models.TwoFactorConfig) {
 	if err := h.twoFactor().SealSecret(c.Request.Context(), config); err != nil {
 		log.Printf("totp: encrypting the stored secret for %s: %v", config.UserID, err)
@@ -460,9 +417,8 @@ func (h *TOTPHandler) VerifyBackupCode(c *gin.Context) {
 		return
 	}
 
-	// Spend the backup code before signing in, and fail if that cannot be saved:
-	// a code that stays in the list stays usable. Whether this request spent it,
-	// rather than another one carrying the same code, is the service's to answer.
+	// Spend the backup code before signing in, and fail if that cannot be saved: a code that
+	// stays in the list stays usable.
 	remaining, spent, err := h.twoFactor().SpendBackupCode(c.Request.Context(), config, idx)
 	if err != nil {
 		respond.Fail(c, respond.CodeTOTPError, "Failed to use the backup code")
@@ -480,10 +436,8 @@ func (h *TOTPHandler) VerifyBackupCode(c *gin.Context) {
 		"Logged in successfully with backup code")
 }
 
-// beginSecondFactor loads what a second-factor attempt needs, and refuses one
-// that must not go ahead: a pending token that is unknown, expired or out of
-// attempts, or an account that is disabled or locked. Password sign-in makes
-// the same account checks; before, the second step skipped them.
+// beginSecondFactor loads what a second-factor attempt needs, and refuses one that must not
+// go ahead: an unknown, expired or exhausted pending token, or a disabled or locked account.
 func (h *TOTPHandler) beginSecondFactor(c *gin.Context, pendingToken string) (*models.TOTPPendingToken, *models.User, *models.TwoFactorConfig, bool) {
 	invalid := func() {
 		respond.Fail(c, respond.CodeInvalidPendingToken, "Invalid or expired verification session. Please log in again.")
@@ -509,14 +463,8 @@ func (h *TOTPHandler) beginSecondFactor(c *gin.Context, pendingToken string) (*m
 		return nil, nil, nil, false
 	}
 	if user.LockedUntil != nil && time.Now().Before(*user.LockedUntil) {
-		// Retry-After, which the sign-in route deliberately cannot send.
-		//
-		// There, saying "locked" at all would confirm the address exists, so
-		// a locked account answers exactly like a wrong password. Here the
-		// password has already been checked and the caller is holding a
-		// pending token for this account, so they know it exists: naming the
-		// wait leaks nothing and is the difference between a client that can
-		// back off and one that guesses.
+		// Retry-After, which the sign-in route deliberately cannot send: there, naming the wait would
+		// confirm the address exists. Here the caller already holds a pending token for this account.
 		wait := int(time.Until(*user.LockedUntil).Seconds())
 		if wait < 1 {
 			wait = 1
@@ -534,10 +482,8 @@ func (h *TOTPHandler) beginSecondFactor(c *gin.Context, pendingToken string) (*m
 	return pending, user, config, true
 }
 
-// failSecondFactor counts a wrong code against the pending token and against
-// the account. Each count is its own UPDATE, so concurrent guesses cannot share
-// one increment. Before, a pending token took unlimited guesses, and signing in
-// again with the password cleared the account's count.
+// failSecondFactor counts a wrong code against the pending token and against the account.
+// Each count is its own UPDATE, so concurrent guesses cannot share one increment.
 func (h *TOTPHandler) failSecondFactor(pending *models.TOTPPendingToken, user *models.User) {
 	ctx := context.Background()
 	if err := h.twoFactor().CountPendingAttempt(ctx, pending.ID); err != nil {
@@ -548,8 +494,7 @@ func (h *TOTPHandler) failSecondFactor(pending *models.TOTPPendingToken, user *m
 		log.Printf("totp: counting a failure for %s: %v", user.ID, err)
 		return
 	}
-	// The policy is the handler's; the count it reads is the one the database
-	// holds now, not the one this request arrived with.
+	// The count it reads is the one the database holds now, not the one this request arrived with.
 	if totp.MaxFailedAttempts <= 0 || count < totp.MaxFailedAttempts {
 		return
 	}
@@ -592,8 +537,7 @@ func (h *TOTPHandler) completeSecondFactor(c *gin.Context, pending *models.TOTPP
 		h.createTrustedDevice(c, user.ID)
 	}
 
-	// Mirror tokens into HttpOnly cookies so the browser client doesn't
-	// need to handle them in JS. Native bearer clients use the JSON body.
+	// Cookies for the browser client; a native client uses the JSON body.
 	h.AuthService.SetAuthCookies(c, tokens)
 
 	data := gin.H{"user": user, "tokens": tokens.ForClient(c)}
@@ -613,7 +557,6 @@ func (h *TOTPHandler) Disable(c *gin.Context) {
 		return
 	}
 
-	// Verify password
 	user, err := h.AuthService.UserByID(c.Request.Context(), userID)
 	if err != nil {
 		respond.Fail(c, respond.CodeNotFound, "User not found")
@@ -648,8 +591,7 @@ func (h *TOTPHandler) Status(c *gin.Context) {
 		backupCodesRemaining = len(config.BackupCodes)
 	}
 
-	// The count behind the "trusted devices" line. Its error used to go nowhere,
-	// which read as "no trusted devices" on a database that was down.
+	// The count behind the "trusted devices" line.
 	deviceCount, err := h.twoFactor().CountTrustedDevices(c.Request.Context(), userID)
 	if err != nil {
 		respond.Fail(c, respond.CodeInternalError, "Failed to load two-factor status")
@@ -695,13 +637,8 @@ func (h *TOTPHandler) RegenerateBackupCodes(c *gin.Context) {
 	})
 }
 
-// ListTrustedDevices returns the devices allowed to skip the TOTP prompt.
-//
-// The status endpoint only reports a count, which is enough to nag with and
-// useless to act on: "3 trusted devices" tells a user nothing about whether
-// one of them is a laptop they sold. Expired rows are filtered rather than
-// deleted here — the nightly cleanup owns deletion, and a read should not
-// mutate.
+// ListTrustedDevices returns the devices allowed to skip the TOTP prompt. Expired rows are
+// filtered rather than deleted: the nightly cleanup owns deletion, and a read should not mutate.
 func (h *TOTPHandler) ListTrustedDevices(c *gin.Context) {
 	userID := c.GetString("user_id")
 
@@ -785,10 +722,8 @@ func (h *TOTPHandler) createTrustedDevice(c *gin.Context, userID string) {
 		return // Non-critical
 	}
 
-	// Secure whenever the request came over HTTPS, directly or through a proxy
-	// that says so, as the auth cookies are, and SameSite=Lax like them. The
-	// cookie that lets a device skip the second factor was neither, so it went
-	// out over plain HTTP and rode along with requests other sites started.
+	// Secure whenever the request came over HTTPS, directly or through a proxy that says so, and
+	// SameSite=Lax, as the auth cookies are.
 	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie("totp_trusted", deviceToken, int(totp.TrustedDeviceDuration.Seconds()), "/", "", secure, true)
@@ -816,9 +751,8 @@ func IsTrustedDevice(c *gin.Context, db *gorm.DB, userID string) bool {
 	return true
 }
 
-// qrCodePNG renders content as a PNG QR code at most size pixels square, at the
-// Medium recovery level, with the four-module quiet zone a phone camera needs
-// to find the code on a dark page. Whole pixels per module keep the edges sharp.
+// qrCodePNG renders content as a PNG QR code at most size pixels square, with the quiet zone
+// a phone camera needs and whole pixels per module.
 func qrCodePNG(content string, size int) ([]byte, error) {
 	code, err := qr.Encode(content, qr.M, qr.Auto)
 	if err != nil {

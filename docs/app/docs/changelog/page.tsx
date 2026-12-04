@@ -91,6 +91,68 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.592.0 */}
+            <div className="mb-12" id="v3.592.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.592.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 4, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Generated code stops explaining itself at length</h3>
+
+                <p>
+                  A generated project arrived with 6,600 lines of comment in its
+                  Go, and a lot of it was not documentation. It was the
+                  reasoning behind a decision, the bug that prompted it, the
+                  benchmark that settled it, and the issue number: worth keeping
+                  in the framework, where the next person to change the code
+                  reads it, and not in a file somebody has just been handed to
+                  work in. A 36-line package comment on{' '}
+                  <code>internal/health</code> is a design document in the way
+                  of the code.
+                </p>
+                <p>
+                  1,524 of those lines are gone, across the 21 heaviest files:
+                  routes.go, config.go, the auth middleware, database.go, the
+                  upload handler, the scanner, the testkit, auth, the OAuth and
+                  SSO callbacks, docx, health, notify, rowrules, the role and
+                  user services, the saga runner, TOTP, sync and the admin data
+                  grid. What is left is the one line that says what a function
+                  is for, and the short note where the code would otherwise read
+                  as a mistake: why the SQLite DSN carries two pragmas, why the
+                  upload scanner runs before the type allowlist, why a role
+                  write and its assignment share a transaction.
+                </p>
+                <p>
+                  Three real defects turned up while reading: a doc comment for{' '}
+                  <code>resolveDatabaseURL</code> sitting above{' '}
+                  <code>resolveRedisURL</code> and describing a resolution order
+                  that had since changed, a comment for{' '}
+                  <code>ssoStateCookie</code> attached to the type below it, and{' '}
+                  <code>Presign</code> and <code>CompleteUpload</code> with a
+                  blank line between their doc comment and the function, so
+                  neither was a doc comment at all. <code>ModuleFlags</code> was
+                  documented as &quot;Config holds all application
+                  configuration&quot; while <code>Config</code> had no comment.
+                  All four fixed.
+                </p>
+                <p>
+                  Nine repairs that insert this text into an existing project
+                  were brought back into step in the same change, which is what
+                  keeps an upgraded project byte-identical to a new one.
+                </p>
+                <p>
+                  And <code>internal/respond/codes.go</code> lists every error
+                  code with a colon rather than an em dash. One{' '}
+                  <code>fmt.Sprintf</code> in the writer put 125 of them in a
+                  generated file.
+                </p>
+              </div>
+            </div>
+
             {/* v3.591.0 */}
             <div className="mb-12" id="v3.591.0">
               <div className="flex items-center gap-3 mb-4">

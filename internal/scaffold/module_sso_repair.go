@@ -38,16 +38,8 @@ const (
 	ssoFieldAnchor = "\tTwoFactor bool // TOTP / 2FA\n"
 	// Byte for byte the template's text, so a repaired config.go is the
 	// generated one. TestRepairedSSOConfigIsTheGeneratedConfig holds that.
-	ssoField = "\t// Enterprise SSO: OIDC and SAML. The one module that is OFF by default.\n" +
-		"\t//\n" +
-		"\t// Every other battery costs nothing to leave on. This one mounts four\n" +
-		"\t// public endpoints, and POST /auth/saml/:slug/acs parses a signed\n" +
-		"\t// assertion through github.com/crewjam/saml. GO-2026-6909, the advisory\n" +
-		"\t// that made this a flag, is fixed in v0.5.2 and that is what Grit pins, so\n" +
-		"\t// what is left is the surface: most projects never configure an IdP, and\n" +
-		"\t// four public routes nobody asked for stay unmounted.\n" +
-		"\t//\n" +
-		"\t// Turning it on is a deliberate act, and the docs say what it costs.\n" +
+	ssoField = "\t// SSO is the one module that is off by default: it mounts four public endpoints,\n" +
+		"\t// one of which parses a signed assertion, and most projects never configure an IdP.\n" +
 		"\tSSO bool\n"
 
 	// The switch arm, so Enabled(\"sso\") answers and the admin nav can hide it.
@@ -190,9 +182,7 @@ const (
 	}
 `
 	ssoRoutesNew = `	//
-	// Only when MODULE_SSO=true. Nothing is mounted otherwise, so a project
-	// with no IdP has no SSO surface at all rather than endpoints that answer
-	// for a connection that does not exist.
+	// Mounted only when MODULE_SSO=true, so a project with no IdP has no SSO surface at all.
 	if ssoEnabled {
 		sso := auth.Group("/sso")
 		{
@@ -210,10 +200,8 @@ const (
 	}
 `
 	samlRoutesNew = `	//
-	// /acs is the one that parses an assertion through crewjam/saml. The
-	// advisory that made this a flag, GO-2026-6909, is fixed in the pinned
-	// v0.5.2; MODULE_SSO=false is what keeps four public routes most projects
-	// never configure off the router.
+	// /acs is the route that parses an assertion, and MODULE_SSO=false is what keeps four public
+	// routes most projects never configure off the router.
 	if ssoEnabled {
 		samlGroup := auth.Group("/saml")
 		{
