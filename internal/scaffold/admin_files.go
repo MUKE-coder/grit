@@ -255,7 +255,6 @@ func adminFileMap(root string, opts Options) map[string]string {
 		// so pages stay thin and the legacy style switches are bypassed when
 		// a theme is set.
 		filepath.Join(adminRoot, "app", "(auth)", "login", "page.tsx"):              adminThemedLoginPage(),
-		filepath.Join(adminRoot, "app", "(auth)", "sign-up", "page.tsx"):            adminThemedSignUpPage(),
 		filepath.Join(adminRoot, "app", "(auth)", "forgot-password", "page.tsx"):    adminThemedForgotPasswordPage(),
 		filepath.Join(adminRoot, "app", "(auth)", "verify-email", "page.tsx"):       adminVerifyEmailPage(),
 		filepath.Join(adminRoot, "components", "chrome", "EmailVerifiedBanner.tsx"): adminEmailVerifiedBanner(),

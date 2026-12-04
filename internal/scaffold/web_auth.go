@@ -168,12 +168,9 @@ func webAuthFiles(webRoot string, opts Options) []webAuthFile {
 		// the admin, so a web OAuth flow needs it pointed here.
 		{filepath.Join(webRoot, "app", "(auth)", "auth", "callback", "page.tsx"), webAuthCallback()},
 
-		// Theme-aware shells (copied from admin so the web bundle is
-		// self-contained -- no cross-package import).
-		{filepath.Join(webRoot, "components", "auth", "AuthShell.tsx"), adminAuthShellDispatcher()},
-		{filepath.Join(webRoot, "components", "auth", "AtlasAuthShell.tsx"), adminAtlasAuthShell()},
-		{filepath.Join(webRoot, "components", "auth", "AuroraAuthShell.tsx"), adminAuroraAuthShell()},
-		{filepath.Join(webRoot, "components", "auth", "PulseAuthShell.tsx"), adminPulseAuthShell()},
+		// The customer's own shell. Not the panel's: see web_auth_shell.go for
+		// what the admin's split screen told somebody signing up for the product.
+		{filepath.Join(webRoot, "components", "auth", "AuthShell.tsx"), webAuthShell(opts)},
 		{filepath.Join(webRoot, "components", "auth", "SocialAuthButtons.tsx"), adminAuthSocialButtons()},
 
 		// UserMenu drives the navbar's Login/Sign up + avatar dropdown.
@@ -184,6 +181,14 @@ func webAuthFiles(webRoot string, opts Options) []webAuthFile {
 		// /account since v3.31.42 and the proxy has protected it, with nothing
 		// there to protect.
 		{filepath.Join(webRoot, "app", "(app)", "layout.tsx"), webAccountLayout(opts)},
+		// Where sign-up ends. Before v3.594.0 it ended on the marketing page,
+		// which is to say it did not end anywhere.
+		{filepath.Join(webRoot, "lib", "after-signup.ts"), webAfterSignupTS()},
+		{filepath.Join(webRoot, "app", "(app)", "dashboard", "page.tsx"), webDashboardPage()},
+		// The two shapes the dashboard is built from, and the two shapes a
+		// plugin's own cards are built from. See web_dashboard_files.go.
+		{filepath.Join(webRoot, "components", "dashboard", "stat-tile.tsx"), webDashboardStatTile()},
+		{filepath.Join(webRoot, "components", "dashboard", "panel.tsx"), webDashboardPanel()},
 		{filepath.Join(webRoot, "app", "(app)", "account", "page.tsx"), webAccountOverviewPage()},
 		{filepath.Join(webRoot, "app", "(app)", "account", "profile", "page.tsx"), webAccountProfilePage()},
 
@@ -196,23 +201,14 @@ func webAuthFiles(webRoot string, opts Options) []webAuthFile {
 		{filepath.Join(webRoot, "components", "navbar.tsx"), webNavbarWithAuth(opts)},
 	}
 
-	// The five newer shells, from the one list the writers and the tests share.
+	// The panel's eight themed shells are NOT written here any more.
 	//
-	// AuthShell.tsx is a dispatcher: it imports all eight by name and picks one
-	// by theme. The admin registers all eight and the web app registered three,
-	// so `grit add web-auth` wrote a dispatcher importing five modules it had
-	// not written, and the web app stopped type-checking. Nothing failed at
-	// scaffold time and the dev server compiles the page that is open, so the
-	// first sign of it was a build.
-	//
-	// Appended from authShellFiles() rather than listed again here, because a
-	// second list is what produced this.
-	for file, content := range authShellFiles() {
-		files = append(files, webAuthFile{
-			path:    filepath.Join(webRoot, "components", "auth", file),
-			content: content,
-		})
-	}
+	// They were, and AuthShell.tsx was the dispatcher that picked between
+	// them by theme. The web app got three of the eight at first, so the
+	// dispatcher imported five modules nobody had written and the app stopped
+	// type-checking; the fix was to write all eight. v3.594.0 went the other
+	// way and gave the customer one shell of its own, which is one file, with
+	// no dispatcher and nothing to keep in step.
 
 	return files
 }
@@ -231,6 +227,7 @@ func webAuthFiles(webRoot string, opts Options) []webAuthFile {
 // "blank page, then 401, then redirect" flicker.
 func webProxyTS() string {
 	return `import { NextResponse, type NextRequest } from "next/server";
+import { afterSignInPath } from "@/lib/after-signup";
 
 // v3.31.22 — apps/web/proxy.ts (middleware.ts until v3.459.0, which is the
 // same convention under the name Next 16 deprecated)
@@ -259,14 +256,15 @@ func webProxyTS() string {
 
 // Add paths here that require an authenticated visitor.
 const PROTECTED_PATHS: string[] = [
+  "/dashboard",
+  "/onboarding/:path*",
   "/account",
   "/account/:path*",
   // "/checkout",
-  // "/dashboard",
 ];
 
-// Paths that should be inaccessible to ALREADY-signed-in users
-// (the login form, sign-up). Sends them to /account instead.
+// Paths that should be inaccessible to ALREADY-signed-in users: the login
+// form and the register form. Sends them where signing in would have.
 const AUTH_PATHS: string[] = [
   "/login",
   "/register",
@@ -304,7 +302,7 @@ export function proxy(request: NextRequest) {
 
   if (hasSession && matchesAny(pathname, AUTH_PATHS)) {
     const url = request.nextUrl.clone();
-    url.pathname = "/account";
+    url.pathname = afterSignInPath();
     url.search = "";
     return NextResponse.redirect(url);
   }
@@ -319,6 +317,8 @@ export const config = {
   matcher: [
     "/admin",
     "/admin/:path*",
+    "/dashboard",
+    "/onboarding/:path*",
     "/account/:path*",
     "/login",
     "/register",

@@ -91,6 +91,173 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.594.0 */}
+            <div className="mb-12" id="v3.594.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.594.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 4, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Signing up for a SaaS project now goes somewhere</h3>
+
+                <p>
+                  A <code>--saas</code> project had every piece of a sign-up
+                  and no flow through them. Registering pushed to{' '}
+                  <code>/</code>, so creating an account put you back on the
+                  marketing page you had just left with nothing to show it had
+                  worked. <code>grit seed</code> made a platform administrator
+                  and four demo users and no organisation, so the first
+                  customer-facing screen in a tenant-scoped project answered
+                  400, correctly, because a scoped query refuses to run without
+                  a scope. The navbar offered &quot;Create or join an
+                  organization&quot; and that link was a 404: the page is at{' '}
+                  <code>/account/organization</code> and the link pointed at{' '}
+                  <code>/organization</code>, with a comment above it asserting
+                  the two were the same URL. The invitation page carried the
+                  same broken link.
+                </p>
+                <p>
+                  There is a flow now, and it is the one a SaaS has: the
+                  landing page, the pricing page, the register form, organisation
+                  setup, the dashboard. <strong>Sign up</strong> goes to{' '}
+                  <code>/pricing</code> when the project has billing and
+                  straight to <code>/register</code> when it does not. Choosing
+                  a tier carries its slug through sign-up as{' '}
+                  <code>/register?plan=pro</code>. A new account lands on
+                  organisation setup, one field and one button, and whoever
+                  creates the organisation owns it and can invite the rest.
+                  Then the dashboard, which is a first-run screen reading real
+                  state rather than a wall of invented metrics.
+                </p>
+                <p>
+                  Three tiers come from a new <code>plans</code> table, seeded
+                  free, pro and business, listed at{' '}
+                  <code>GET /api/v1/plans</code> and editable in the admin, so
+                  changing what you sell is not a deploy. A paid tier with no
+                  Stripe price says so instead of offering a button that fails
+                  on the other side. <code>grit seed</code> also creates a demo
+                  organisation now, owned by jane@example.com with two members,
+                  and deliberately does not put the administrator in it.
+                </p>
+                <p>
+                  Where a new account goes is one small module,{' '}
+                  <code>lib/after-signup.ts</code>, with two lists in it. The
+                  multitenant plugin injects organisation setup into one and the
+                  Stripe plugin injects the pricing page into the other, so
+                  neither the register page nor the navbar has to know what the
+                  project has installed.
+                </p>
+
+                <h3>A dashboard, and not one invented figure on it</h3>
+
+                <p>
+                  The screen at the end of sign-up was a checklist and a dashed
+                  box. Honest, and it looked like a placeholder, because it was
+                  one. The thing it was avoiding is real: a dashboard of
+                  fabricated revenue and a chart of users nobody has makes a
+                  product look like a demo, and every bit of it has to be
+                  deleted before the app can tell the truth.
+                </p>
+                <p>
+                  The answer was not fewer things on the screen. It is a real
+                  layout whose every value is read from something the project
+                  knows. Four tiles: whether the email is confirmed, how far
+                  the profile has got, how many people are in the organisation,
+                  and which plan is being paid for. A setup card with a
+                  progress bar while anything is outstanding, and it goes away
+                  when nothing is. A panel listing the team with a way to
+                  invite somebody. Then the marked space for the product, with
+                  the rest of the page already fitted around it.
+                </p>
+                <p>
+                  The last two of those are not the scaffold&apos;s: the
+                  dashboard leaves{' '}
+                  <code>&#123;/* grit:dashboard-stats */&#125;</code> and{' '}
+                  <code>&#123;/* grit:dashboard-panels */&#125;</code>, and the
+                  multitenant and Stripe plugins inject their own cards into
+                  them. Both cards are built from{' '}
+                  <code>components/dashboard/stat-tile.tsx</code> and{' '}
+                  <code>components/dashboard/panel.tsx</code>, so yours will
+                  match without copying any padding. A test reads the markers
+                  out of the scaffold and the injections out of the plugins and
+                  holds them against each other, because an injection whose
+                  marker has moved is skipped in silence.
+                </p>
+                <p>
+                  Also fixed, on the way: the signed-in area scrolled sideways
+                  on a phone. Its section bar had{' '}
+                  <code>overflow-x-auto</code> and the column around it had no{' '}
+                  <code>min-width</code>, so the bar grew the page to its own
+                  content width instead of scrolling inside it. And the web
+                  app&apos;s sign-in screen had no &quot;Forgot your
+                  password?&quot; link: the page existed, and nothing on the
+                  site reached it.
+                </p>
+
+                <h3>The customer&apos;s sign-in screen is the customer&apos;s</h3>
+
+                <p>
+                  <code>apps/web</code> was given the admin panel&apos;s eight
+                  themed auth shells, copied file for file. Somebody signing up
+                  for the product met a purple split screen reading
+                  &quot;Manage everything in one place. The admin dashboard for
+                  your application&quot;, with &quot;Built with Grit&quot; in
+                  the corner: three sentences, none of them addressed to them,
+                  on the page where the product asks for a password. The web
+                  app now has one shell of its own, a single card in the middle
+                  of a quiet page in the web app&apos;s own tokens. One file
+                  rather than eight, and no dispatcher to keep in step.
+                </p>
+                <p>
+                  The marketing navbar lost Grit&apos;s docs link, Grit&apos;s
+                  GitHub icon and the Admin button, and the footer lost the two
+                  links to Grit. A visitor to your product has no use for any of
+                  them, and the landing page already lists the admin panel under
+                  Developer links in development. A Vite app that hosts the
+                  panel keeps its link, because for a <code>--double</code> the
+                  panel is a route inside that same app and there is no other
+                  way in. The organisation switcher moved out of the marketing
+                  navbar into the signed-in shell, where there is something for
+                  it to act on; on the landing page it asked the API for a list
+                  before anybody had signed in and got a 401 for it.
+                </p>
+                <p>
+                  The landing page of a <code>--saas</code> project opens on
+                  what a customer does rather than on a tour of the framework:
+                  Get started and Sign in, and a list of what the project
+                  actually ships, written from the answers given to{' '}
+                  <code>grit new</code> so that none of it is a promise
+                  somebody has to keep. A project without customers keeps the
+                  tour, which is the right first screen when the only visitor is
+                  the person who ran the command.
+                </p>
+
+                <h3>The operator console has no sign-up page</h3>
+
+                <p>
+                  The admin panel shipped a public <code>/sign-up</code> that
+                  made an ordinary account on the system the operators run. It
+                  is gone, with the route, the folder, the edge gate&apos;s
+                  entry for it and the link to it from the login card. An
+                  account on the console arrives by seed or by invitation.
+                </p>
+                <p>
+                  Also fixed: <code>/dashboard</code> and{' '}
+                  <code>/onboarding</code> are in the web app&apos;s{' '}
+                  <code>PROTECTED_PATHS</code>, where <code>/dashboard</code>
+                  {' '}had been sitting commented out, and a signed-in visitor
+                  who opens the login form is sent to the dashboard rather than
+                  to <code>/account</code>.
+                </p>
+                <p>
+                  On an existing project: <code>grit upgrade</code>.
+                </p>
+              </div>
+            </div>
+
             {/* v3.593.0 */}
             <div className="mb-12" id="v3.593.0">
               <div className="flex items-center gap-3 mb-4">

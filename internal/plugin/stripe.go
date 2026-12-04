@@ -193,6 +193,11 @@ func stripeFiles(ctx Context) map[string]string {
 		apiPath(ctx, "internal/payments/invoices.go"):           stripeTemplate(ctx, "subscription_invoices.go.tmpl"),
 		apiPath(ctx, "internal/payments/subscriptions_test.go"): stripeTemplate(ctx, "subscriptions_test.go.tmpl"),
 		apiPath(ctx, "internal/handlers/subscription.go"):       stripeTemplate(ctx, "subscription_handler.go.tmpl"),
+		// The tiers on the pricing page, as rows rather than constants, so the
+		// page, the sign-up flow and the admin all read one list.
+		apiPath(ctx, "internal/models/plan.go"):                 stripeTemplate(ctx, "plan_model.go.tmpl"),
+		apiPath(ctx, "internal/handlers/plan.go"):               stripeTemplate(ctx, "plan_handler.go.tmpl"),
+		apiPath(ctx, "internal/database/plans_seeder.go"):       stripeTemplate(ctx, "plans_seeder.go.tmpl"),
 	}
 	if hasNextWeb(ctx) {
 		files["apps/web/lib/payments.ts"] = stripeTemplate(ctx, "web_payments.ts.tmpl")
@@ -200,12 +205,20 @@ func stripeFiles(ctx Context) map[string]string {
 		files["apps/web/components/stripe-checkout.tsx"] = stripeTemplate(ctx, "web_stripe_checkout.tsx.tmpl")
 		files["apps/web/lib/subscription.ts"] = stripeTemplate(ctx, "web_subscription.ts.tmpl")
 		files["apps/web/hooks/use-subscription.ts"] = stripeTemplate(ctx, "web_use_subscription.ts.tmpl")
+		// The price list and the page that reads it. Marketing, not account:
+		// /pricing is where somebody decides, before they have a session.
+		files["apps/web/lib/plans.ts"] = stripeTemplate(ctx, "web_plans.ts.tmpl")
+		files["apps/web/hooks/use-plans.ts"] = stripeTemplate(ctx, "web_use_plans.ts.tmpl")
+		files["apps/web/app/(marketing)/pricing/page.tsx"] = stripeTemplate(ctx, "web_pricing_page.tsx.tmpl")
 		// The customer's billing screen, inside the signed-in area when the
 		// project has one. Until now the plugin shipped the hooks and left
 		// the page to be written, which for the one screen every paying
 		// product needs is the wrong place to stop.
 		if stripeHasCustomerArea(ctx) {
 			files["apps/web/app/(app)/billing/page.tsx"] = stripeTemplate(ctx, "web_billing_page.tsx.tmpl")
+			// The dashboard's plan tile, in the folder the dashboard reads
+			// its own shapes from.
+			files["apps/web/components/dashboard/PlanStat.tsx"] = stripeTemplate(ctx, "web_plan_stat.tsx.tmpl")
 		}
 	}
 	return files
@@ -216,7 +229,7 @@ func stripeInjections(ctx Context) []Injection {
 		{
 			File:   apiPath(ctx, "internal/models/user.go"),
 			Marker: "// grit:models",
-			Code:   "\t\t&Payment{},\n\t\t&Subscription{},",
+			Code:   "\t\t&Payment{},\n\t\t&Subscription{},\n\t\t&Plan{},",
 		},
 		{
 			File:   apiPath(ctx, "internal/routes/routes.go"),
@@ -237,7 +250,9 @@ func stripeInjections(ctx Context) []Injection {
 				"\t// OnActive and OnEnded to grant and take away what it buys.\n" +
 				"\tsubscriptionService := payments.NewSubscriptions(db, paymentService)\n" +
 				"\tsubscriptionService.Register()\n" +
-				"\tsubscriptionHandler := handlers.NewSubscriptionHandler(subscriptionService, payments.SiteURL())",
+				"\tsubscriptionHandler := handlers.NewSubscriptionHandler(subscriptionService, payments.SiteURL())\n" +
+				"\t// The price list, read by the pricing page before anybody signs in.\n" +
+				"\tplanHandler := handlers.NewPlanHandler(db)",
 		},
 		{
 			File:   apiPath(ctx, "internal/routes/routes.go"),
@@ -255,12 +270,30 @@ func stripeInjections(ctx Context) []Injection {
 				"\t\tprotected.POST(\"/subscriptions/resume\", subscriptionHandler.Resume)",
 		},
 		{
+			// Anonymous, and it has to be. The pricing page is read by somebody
+			// deciding whether to have an account at all, so it cannot sit behind
+			// a session, and grit:routes:public is the API-key group, which a
+			// browser on a marketing page does not carry. grit:routes:custom
+			// hangs off v1 with neither.
+			File:   apiPath(ctx, "internal/routes/routes.go"),
+			Marker: "// grit:routes:custom",
+			Code:   "\tv1.GET(\"/plans\", planHandler.List)",
+		},
+		{
 			File:   apiPath(ctx, "internal/routes/routes.go"),
 			Marker: "// grit:routes:admin",
 			Code: "\t\tadmin.GET(\"/admin/payments\", paymentHandler.List)\n" +
 				"\t\tadmin.POST(\"/admin/payments/:id/refund\", paymentHandler.Refund)",
 		},
 	}
+	injections = append(injections, Injection{
+		File:   apiPath(ctx, "internal/database/seed.go"),
+		Marker: "// grit:seeders",
+		Code: "\tif err := SeedPlans(db); err != nil {\n" +
+			"\t\treturn fmt.Errorf(\"seeding plans: %w\", err)\n" +
+			"\t}",
+	})
+
 	if hasNextWeb(ctx) {
 		// Stripe.js is a script, its form is frames, and it calls its API
 		// from the browser: all three are refused without these. A config
@@ -296,6 +329,24 @@ func stripeInjections(ctx Context) []Injection {
 			},
 		)
 	}
+
+	// "Sign up" goes to the pricing page: a project that sells tiers asks
+	// which one before it asks for an email.
+	injections = append(injections, Injection{
+		File:     "apps/web/lib/after-signup.ts",
+		Marker:   "// grit:signup-entry",
+		Code:     "  \"/pricing\",",
+		Optional: true,
+	})
+
+	// The plan, on the dashboard. Optional because a project with no
+	// customer area has no dashboard to put it on.
+	injections = append(injections,
+		Injection{File: "apps/web/app/(app)/dashboard/page.tsx", Marker: "// grit:dashboard-imports", Optional: true,
+			Code: `import { PlanStat } from "@/components/dashboard/PlanStat";`},
+		Injection{File: "apps/web/app/(app)/dashboard/page.tsx", Marker: "{/* grit:dashboard-stats */}", Optional: true,
+			Code: `        <PlanStat />`},
+	)
 
 	return injections
 }

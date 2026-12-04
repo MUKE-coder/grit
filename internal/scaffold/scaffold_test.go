@@ -647,7 +647,6 @@ func TestWriteAdminTanStackFiles(t *testing.T) {
 		filepath.Join(root, "apps", "admin", "src", "main.tsx"),
 		filepath.Join(root, "apps", "admin", "src", "routes", "__root.tsx"),
 		filepath.Join(root, "apps", "admin", "src", "routes", "_auth", "login.tsx"),
-		filepath.Join(root, "apps", "admin", "src", "routes", "_auth", "sign-up.tsx"),
 		filepath.Join(root, "apps", "admin", "src", "routes", "_dashboard.tsx"),
 		filepath.Join(root, "apps", "admin", "src", "routes", "_dashboard", "dashboard.tsx"),
 		filepath.Join(root, "apps", "admin", "src", "routes", "_dashboard", "resources", "users", "index.tsx"),

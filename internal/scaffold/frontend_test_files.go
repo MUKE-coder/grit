@@ -665,7 +665,6 @@ describe("the admin edge gate", () => {
     // broken app rather than as a wrong list.
     for (const path of [
       "/login",
-      "/sign-up",
       "/forgot-password",
       "/reset-password",
       "/verify-email",

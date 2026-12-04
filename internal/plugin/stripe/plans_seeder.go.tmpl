@@ -1,0 +1,93 @@
+package database
+
+import (
+	"fmt"
+	"log"
+
+	"gorm.io/datatypes"
+	"gorm.io/gorm"
+
+	"{{MODULE}}/internal/models"
+)
+
+// SeedPlans writes the three tiers the pricing page starts with.
+//
+// Three because that is what the page is laid out for and what people expect
+// to compare: a free one to get in, a paid one most will take, and a bigger
+// one that makes the middle one look reasonable. Edit the slice, change the
+// words, change the prices. The slugs are what sign-up links carry, so change
+// those last.
+//
+// Matched on slug, so running the seeder again does not duplicate a tier, and
+// a plan you have edited in the admin is left exactly as it is.
+//
+// The Stripe price ids are deliberately empty. Create the recurring prices in
+// the Stripe dashboard and paste each id onto its plan, in the admin or here.
+// Until then the pricing page shows the paid tiers and says they are not
+// configured, rather than offering a button that fails at Stripe.
+func SeedPlans(db *gorm.DB) error {
+	plans := []models.Plan{
+		{
+			Slug:       "free",
+			Name:       "Free",
+			Tagline:    "Everything you need to try it properly.",
+			PriceCents: 0,
+			Currency:   "usd",
+			Interval:   "month",
+			Features: datatypes.JSONSlice[string]{
+				"One organisation",
+				"Up to 3 team members",
+				"Community support",
+			},
+			SortOrder: 10,
+			Active:    true,
+		},
+		{
+			Slug:       "pro",
+			Name:       "Pro",
+			Tagline:    "For a team that has started relying on it.",
+			PriceCents: 2900,
+			Currency:   "usd",
+			Interval:   "month",
+			Features: datatypes.JSONSlice[string]{
+				"Unlimited team members",
+				"Priority email support",
+				"Audit log and exports",
+			},
+			Highlighted: true,
+			SortOrder:   20,
+			Active:      true,
+		},
+		{
+			Slug:       "business",
+			Name:       "Business",
+			Tagline:    "For a company that needs it to answer to somebody.",
+			PriceCents: 9900,
+			Currency:   "usd",
+			Interval:   "month",
+			Features: datatypes.JSONSlice[string]{
+				"Everything in Pro",
+				"Single sign-on",
+				"A named contact and an SLA",
+			},
+			SortOrder: 30,
+			Active:    true,
+		},
+	}
+
+	for _, plan := range plans {
+		var count int64
+		if err := db.Model(&models.Plan{}).Where("slug = ?", plan.Slug).Count(&count).Error; err != nil {
+			return fmt.Errorf("counting plan %s: %w", plan.Slug, err)
+		}
+		if count > 0 {
+			continue
+		}
+		if err := db.Create(&plan).Error; err != nil {
+			return fmt.Errorf("creating plan %s: %w", plan.Slug, err)
+		}
+		log.Printf("Created plan: %s", plan.Slug)
+	}
+
+	return nil
+}

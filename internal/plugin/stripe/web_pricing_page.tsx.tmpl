@@ -1,0 +1,157 @@
+"use client";
+
+import Link from "next/link";
+import { Check, AlertCircle } from "lucide-react";
+import { usePlans } from "@/hooks/use-plans";
+import { formatPrice, isFree, isSellable, priceSuffix, type Plan } from "@/lib/plans";
+
+// The pricing page.
+//
+// Three tiers come from the plans table, seeded by SeedPlans and editable in
+// the admin, so changing what you sell is not a deploy. Choosing one carries
+// its slug into sign-up: /register?plan=pro. The checkout happens after the
+// account and the organisation exist, because Stripe needs somebody to bill.
+
+export default function PricingPage() {
+  const { data: plans, isLoading, error } = usePlans();
+
+  return (
+    <div className="mx-auto w-full max-w-6xl px-6 py-20 sm:py-28">
+      <header className="mx-auto max-w-2xl text-center">
+        <h1 className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
+          Simple pricing
+        </h1>
+        <p className="mt-5 text-lg leading-relaxed text-text-secondary">
+          Start free and move up when your team does. Every plan includes the
+          full product, and you can change or cancel at any time.
+        </p>
+      </header>
+
+      {isLoading ? <PlanSkeletons /> : null}
+
+      {error ? (
+        <div
+          role="alert"
+          className="mx-auto mt-14 flex max-w-md items-start gap-3 rounded-xl border border-danger-line bg-danger-soft p-5 text-sm text-danger"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            The plans did not load. Refresh the page, and if it keeps happening
+            the API is not reachable from here.
+          </span>
+        </div>
+      ) : null}
+
+      {plans && plans.length === 0 ? (
+        <p className="mt-14 text-center text-sm text-text-secondary">
+          No plans are on sale yet. Run <code className="rounded bg-bg-tertiary px-1.5 py-0.5 font-mono text-xs">grit seed</code>{" "}
+          to add the starting three, or create them in the admin.
+        </p>
+      ) : null}
+
+      {plans && plans.length > 0 ? (
+        <div className="mt-14 grid gap-6 lg:grid-cols-3 lg:items-start">
+          {plans.map((plan) => (
+            <PlanCard key={plan.id} plan={plan} />
+          ))}
+        </div>
+      ) : null}
+
+      <p className="mt-12 text-center text-sm text-text-secondary">
+        Already have an account?{" "}
+        <Link
+          href="/login"
+          className="rounded font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
+          Sign in
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+function PlanCard({ plan }: { plan: Plan }) {
+  const sellable = isSellable(plan);
+  // The recommended tier is lifted and ringed rather than merely tinted, so
+  // the three are not three equal cards in a row.
+  const card = plan.highlighted
+    ? "border-accent-line bg-bg-elevated ring-1 ring-accent/25 lg:-mt-4 lg:pb-10"
+    : "border-border bg-background";
+
+  return (
+    <div className={"relative flex flex-col rounded-2xl border p-8 " + card}>
+      {plan.highlighted ? (
+        <span className="absolute -top-3 left-8 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-fg">
+          Most popular
+        </span>
+      ) : null}
+
+      <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
+      {/* Two lines reserved, so a tier whose tagline wraps does not push its
+          own price out of line with the tier beside it. */}
+      <p className="mt-2 text-sm leading-relaxed text-text-secondary sm:min-h-[2.85rem]">
+        {plan.tagline}
+      </p>
+
+      <p className="mt-6 flex items-baseline gap-1.5">
+        <span className="text-4xl font-bold tracking-tight text-foreground">
+          {formatPrice(plan)}
+        </span>
+        <span className="text-sm text-text-secondary">{priceSuffix(plan)}</span>
+      </p>
+
+      {sellable ? (
+        <Link
+          href={"/register?plan=" + encodeURIComponent(plan.slug)}
+          className={
+            "mt-8 inline-flex h-11 items-center justify-center rounded-lg px-5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 " +
+            (plan.highlighted
+              ? "bg-accent text-accent-fg hover:bg-accent-hover"
+              : "border border-border text-foreground hover:bg-bg-hover")
+          }
+        >
+          {isFree(plan) ? "Start free" : "Choose " + plan.name}
+        </Link>
+      ) : (
+        <div className="mt-8">
+          <span
+            aria-disabled="true"
+            className="inline-flex h-11 w-full cursor-not-allowed items-center justify-center rounded-lg border border-border px-5 text-sm font-medium text-text-muted"
+          >
+            Not available yet
+          </span>
+          {/* Honest rather than broken: the tier exists here and not in Stripe. */}
+          <p className="mt-3 text-xs leading-relaxed text-text-secondary">
+            Create a recurring price in Stripe and put its id on this plan to
+            turn it on.
+          </p>
+        </div>
+      )}
+
+      {plan.features.length > 0 ? (
+        <ul className="mt-8 space-y-3 border-t border-border pt-6">
+          {plan.features.map((feature) => (
+            <li key={feature} className="flex items-start gap-2.5 text-sm text-text-secondary">
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+              <span>{feature}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** Three boxes the size the cards will be, so the page does not jump. */
+function PlanSkeletons() {
+  return (
+    <div className="mt-14 grid gap-6 lg:grid-cols-3">
+      {[0, 1, 2].map((i) => (
+        <div
+          key={i}
+          className="h-[26rem] animate-pulse rounded-2xl border border-border bg-bg-secondary"
+        />
+      ))}
+    </div>
+  );
+}

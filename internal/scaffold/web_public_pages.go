@@ -1,5 +1,7 @@
 package scaffold
 
+import "strings"
+
 // The public pages of a Next.js web app: the home page and the blog. They are
 // server components (H22 in the contact-app review). They used to be client
 // components that fetched their posts with React Query after hydration, so the
@@ -83,7 +85,7 @@ export const getPublishedBlog = cache(async (slug: string): Promise<Blog | null>
 func webLandingPage(opts Options, hasBlog bool) string {
 	src := `import { ArrowRight, Database, LayoutDashboard, Zap } from "lucide-react";
 import Link from "next/link";
-// grit:home:blog-import
+` + landingSignupImport(opts) + `// grit:home:blog-import
 import { getPublishedBlogs } from "@/lib/blog-api";
 import { DevLinks } from "@/components/dev-links";
 
@@ -105,82 +107,20 @@ export default async function HomePage() {
       {/* Hero */}
       <section className="flex items-center justify-center">
         <div className="mx-auto max-w-2xl px-6 py-24 text-center">
-          <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-border bg-bg-secondary px-4 py-1.5 text-sm text-text-secondary">
-            <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
-            <span>Built with Grit</span>
-          </div>
-
           <h1 className="text-5xl font-bold tracking-tight sm:text-6xl lg:text-7xl">
-            <span className="text-foreground">Build faster with</span>{" "}
-            <span className="text-accent">` + opts.ProjectName + `</span>
+            ` + landingHeadline(opts) + `
           </h1>
 
           <p className="mt-6 text-lg text-text-secondary leading-relaxed max-w-lg mx-auto">
-            A full-stack application powered by Go, React, and the Grit
-            framework. Production-ready from day one.
+            ` + landingSubhead(opts) + `
           </p>
 
           <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-            {/* grit:home:blog-cta-start */}
-            <Link
-              href="/blog"
-              className="flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-accent-fg hover:bg-accent-hover transition-colors"
-            >
-              Read the Blog <ArrowRight className="h-4 w-4" />
-            </Link>
-            {/* grit:home:blog-cta-end */}
-            <a
-              href={ADMIN_URL}
-              className="flex items-center gap-2 rounded-lg border border-border bg-bg-secondary px-6 py-3 text-sm font-semibold text-foreground hover:bg-bg-hover transition-colors"
-            >
-              Open the admin panel
-            </a>
-          </div>
+` + landingHeroCTAs(opts) + `          </div>
         </div>
       </section>
 
-      {/* What this project already has. Edit or delete this section: it is here
-          so a fresh project is not a blank page, not because it has to be. */}
-      <section className="border-t border-border/50">
-        <div className="mx-auto max-w-5xl px-6 py-20">
-          <h2 className="text-2xl font-bold tracking-tight text-center">
-            What{"'"}s included
-          </h2>
-          <div className="mt-10 grid gap-6 sm:grid-cols-3">
-            {[
-              {
-                icon: Database,
-                title: "Go API",
-                desc: "Gin and GORM, with JWT auth, roles, file uploads and background jobs.",
-              },
-              {
-                icon: Zap,
-                title: "Next.js frontend",
-                desc: "App Router, React Query and Tailwind, sharing types with the API.",
-              },
-              {
-                icon: LayoutDashboard,
-                title: "Admin panel",
-                desc: "A resource-driven dashboard: tables, forms, filters and exports.",
-              },
-            ].map((f) => (
-              <div
-                key={f.title}
-                className="rounded-xl border border-border bg-bg-elevated p-6 text-left"
-              >
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/15 border border-accent/20">
-                  <f.icon className="h-4.5 w-4.5 text-accent" />
-                </div>
-                <h3 className="mt-4 font-semibold text-foreground">{f.title}</h3>
-                <p className="mt-1.5 text-sm text-text-secondary leading-relaxed">
-                  {f.desc}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
+` + landingFeatureSection(opts) + `
       {/* grit:home:blog-start */}
       {/* Recent Posts */}
       <section className="border-t border-border/50 bg-bg-secondary/30">
@@ -825,5 +765,189 @@ export default async function BlogDetailPage({ params }: Props) {
     </article>
   );
 }
+`
+}
+
+
+// The hero and the section under it, which differ by what the project is.
+//
+// A project with customers opens with the thing a customer does: make an
+// account. A project without them keeps the tour of what was generated, which
+// is the right first screen when the only visitor is the person who ran
+// `grit new`. Neither version advertises Grit: see TestLandingPageIsAboutTheProject.
+
+// landingSignupImport pulls in signupHref, which knows whether sign-up starts
+// at the pricing page or the register form. Only a SaaS project has it.
+func landingSignupImport(opts Options) string {
+	if !opts.SaaS {
+		return ""
+	}
+	return "import { signupHref } from \"@/lib/after-signup\";\n"
+}
+
+func landingHeadline(opts Options) string {
+	if opts.SaaS {
+		return `<span className="text-foreground">Run your team on</span>{" "}
+            <span className="text-accent">` + opts.ProjectName + `</span>`
+	}
+	return `<span className="text-foreground">Build faster with</span>{" "}
+            <span className="text-accent">` + opts.ProjectName + `</span>`
+}
+
+func landingSubhead(opts Options) string {
+	if opts.SaaS {
+		return `Make an account, bring the people you work with, and get on with
+            it. Everything your team needs is on one screen.`
+	}
+	return `A full-stack application powered by Go, React, and the Grit
+            framework. Production-ready from day one.`
+}
+
+// landingHeroCTAs: the pair of buttons under the headline.
+//
+// The blog link stays between its markers whichever version this is, because
+// `grit remove resource Blog` cuts between them and a 404 in a hero is worse
+// than no link at all.
+func landingHeroCTAs(opts Options) string {
+	if opts.SaaS {
+		return `            <Link
+              href={signupHref()}
+              className="flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-accent-fg transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
+            >
+              Get started <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              href="/login"
+              className="flex items-center gap-2 rounded-lg border border-border bg-background px-6 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
+            >
+              Sign in
+            </Link>
+            {/* grit:home:blog-cta-start */}
+            <Link
+              href="/blog"
+              className="rounded text-sm font-medium text-text-secondary underline-offset-4 transition-colors hover:text-foreground hover:underline"
+            >
+              Read the Blog
+            </Link>
+            {/* grit:home:blog-cta-end */}
+`
+	}
+	return `            {/* grit:home:blog-cta-start */}
+            <Link
+              href="/blog"
+              className="flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-accent-fg hover:bg-accent-hover transition-colors"
+            >
+              Read the Blog <ArrowRight className="h-4 w-4" />
+            </Link>
+            {/* grit:home:blog-cta-end */}
+            <a
+              href={ADMIN_URL}
+              className="flex items-center gap-2 rounded-lg border border-border bg-bg-secondary px-6 py-3 text-sm font-semibold text-foreground hover:bg-bg-hover transition-colors"
+            >
+              Open the admin panel
+            </a>
+`
+}
+
+// landingFeatureSection is what sits under the hero.
+//
+// For a SaaS it lists what this project actually ships, read off the flags
+// that built it, so nothing on it is a promise somebody has to go and keep.
+// Not three equal cards in a row: a heading block beside a two-column list,
+// which also means a project with two features does not look short of one.
+func landingFeatureSection(opts Options) string {
+	if !opts.SaaS {
+		return nonSaaSFeatureSection()
+	}
+
+	items := []string{feature("Accounts that work",
+		"Sign up, sign in, reset a password, verify an email. Every session can be ended from any device.")}
+	if opts.SaaSOrganizations {
+		items = append(items, feature("Your team, in one place",
+			"Invite people by email, give each of them a role, and move between organisations without signing out."))
+	}
+	if opts.SaaSBilling {
+		items = append(items, feature("Plans and payment",
+			"The tiers on the pricing page are rows you can edit, and checkout is handled by Stripe."))
+	}
+	items = append(items, feature("Quick on a phone",
+		"Pages are rendered on the server, so the first screen arrives before the JavaScript does."))
+
+	return `      {/* What this project ships today. Written from the answers given to
+          ` + "`grit new`" + `, so it is true: say more here as you build more. */}
+      <section className="border-t border-border/50">
+        <div className="mx-auto max-w-5xl px-6 py-24">
+          <div className="grid gap-12 lg:grid-cols-[1fr_1.35fr] lg:gap-20">
+            <div>
+              <h2 className="text-3xl font-bold tracking-tight text-foreground">
+                What you get on the first day
+              </h2>
+              <p className="mt-4 text-base leading-relaxed text-text-secondary">
+                All of it works today. Make an account and it is yours in
+                about a minute.
+              </p>
+            </div>
+            <dl className="grid gap-x-10 gap-y-9 sm:grid-cols-2">
+` + strings.Join(items, "") + `            </dl>
+          </div>
+        </div>
+      </section>
+`
+}
+
+// feature is one entry in that list: a term and its description, as a
+// description list, because that is what it is.
+func feature(title, body string) string {
+	return `              <div>
+                <dt className="text-base font-semibold text-foreground">` + title + `</dt>
+                <dd className="mt-2 text-sm leading-relaxed text-text-secondary">
+                  ` + body + `
+                </dd>
+              </div>
+`
+}
+
+func nonSaaSFeatureSection() string {
+	return `      {/* What this project already has. Edit or delete this section: it is here
+          so a fresh project is not a blank page, not because it has to be. */}
+      <section className="border-t border-border/50">
+        <div className="mx-auto max-w-5xl px-6 py-20">
+          <h2 className="text-2xl font-bold tracking-tight text-center">
+            What{"'"}s included
+          </h2>
+          <div className="mt-10 grid gap-6 sm:grid-cols-3">
+            {[
+              {
+                icon: Database,
+                title: "Go API",
+                desc: "Gin and GORM, with JWT auth, roles, file uploads and background jobs.",
+              },
+              {
+                icon: Zap,
+                title: "Next.js frontend",
+                desc: "App Router, React Query and Tailwind, sharing types with the API.",
+              },
+              {
+                icon: LayoutDashboard,
+                title: "Admin panel",
+                desc: "A resource-driven dashboard: tables, forms, filters and exports.",
+              },
+            ].map((f) => (
+              <div
+                key={f.title}
+                className="rounded-xl border border-border bg-bg-elevated p-6 text-left"
+              >
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/15 border border-accent/20">
+                  <f.icon className="h-4.5 w-4.5 text-accent" />
+                </div>
+                <h3 className="mt-4 font-semibold text-foreground">{f.title}</h3>
+                <p className="mt-1.5 text-sm text-text-secondary leading-relaxed">
+                  {f.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
 `
 }

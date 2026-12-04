@@ -81,12 +81,15 @@ func TestTheSharedShellPartsAreNotCopiedBack(t *testing.T) {
 // Pulse keeps its own cross-link copy, and that is the reason it was not moved
 // onto the shared preamble. Asserted so the difference is a decision somebody
 // can read rather than an oversight somebody later "fixes".
+//
+// The copy checked is the password one: the sign-up cross-link was removed in
+// v3.594.0, because the console has no sign-up page to link to.
 func TestPulseKeepsItsOwnCrossLinkCopy(t *testing.T) {
 	src := adminPulseAuthShell()
-	if !strings.Contains(src, `"Create an account"`) {
+	if !strings.Contains(src, `"Back to sign in"`) {
 		t.Error("Pulse no longer has its own cross-link copy. If that was deliberate, " +
 			"it can move onto authShell() like Atlas and Aurora did; if not, its " +
-			"sign-up link now reads like every other theme's.")
+			"password link now reads like every other theme's.")
 	}
 	// It also needs its own imports for the carousel, which is the other half
 	// of why the shared preamble does not fit it.

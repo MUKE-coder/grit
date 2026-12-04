@@ -117,6 +117,9 @@ func multitenantFiles(ctx Context) map[string]string {
 		p("internal/middleware/tenant.go"):     mtMiddleware(ctx),
 		p("internal/handlers/organization.go"): mtHandler(ctx),
 		p("internal/handlers/organization_invitation.go"): mtInvitationHandler(ctx),
+		// Without this, grit seed leaves a tenant project with no organization
+		// in it, and every customer-facing screen answers 400.
+		p("internal/database/organizations_seeder.go"): mtOrganizationsSeeder(ctx.Module),
 	}
 
 	// The switcher, for a project that has an admin to put it in.
@@ -141,17 +144,30 @@ func multitenantFiles(ctx Context) map[string]string {
 	if ctx.Architecture == "triple" || ctx.Architecture == "double" || ctx.Architecture == "full" {
 		if ctx.Frontend == "next" {
 			files["apps/web/hooks/use-organizations.ts"] = mtWebOrganizationHook()
-			files["apps/web/components/OrganizationSwitcher.tsx"] = mtWebOrganizationSwitcher()
+			files["apps/web/components/OrganizationSwitcher.tsx"] = mtWebOrganizationSwitcher(mtOrganizationPath(ctx))
 			files["apps/web/lib/organization-client.ts"] = mtOrganizationClient("apiClient", "(process.env.NEXT_PUBLIC_ADMIN_URL || \"http://localhost:3001\") + \"/login\"")
-			files["apps/web/app/invitations/accept/page.tsx"] = mtWebInvitationPage()
+			files["apps/web/app/invitations/accept/page.tsx"] = mtWebInvitationPage(mtOrganizationPath(ctx))
+			// Sign-up step two, and the file that routes people into it. A new
+			// account in a tenant-scoped project cannot read anything until it
+			// belongs somewhere, so the dashboard is not where it goes first.
+			files["apps/web/app/onboarding/organization/page.tsx"] = mtWebOnboardingPage()
+			files["apps/web/components/dashboard/TeamCard.tsx"] = mtWebDashboardCards()
 			// Inside the signed-in customer area when the project has one.
 			//
 			// app/account/organization is a sibling of app/(app)/account, not
 			// a child of it, so the organization screen rendered with no
 			// sidebar, no header and none of the layout's guard: a page that
-			// looked like it belonged to a different application, reached
-			// from a URL the shell never linked to. The group is the only
-			// difference; the URL is /organization either way.
+			// looked like it belonged to a different application.
+			//
+			// The two are also different URLs, which this comment used to
+			// deny. A group in parentheses is stripped from the path, so
+			// app/(app)/organization answers at /organization, while "account"
+			// in the other branch is a real segment. Every link to the screen
+			// has to be told which one, and until v3.594.0 none of them were:
+			// the switcher and the invitation page both pointed at
+			// /account/organization, so in a --saas project the navbar's
+			// "Create or join an organization" and the link offered after
+			// accepting an invitation were both 404s.
 			if mtHasCustomerArea(ctx) {
 				files["apps/web/app/(app)/organization/page.tsx"] = mtWebOrganizationPage()
 			} else {
@@ -162,10 +178,10 @@ func multitenantFiles(ctx Context) map[string]string {
 			// `apiClient`, and has no framework active-org module, so the client
 			// half ships with the plugin here.
 			files["apps/web/src/hooks/use-organizations.ts"] = mtTanStackWebOrganizationHook()
-			files["apps/web/src/components/OrganizationSwitcher.tsx"] = mtWebOrganizationSwitcher()
+			files["apps/web/src/components/OrganizationSwitcher.tsx"] = mtWebOrganizationSwitcher(mtDefaultOrganizationPath)
 			files["apps/web/src/lib/active-org.ts"] = mtTanStackActiveOrg()
 			files["apps/web/src/lib/organization-client.ts"] = mtOrganizationClient("api", "(import.meta.env.VITE_ADMIN_URL || \"http://localhost:3001\") + \"/login\"")
-			files["apps/web/src/pages/invitation-accept.tsx"] = mtWebInvitationPage()
+			files["apps/web/src/pages/invitation-accept.tsx"] = mtWebInvitationPage(mtDefaultOrganizationPath)
 			files["apps/web/src/pages/organization.tsx"] = mtWebOrganizationPage()
 			files["apps/web/src/routes/invitations.accept.tsx"] = `import { createFileRoute } from "@tanstack/react-router";
 import Page from "@/pages/invitation-accept";
@@ -187,6 +203,34 @@ export const Route = createFileRoute("/account/organization")({ component: Page 
 	}
 
 	return files
+}
+
+// mtDefaultOrganizationPath is the URL the organization screen answers at when
+// there is no signed-in customer area, and the path spelled into the templates.
+const mtDefaultOrganizationPath = "/account/organization"
+
+// mtOrganizationPath is where the organization screen actually answers.
+//
+// With the customer area the page is app/(app)/organization, and a route group
+// in parentheses is not part of the URL, so it is served at /organization.
+// Without it the page is app/account/organization, where "account" is a real
+// segment. A link that assumes one in a project built the other way is a 404.
+func mtOrganizationPath(ctx Context) string {
+	if ctx.Frontend == "next" && mtHasCustomerArea(ctx) {
+		return "/organization"
+	}
+	return mtDefaultOrganizationPath
+}
+
+// mtLinkOrganization points a generated file's organization links at the URL
+// this project serves. TestEveryOrganizationLinkMatchesThePage holds the result
+// against the file map, because a link added later without this is a 404
+// nobody meets until they accept an invitation.
+func mtLinkOrganization(source, path string) string {
+	if path == mtDefaultOrganizationPath {
+		return source
+	}
+	return strings.ReplaceAll(source, mtDefaultOrganizationPath, path)
 }
 
 // mtHasCustomerArea reports whether this project has the signed-in customer
@@ -364,9 +408,12 @@ func multitenantInjections(ctx Context) []Injection {
 		)
 		if ctx.Frontend == "next" {
 			injections = append(injections,
-				Injection{File:"apps/web/components/navbar.tsx", Marker:"// grit:nav:imports", Optional:true, Code:`import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";`},
-				Injection{File:"apps/web/components/navbar.tsx", Marker:"{/* grit:nav:account-desktop */}", Optional:true, Code:`          <OrganizationSwitcher />`},
-				Injection{File:"apps/web/components/navbar.tsx", Marker:"{/* grit:nav:account-mobile */}", Optional:true, Code:`            <OrganizationSwitcher />`},
+				// The signed-in shell, not the marketing navbar. Switching which
+				// organisation you are working in is something you do inside the
+				// product; on the landing page it is a control with nothing to act
+				// on, and it asked the API for a list before anybody had signed in.
+				Injection{File:"apps/web/app/(app)/layout.tsx", Marker:"// grit:app-imports", Optional:true, Code:`import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";`},
+				Injection{File:"apps/web/app/(app)/layout.tsx", Marker:"{/* grit:app-header */}", Optional:true, Code:`              <OrganizationSwitcher />`},
 			)
 		}
 	}
@@ -409,6 +456,37 @@ func multitenantInjections(ctx Context) []Injection {
 			},
 		)
 	}
+
+	// The demo organization, after the users it attaches to. The core seeder
+	// runs SeedUsers first, so Jane exists by the time this runs.
+	injections = append(injections, Injection{
+		File:   p("internal/database/seed.go"),
+		Marker: "// grit:seeders",
+		Code: "\tif err := SeedOrganizations(db); err != nil {\n" +
+			"\t\treturn fmt.Errorf(\"seeding organizations: %w\", err)\n" +
+			"\t}",
+	})
+
+	// Organization setup becomes the first thing a new account does. One
+	// injected line rather than a replacement file: see webAfterSignupTS.
+	injections = append(injections, Injection{
+		File:     "apps/web/lib/after-signup.ts",
+		Marker:   "// grit:signup-steps",
+		Code:     "  \"/onboarding/organization\",",
+		// A project with no customer-facing web app has no such file.
+		Optional: true,
+	})
+
+	// The team, on the dashboard: a headcount beside the other tiles and
+	// the people themselves in a panel under them.
+	injections = append(injections,
+		Injection{File: "apps/web/app/(app)/dashboard/page.tsx", Marker: "// grit:dashboard-imports", Optional: true,
+			Code: `import { TeamCard, TeamStat } from "@/components/dashboard/TeamCard";`},
+		Injection{File: "apps/web/app/(app)/dashboard/page.tsx", Marker: "{/* grit:dashboard-stats */}", Optional: true,
+			Code: `        <TeamStat />`},
+		Injection{File: "apps/web/app/(app)/dashboard/page.tsx", Marker: "{/* grit:dashboard-panels */}", Optional: true,
+			Code: `        <TeamCard />`},
+	)
 
 	return injections
 }

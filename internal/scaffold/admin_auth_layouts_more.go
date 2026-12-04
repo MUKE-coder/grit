@@ -42,7 +42,11 @@ interface Props {
 }
 
 const switchLinks: Record<AuthMode, { hint: string; href: string; label: string }> = {
-  "login":    { hint: "Don't have an account?", href: "/sign-up", label: "Sign up" },
+  // The operator console has no sign-up. An account here arrives by seed
+  // or by invitation, never by somebody finding the page: customers sign
+  // up on the product side, which is a different app. An empty href makes
+  // the footer render nothing.
+  "login":    { hint: "", href: "", label: "" },
   "sign-up":  { hint: "Already have an account?", href: "/login", label: "Log in" },
   "forgot":   { hint: "Remembered your password?", href: "/login", label: "Back to login" },
   "reset":    { hint: "Remembered your password?", href: "/login", label: "Back to login" },
@@ -188,12 +192,14 @@ func adminCoralAuthShell() string {
               <SocialAuthButtons />
             </>
           )}
-          <p className="text-center text-sm" style={{ color: t.muted }}>
-            {sw.hint}{" "}
-            <Link href={sw.href} className="font-medium underline underline-offset-2" style={{ color: t.primary }}>
-              {sw.label}
-            </Link>
-          </p>
+          {sw.href ? (
+            <p className="text-center text-sm" style={{ color: t.muted }}>
+              {sw.hint}{" "}
+              <Link href={sw.href} className="font-medium underline underline-offset-2" style={{ color: t.primary }}>
+                {sw.label}
+              </Link>
+            </p>
+          ) : null}
         </div>
       </div>
     </div>
@@ -246,12 +252,14 @@ func adminAmberAuthShell() string {
           </p>
         </div>
 
-        <p className="mt-5 text-sm" style={{ color: t.muted }}>
-          {sw.hint}{" "}
-          <Link href={sw.href} className="font-medium underline underline-offset-2" style={{ color: t.accent }}>
-            {sw.label}
-          </Link>
-        </p>
+        {sw.href ? (
+          <p className="mt-5 text-sm" style={{ color: t.muted }}>
+            {sw.hint}{" "}
+            <Link href={sw.href} className="font-medium underline underline-offset-2" style={{ color: t.accent }}>
+              {sw.label}
+            </Link>
+          </p>
+        ) : null}
       </div>
 
       <footer
@@ -315,12 +323,14 @@ func adminSkyAuthShell() string {
             </>
           )}
           {children}
-          <p className="text-sm" style={{ color: t.muted }}>
-            {sw.hint}{" "}
-            <Link href={sw.href} className="font-medium underline underline-offset-2" style={{ color: t.primary }}>
-              {sw.label}
-            </Link>
-          </p>
+          {sw.href ? (
+            <p className="text-sm" style={{ color: t.muted }}>
+              {sw.hint}{" "}
+              <Link href={sw.href} className="font-medium underline underline-offset-2" style={{ color: t.primary }}>
+                {sw.label}
+              </Link>
+            </p>
+          ) : null}
         </div>
       </main>
     </div>
@@ -374,12 +384,14 @@ func adminMonoAuthShell() string {
                 <SocialAuthButtons />
               </>
             )}
-            <p className="text-center text-sm" style={{ color: t.muted }}>
-              {sw.hint}{" "}
-              <Link href={sw.href} className="font-medium underline underline-offset-2" style={{ color: t.primary }}>
-                {sw.label}
-              </Link>
-            </p>
+            {sw.href ? (
+              <p className="text-center text-sm" style={{ color: t.muted }}>
+                {sw.hint}{" "}
+                <Link href={sw.href} className="font-medium underline underline-offset-2" style={{ color: t.primary }}>
+                  {sw.label}
+                </Link>
+              </p>
+            ) : null}
           </div>
         </div>
       </section>
@@ -447,12 +459,14 @@ func adminEmeraldAuthShell() string {
               </>
             )}
             {children}
-            <p className="text-sm" style={{ color: t.muted }}>
-              {sw.hint}{" "}
-              <Link href={sw.href} className="font-medium underline underline-offset-2" style={{ color: t.primary }}>
-                {sw.label}
-              </Link>
-            </p>
+            {sw.href ? (
+              <p className="text-sm" style={{ color: t.muted }}>
+                {sw.hint}{" "}
+                <Link href={sw.href} className="font-medium underline underline-offset-2" style={{ color: t.primary }}>
+                  {sw.label}
+                </Link>
+              </p>
+            ) : null}
           </div>
         </div>
       </section>

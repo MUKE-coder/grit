@@ -592,8 +592,8 @@ export default function OrganizationSettingsPage() {
 `
 }
 
-func mtWebInvitationPage() string {
-	return `"use client";
+func mtWebInvitationPage(orgPath string) string {
+	return mtLinkOrganization(`"use client";
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -981,7 +981,7 @@ export default function AcceptOrganizationInvitationPage() {
     </main>
   );
 }
-`
+`, orgPath)
 }
 
 func mtExpoSwitcher() string {
@@ -1080,8 +1080,8 @@ export function useOrganizationChoice() {
 `
 }
 
-func mtWebOrganizationSwitcher() string {
-	return `"use client";
+func mtWebOrganizationSwitcher(orgPath string) string {
+	return mtLinkOrganization(`"use client";
 
 import { useState } from "react";
 import { useOrganizationChoice } from "@/hooks/use-organizations";
@@ -1098,7 +1098,7 @@ export function OrganizationSwitcher() {
     {open && <div role="listbox" aria-label="Organization" className="absolute right-0 top-full z-50 mt-1 max-h-64 w-56 overflow-auto rounded-lg border border-border bg-bg-elevated p-1 shadow-lg">{organizations.map(org => <button key={org.id} type="button" role="option" aria-selected={org.id === shown.id} onClick={() => { switchTo(org.id); setOpen(false); }} className="flex w-full items-center gap-2 truncate rounded px-3 py-2 text-left text-sm text-foreground hover:bg-bg-hover">{org.logo_url ? <img src={org.logo_url} alt="" className="h-4 w-4 rounded object-contain" /> : null}{org.name}</button>)}</div>}
   </div>;
 }
-`
+`, orgPath)
 }
 
 func mtTanStackActiveOrg() string {

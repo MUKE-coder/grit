@@ -1,0 +1,48 @@
+"use client";
+
+import { CreditCard } from "lucide-react";
+import { useSubscription } from "@/hooks/use-subscription";
+import { renewalLine } from "@/lib/subscription";
+import { StatTile, StatTileSkeleton } from "./stat-tile";
+
+// What this account is paying for, as one of the dashboard's tiles.
+//
+// Three honest answers, and no fourth: paid up, in trouble, or not
+// subscribed. The figure is never guessed, and "No plan yet" is a link to the
+// pricing page rather than a dead reading.
+
+export function PlanStat() {
+  const { data: state, isLoading, isError } = useSubscription();
+
+  if (isLoading) {
+    return <StatTileSkeleton />;
+  }
+
+  // An account with no subscription is the normal state, not an error: the
+  // endpoint answers 404 for it, which React Query reports as one.
+  if (isError || !state?.entitled) {
+    return (
+      <StatTile
+        label="Plan"
+        value="No plan yet"
+        hint="Pick a tier whenever you are ready"
+        icon={CreditCard}
+        href="/pricing"
+      />
+    );
+  }
+
+  const struggling =
+    state.subscription.status === "past_due" || state.subscription.status === "unpaid";
+
+  return (
+    <StatTile
+      label="Plan"
+      value={struggling ? "Payment failed" : state.subscription.status === "trialing" ? "In trial" : "Active"}
+      hint={renewalLine(state)}
+      icon={CreditCard}
+      tone={struggling ? "attention" : "good"}
+      href="/billing"
+    />
+  );
+}

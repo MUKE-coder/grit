@@ -1,0 +1,65 @@
+// The price list: what is on sale, read before anybody has an account.
+import { api } from "@/lib/api";
+
+/** A tier on the pricing page, as the API sends it. */
+export interface Plan {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  price_cents: number;
+  currency: string;
+  interval: string;
+  features: string[];
+  stripe_price_id: string;
+  highlighted: boolean;
+  sort_order: number;
+  active: boolean;
+}
+
+/**
+ * Every tier on sale, cheapest first.
+ *
+ * Anonymous, because this is read by somebody who has not decided whether to
+ * have an account yet.
+ */
+export async function getPlans(): Promise<Plan[]> {
+  const { data } = await api.get<{ data: Plan[] }>("/api/plans");
+  return data.data ?? [];
+}
+
+/** Free tiers are taken without Stripe, so they work before any key is set. */
+export function isFree(plan: Plan): boolean {
+  return plan.price_cents === 0;
+}
+
+/**
+ * Whether choosing this tier can reach checkout. A paid tier with no Stripe
+ * price is configured in this app and not in Stripe, and the page says so
+ * rather than offering a button that fails on the other side.
+ */
+export function isSellable(plan: Plan): boolean {
+  return isFree(plan) || plan.stripe_price_id !== "";
+}
+
+/** What follows the figure: "per month", or "forever" when there is nothing to pay. */
+export function priceSuffix(plan: Plan): string {
+  return isFree(plan) ? "forever" : "per " + plan.interval;
+}
+
+/**
+ * "$29" from 2900, in the plan's own currency, with no trailing ".00".
+ *
+ * A free tier reads "$0" rather than "Free", so it does not repeat its own
+ * name back at the reader and so every card's price is a figure in the same
+ * shape. The word belongs in priceSuffix.
+ */
+export function formatPrice(plan: Plan): string {
+  const whole = plan.price_cents % 100 === 0;
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: (plan.currency || "usd").toUpperCase(),
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2,
+  }).format(plan.price_cents / 100);
+}

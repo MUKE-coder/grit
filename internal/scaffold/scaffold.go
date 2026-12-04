@@ -123,7 +123,7 @@ type Options struct {
 // DefaultVersion is the fallback string written into scaffolded README/docs
 // when Options.Version is empty. Kept in sync with cmd/grit/main.go's
 // version variable on release.
-const DefaultVersion = "3.593.0"
+const DefaultVersion = "3.594.0"
 
 // Normalize maps legacy boolean flags to the new Architecture enum.
 // Call this after constructing Options from CLI flags.
@@ -1291,7 +1291,6 @@ func createDirectories(root string, opts Options) error {
 		} else {
 			dirs = append(dirs,
 				filepath.Join(root, "apps", "admin", "app", "(auth)", "login"),
-				filepath.Join(root, "apps", "admin", "app", "(auth)", "sign-up"),
 				filepath.Join(root, "apps", "admin", "app", "(auth)", "forgot-password"),
 				filepath.Join(root, "apps", "admin", "app", "(auth)", "reset-password"),
 				filepath.Join(root, "apps", "admin", "app", "(auth)", "callback"),

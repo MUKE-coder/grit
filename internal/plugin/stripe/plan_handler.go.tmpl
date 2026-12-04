@@ -1,0 +1,35 @@
+package handlers
+
+import (
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	"{{MODULE}}/internal/models"
+	"{{MODULE}}/internal/respond"
+)
+
+// PlanHandler serves the tiers on the pricing page.
+type PlanHandler struct {
+	DB *gorm.DB
+}
+
+// NewPlanHandler returns the handler.
+func NewPlanHandler(db *gorm.DB) *PlanHandler {
+	return &PlanHandler{DB: db}
+}
+
+// List is every tier on sale, cheapest first.
+//
+// Anonymous on purpose. The pricing page is the page somebody reads before
+// deciding whether to have an account, so an endpoint behind a key or a
+// session could not fill it. Nothing here is a secret: it is the price list.
+//
+//	GET /api/v1/plans
+func (h *PlanHandler) List(c *gin.Context) {
+	var plans []models.Plan
+	if err := h.DB.Where("active = ?", true).Order("sort_order asc").Find(&plans).Error; err != nil {
+		respond.WriteError(c, err, "Could not load the plans")
+		return
+	}
+	respond.OK(c, plans)
+}

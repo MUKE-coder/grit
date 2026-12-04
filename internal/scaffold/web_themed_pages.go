@@ -14,6 +14,7 @@ import { api } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/api-core";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { setWebSessionMarker } from "@/lib/web-session";
+import { afterSignInPath } from "@/lib/after-signup";
 
 const inputBase =
   "w-full rounded-[var(--auth-radius)] border bg-[var(--auth-card)] px-4 py-3 text-[var(--auth-fg)] placeholder:text-[var(--auth-muted)] focus:outline-none focus:ring-2 transition-colors";
@@ -44,7 +45,10 @@ function LoginForm() {
     // signed in when they were not.
     setWebSessionMarker();
     const next = searchParams?.get("next");
-    router.push(next && next.startsWith("/") ? next : "/");
+    // ?next= wins, because it is the page they were trying to reach when
+    // the guard stopped them. Otherwise into the app: somebody who has
+    // just signed in asked to be inside, not back on the front page.
+    router.push(next && next.startsWith("/") ? next : afterSignInPath());
   };
 
   const onSubmit = async (e: React.FormEvent) => {
@@ -218,6 +222,17 @@ function LoginForm() {
               {showPassword ? "Hide" : "Show"}
             </button>
           </div>
+          {/* The one link a sign-in screen cannot do without, and the web
+              app's had none: the page existed and nothing reached it. */}
+          <p className="text-right">
+            <a
+              href="/forgot-password"
+              className="rounded text-sm underline-offset-4 hover:underline"
+              style={{ color: "var(--auth-primary)" }}
+            >
+              Forgot your password?
+            </a>
+          </p>
         </div>
 
         <button
@@ -226,7 +241,7 @@ function LoginForm() {
           className="w-full rounded-[var(--auth-radius)] py-3 font-medium disabled:opacity-50 transition-colors"
           style={{ background: "var(--auth-primary)", color: "var(--auth-primary-fg)" }}
         >
-          {loading ? "Signing in..." : "Sign In"}
+          {loading ? "Signing in" : "Sign in"}
         </button>
       </form>
     </AuthShell>
@@ -249,11 +264,12 @@ func webThemedRegisterPage() string {
 	return `"use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/api-core";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { setWebSessionMarker } from "@/lib/web-session";
+import { afterSignupPath } from "@/lib/after-signup";
 import { PasswordStrength } from "@/components/password-strength";
 
 const inputBase =
@@ -262,6 +278,10 @@ const inputOk = inputBase + " border-[var(--auth-border)] focus:border-[var(--au
 
 export default function RegisterPage() {
   const router = useRouter();
+  // The tier chosen on the pricing page, carried as /register?plan=pro so
+  // that picking one and then signing up is a single decision rather than
+  // two. Absent when somebody came straight here, which is allowed.
+  const plan = useSearchParams()?.get("plan") ?? null;
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -282,7 +302,11 @@ export default function RegisterPage() {
       });
       // v3.31.42: stamp the web-origin marker. See lib/web-session.ts.
       setWebSessionMarker();
-      router.push("/");
+      // Not "/" . Sending a new account back to the marketing page it just
+      // came from is the flow having no end: nothing says the sign-up
+      // worked and there is no way in. afterSignupPath knows what this
+      // project needs next, which with organizations is not the dashboard.
+      router.push(afterSignupPath(plan));
     } catch (err: unknown) {
       setError(getApiErrorMessage(err, "Registration failed"));
     } finally {
@@ -370,7 +394,7 @@ export default function RegisterPage() {
           className="w-full rounded-[var(--auth-radius)] py-3 font-medium disabled:opacity-50 transition-colors"
           style={{ background: "var(--auth-primary)", color: "var(--auth-primary-fg)" }}
         >
-          {loading ? "Creating account..." : "Create Account"}
+          {loading ? "Creating your account" : "Create account"}
         </button>
       </form>
     </AuthShell>

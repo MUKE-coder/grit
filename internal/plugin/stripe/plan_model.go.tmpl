@@ -1,0 +1,73 @@
+package models
+
+import (
+	"time"
+
+	"gorm.io/datatypes"
+	"gorm.io/gorm"
+
+	"{{MODULE}}/internal/ids"
+)
+
+// Plan is a tier on the pricing page.
+//
+// A row rather than a constant, so the pricing page, the sign-up flow and the
+// admin all read the same list, and changing what you sell does not need a
+// deploy. The seeder writes three to start with.
+//
+// A plan is not a subscription. This is the offer; models.Subscription is what
+// somebody bought. The link between them is StripePriceID, which is the only
+// identifier Stripe recognises.
+type Plan struct {
+	ID string `gorm:"primarykey;size:36" json:"id"`
+	// Slug is what the sign-up URL carries, as in /register?plan=pro. Stable:
+	// a link somebody bookmarked or put in an email keeps working.
+	Slug string `gorm:"size:60;uniqueIndex;not null" json:"slug"`
+	Name string `gorm:"size:80;not null" json:"name"`
+	// Tagline is the one line under the name on the pricing card.
+	Tagline string `gorm:"size:200" json:"tagline"`
+	// PriceCents is the amount in the currency's smallest unit, as Stripe
+	// counts. Zero is a free tier, which is the only kind that can be chosen
+	// without the keys being set.
+	PriceCents int64  `gorm:"not null;default:0" json:"price_cents"`
+	Currency   string `gorm:"size:3;not null;default:'usd'" json:"currency"`
+	// Interval is month or year. Ignored when PriceCents is zero.
+	Interval string `gorm:"size:10;not null;default:'month'" json:"interval"`
+	// Features is the list under the price. No omitempty: a plan with no
+	// features must still send [], or the page has nothing to iterate.
+	Features datatypes.JSONSlice[string] `gorm:"type:json" json:"features"`
+	// StripePriceID is the price this tier checks out against, price_... .
+	// Empty on a free tier, and empty on a paid one means the tier is
+	// configured in this app and not yet in Stripe: the pricing page says so
+	// rather than offering a button that cannot work.
+	StripePriceID string `gorm:"size:255" json:"stripe_price_id"`
+	// Highlighted is the one tier the page recommends. One at most; the
+	// seeder picks the middle one, which is the convention for a reason.
+	Highlighted bool `gorm:"not null;default:false" json:"highlighted"`
+	// SortOrder is left to right on the pricing page, cheapest first.
+	SortOrder int  `gorm:"not null;default:0" json:"sort_order"`
+	Active    bool `gorm:"not null;default:true" json:"active"`
+
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// BeforeCreate assigns the ID.
+func (p *Plan) BeforeCreate(tx *gorm.DB) error {
+	if p.ID == "" {
+		p.ID = ids.New()
+	}
+	return nil
+}
+
+// Free reports whether this tier can be taken without paying, which decides
+// whether choosing it goes to Stripe or straight on to the next step.
+func (p Plan) Free() bool {
+	return p.PriceCents == 0
+}
+
+// Sellable reports whether checkout can actually start for this tier. A paid
+// tier with no Stripe price is configured here and not there.
+func (p Plan) Sellable() bool {
+	return p.Free() || p.StripePriceID != ""
+}

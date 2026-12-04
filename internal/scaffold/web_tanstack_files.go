@@ -27,7 +27,7 @@ func writeWebTanStackFiles(root string, opts Options) error {
 		filepath.Join(webRoot, "src", "routes", "_site", "index.tsx"):         siteRouteID(webTanStackIndexRoute(opts)),
 		filepath.Join(webRoot, "src", "routes", "_site", "blog", "index.tsx"): siteRouteID(webTanStackBlogListRoute()),
 		filepath.Join(webRoot, "src", "routes", "_site", "blog", "$slug.tsx"): siteRouteID(webTanStackBlogDetailRoute()),
-		filepath.Join(webRoot, "src", "components", "navbar.tsx"):             nextToTanStack(webNavbar(opts)),
+		filepath.Join(webRoot, "src", "components", "navbar.tsx"):             viteHostNavbar(opts),
 		filepath.Join(webRoot, "src", "lib", "nav-menu.ts"):                   nextToTanStack(webNavMenuConfig(opts, !blogRemoved(root, opts))),
 		filepath.Join(webRoot, "src", "components", "mega-menu.tsx"):          nextToTanStack(webMegaMenu()),
 		filepath.Join(webRoot, "src", "components", "footer.tsx"):             nextToTanStack(webFooter(opts)),

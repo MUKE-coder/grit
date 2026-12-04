@@ -163,7 +163,7 @@ func adminRouteSegments(source map[string]string, adminRoot string) []string {
 // the scaffold actually writes and fails if a route is missing from here, so a new
 // screen cannot quietly link to a page that does not exist.
 var adminRoutePrefixes = []string{
-	"forgot-password", "reset-password", "verify-email", "sign-up",
+	"forgot-password", "reset-password", "verify-email",
 	"resources", "dashboard", "settings", "account", "profile", "callback",
 	"system", "login", "magic-link",
 }

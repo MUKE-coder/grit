@@ -145,7 +145,7 @@ func funcBodyOf(src, signature string) (string, bool) {
 // answers { totp_required: true, pending_token } and the page kept only the
 // flag. So this is the second half of a flow that was already half there.
 func TestTheAcceptPageFinishesTwoFactorSignIn(t *testing.T) {
-	src := mtWebInvitationPage()
+	src := mtWebInvitationPage(mtDefaultOrganizationPath)
 
 	if strings.Contains(src, "cannot be completed on this page") ||
 		strings.Contains(src, "Complete it in the app") {

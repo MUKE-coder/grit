@@ -58,6 +58,7 @@ func webUserMenu() string {
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMe, useLogout } from "@/hooks/use-auth";
+import { signupHref } from "@/lib/after-signup";
 import { ChevronDown, LogOut, User as UserIcon } from "lucide-react";
 // grit:web-org-imports
 
@@ -96,8 +97,8 @@ export function UserMenu() {
           Log in
         </Link>
         <Link
-          href="/register"
-          className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover transition-colors"
+          href={signupHref()}
+          className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
         >
           Sign up
         </Link>

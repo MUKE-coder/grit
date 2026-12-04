@@ -1026,12 +1026,42 @@ import { Menu, X, Github`, 1)
 
 // viteHostNavbar is the navbar the host app ships without auth, which is what the
 // "has this been edited" check compares against as well.
+// viteHostNavbar is the navbar of a Vite web app that hosts the admin panel.
+//
+// It keeps the admin link the Next.js navbar dropped in v3.594.0. There, the
+// link was clutter in a customer's navigation and the landing page lists the
+// panel under Developer links anyway. Here there is no such section and, in a
+// double, the panel is a route inside this very app: take the link out and
+// there is no way into it at all.
 func viteHostNavbar(opts Options) string {
 	if opts.Architecture == ArchSingle {
 		return singleViteNavbar(opts)
 	}
-	return adminHref(nextToTanStack(webNavbar(opts)), opts)
+	nav := adminHref(nextToTanStack(webNavbar(opts)), opts)
+	nav = strings.Replace(nav, viteNavImportsMarker, viteAdminConst+viteNavImportsMarker, 1)
+	return strings.Replace(nav, viteNavDesktopMarker, viteAdminLink+viteNavDesktopMarker, 1)
 }
+
+const (
+	viteNavImportsMarker = "// grit:nav:imports\n"
+	viteNavDesktopMarker = "{/* grit:nav:account-desktop */}"
+)
+
+// viteAdminConst and viteAdminLink are inserted into the generated navbar, so
+// they are TypeScript, not Go.
+const viteAdminConst = `
+// Where the admin panel is. A double has it as a route in this app; a triple
+// runs it on its own port. NEXT_PUBLIC_ADMIN_URL overrides both.
+const ADMIN_URL = import.meta.env.VITE_ADMIN_URL || "{{ADMIN_HREF}}";
+`
+
+const viteAdminLink = `<a
+            href={ADMIN_URL}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg-tertiary px-3 py-1.5 text-sm font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-foreground"
+          >
+            Admin
+          </a>
+          `
 
 // spaAuthBase is what a replaceable file looks like before this command runs.
 //

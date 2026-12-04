@@ -203,7 +203,7 @@ func TestLogoIsStoredUnderThePublicPrefixAndSniffed(t *testing.T) {
 func TestLogoIsVisibleInEverySwitcher(t *testing.T) {
 	for name, src := range map[string]string{
 		"admin":  mtOrganizationSwitcher(),
-		"web":    mtWebOrganizationSwitcher(),
+		"web":    mtWebOrganizationSwitcher(mtDefaultOrganizationPath),
 		"mobile": mtExpoSwitcher(),
 	} {
 		if !strings.Contains(src, "logo_url") {

@@ -121,7 +121,6 @@ import { ADMIN_SESSION_COOKIE, API_SIGNED_IN_COOKIE } from "@/lib/admin-session"
 // the framework's own suite derives this list from the panel's file map.
 const PUBLIC_PATHS = [
   "/login",
-  "/sign-up",
   "/forgot-password",
   "/reset-password",
   "/verify-email",

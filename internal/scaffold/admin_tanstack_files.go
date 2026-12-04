@@ -318,7 +318,6 @@ func adminTanStackFileMap(root string, opts Options) map[string]string {
 		// routes below are thin wrappers that render them. Adding a page here
 		// plus a route below is how you surface a new admin screen.
 		filepath.Join(adminRoot, "src", "pages", "login.tsx"):                    nextToTanStack(adminThemedLoginPage()),
-		filepath.Join(adminRoot, "src", "pages", "sign-up.tsx"):                  nextToTanStack(adminThemedSignUpPage()),
 		filepath.Join(adminRoot, "src", "pages", "forgot-password.tsx"):          nextToTanStack(adminThemedForgotPasswordPage()),
 		filepath.Join(adminRoot, "src", "pages", "verify-email.tsx"):             nextToTanStack(adminVerifyEmailPage()),
 		filepath.Join(adminRoot, "src", "pages", "reset-password.tsx"):           nextToTanStack(adminThemedResetPasswordPage()),
@@ -359,7 +358,6 @@ func adminTanStackFileMap(root string, opts Options) map[string]string {
 		filepath.Join(adminRoot, "src", "routes", "_auth.tsx"):                                     adminTanStackAuthLayout(),
 		filepath.Join(adminRoot, "src", "routes", "_auth", "login.tsx"):                            adminTanStackPageRoute("/_auth/login", "@/pages/login"),
 		filepath.Join(adminRoot, "src", "routes", "_auth", "magic-link.tsx"):                       adminTanStackPageRoute("/_auth/magic-link", "@/pages/magic-link"),
-		filepath.Join(adminRoot, "src", "routes", "_auth", "sign-up.tsx"):                          adminTanStackPageRoute("/_auth/sign-up", "@/pages/sign-up"),
 		filepath.Join(adminRoot, "src", "routes", "_auth", "forgot-password.tsx"):                  adminTanStackPageRoute("/_auth/forgot-password", "@/pages/forgot-password"),
 		filepath.Join(adminRoot, "src", "routes", "_auth", "verify-email.tsx"):                     adminTanStackPageRoute("/_auth/verify-email", "@/pages/verify-email"),
 		filepath.Join(adminRoot, "src", "routes", "_auth", "reset-password.tsx"):                   adminTanStackPageRoute("/_auth/reset-password", "@/pages/reset-password"),

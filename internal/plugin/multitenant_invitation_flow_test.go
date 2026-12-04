@@ -81,7 +81,7 @@ func TestAcceptingIsIdempotentForAMemberAndExplicitForAnotherEmail(t *testing.T)
 }
 
 func TestInvitationPageOffersEveryWayIn(t *testing.T) {
-	src := mtWebInvitationPage()
+	src := mtWebInvitationPage(mtDefaultOrganizationPath)
 
 	for _, want := range []string{
 		`"/api/organization-invitations/preview"`,

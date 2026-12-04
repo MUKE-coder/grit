@@ -23,6 +23,45 @@ Also worth knowing:
 ---
 
 
+## v3.594.0 - December 4, 2026
+
+### Signing up for a SaaS project now goes somewhere
+
+A `--saas` project had every piece of a sign-up and no flow through them. Registering pushed to `/`, so creating an account put you back on the marketing page you had just left with nothing to show it had worked. `grit seed` made a platform administrator and four demo users and no organisation, so the first customer-facing screen in a tenant-scoped project answered 400, correctly, because a scoped query refuses to run without a scope. The navbar offered "Create or join an organization" and that link was a 404: the page is at `/account/organization` and the link pointed at `/organization`, with a comment above it asserting the two were the same URL. The invitation page carried the same broken link.
+
+There is a flow now, and it is the one a SaaS has: the landing page, the pricing page, the register form, organisation setup, the dashboard. **Sign up** goes to `/pricing` when the project has billing and straight to `/register` when it does not. Choosing a tier carries its slug through sign-up as `/register?plan=pro`. A new account lands on organisation setup, one field and one button, and whoever creates the organisation owns it and can invite the rest. Then the dashboard, which is a first-run screen reading real state rather than a wall of invented metrics.
+
+Three tiers come from a new `plans` table, seeded free, pro and business, listed at `GET /api/v1/plans` and editable in the admin, so changing what you sell is not a deploy. A paid tier with no Stripe price says so instead of offering a button that fails on the other side. `grit seed` also creates a demo organisation now, owned by jane@example.com with two members, and deliberately does not put the administrator in it.
+
+Where a new account goes is one small module, `lib/after-signup.ts`, with two lists in it. The multitenant plugin injects organisation setup into one and the Stripe plugin injects the pricing page into the other, so neither the register page nor the navbar has to know what the project has installed.
+
+### A dashboard, and not one invented figure on it
+
+The screen at the end of sign-up was a checklist and a dashed box. Honest, and it looked like a placeholder, because it was one. The thing it was avoiding is real: a dashboard of fabricated revenue and a chart of users nobody has makes a product look like a demo, and every bit of it has to be deleted before the app can tell the truth.
+
+The answer was not fewer things on the screen. It is a real layout whose every value is read from something the project knows. Four tiles: whether the email is confirmed, how far the profile has got, how many people are in the organisation, and which plan is being paid for. A setup card with a progress bar while anything is outstanding, and it goes away when nothing is. A panel listing the team with a way to invite somebody. Then the marked space for the product, with the rest of the page already fitted around it.
+
+The last two of those are not the scaffold's: the dashboard leaves `{/* grit:dashboard-stats */}` and `{/* grit:dashboard-panels */}`, and the multitenant and Stripe plugins inject their own cards into them. Both cards are built from `components/dashboard/stat-tile.tsx` and `components/dashboard/panel.tsx`, so yours will match without copying any padding. A test reads the markers out of the scaffold and the injections out of the plugins and holds them against each other, because an injection whose marker has moved is skipped in silence.
+
+Also fixed, on the way: the signed-in area scrolled sideways on a phone. Its section bar had `overflow-x-auto` and the column around it had no `min-width`, so the bar grew the page to its own content width instead of scrolling inside it. And the web app's sign-in screen had no "Forgot your password?" link: the page existed, and nothing on the site reached it.
+
+### The customer's sign-in screen is the customer's
+
+`apps/web` was given the admin panel's eight themed auth shells, copied file for file. Somebody signing up for the product met a purple split screen reading "Manage everything in one place. The admin dashboard for your application", with "Built with Grit" in the corner: three sentences, none of them addressed to them, on the page where the product asks for a password. The web app now has one shell of its own, a single card in the middle of a quiet page in the web app's own tokens. One file rather than eight, and no dispatcher to keep in step.
+
+The marketing navbar lost Grit's docs link, Grit's GitHub icon and the Admin button, and the footer lost the two links to Grit. A visitor to your product has no use for any of them, and the landing page already lists the admin panel under Developer links in development. A Vite app that hosts the panel keeps its link, because for a `--double` the panel is a route inside that same app and there is no other way in. The organisation switcher moved out of the marketing navbar into the signed-in shell, where there is something for it to act on; on the landing page it asked the API for a list before anybody had signed in and got a 401 for it.
+
+The landing page of a `--saas` project opens on what a customer does rather than on a tour of the framework: Get started and Sign in, and a list of what the project actually ships, written from the answers given to `grit new` so that none of it is a promise somebody has to keep. A project without customers keeps the tour, which is the right first screen when the only visitor is the person who ran the command.
+
+### The operator console has no sign-up page
+
+The admin panel shipped a public `/sign-up` that made an ordinary account on the system the operators run. It is gone, with the route, the folder, the edge gate's entry for it and the link to it from the login card. An account on the console arrives by seed or by invitation.
+
+Also fixed: `/dashboard` and `/onboarding` are in the web app's `PROTECTED_PATHS`, where `/dashboard` had been sitting commented out, and a signed-in visitor who opens the login form is sent to the dashboard rather than to `/account`.
+
+On an existing project: `grit upgrade`.
+
+
 ## v3.593.0 - December 4, 2026
 
 ### A subscription settles without a webhook

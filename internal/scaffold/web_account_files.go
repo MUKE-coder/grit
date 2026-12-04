@@ -32,10 +32,11 @@ func webAccountLayout(opts Options) string {
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, LogOut, User as UserIcon } from "lucide-react";
+import { LayoutDashboard, LogOut, UserCircle, User as UserIcon } from "lucide-react";
 // grit:nav-icons
 import { ProtectedWebRoute } from "@/components/ProtectedWebRoute";
 import { useMe, useLogout } from "@/hooks/use-auth";
+// grit:app-imports
 
 // The signed-in customer area. Anything under app/(app) renders inside this: a
 // sidebar, a header that says who is signed in, and none of the marketing chrome.
@@ -51,7 +52,8 @@ import { useMe, useLogout } from "@/hooks/use-auth";
 // screen will have no way in from the sidebar. Everything you add by hand can
 // go anywhere in the array.
 const NAV = [
-  { href: "/account", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/account", label: "Account", icon: UserCircle },
   { href: "/account/profile", label: "Profile", icon: UserIcon },
   // grit:nav
 ];
@@ -83,7 +85,7 @@ export default function AccountLayout({
         key={item.href}
         href={item.href}
         className={
-          "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors " +
+          "flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm transition-colors " +
           (active
             ? "bg-accent/10 font-medium text-accent"
             : "text-text-secondary hover:bg-bg-hover hover:text-foreground")
@@ -121,16 +123,20 @@ export default function AccountLayout({
           </div>
         </aside>
 
-        <div className="flex min-h-screen flex-1 flex-col">
+        <div className="flex min-h-screen min-w-0 flex-1 flex-col">
           {/* Header */}
           <header className="flex h-20 items-center justify-between border-b border-border bg-background px-6">
             <div className="min-w-0">
+              {/* Who is signed in, not a greeting: the page under this one
+                  greets them, and reading it twice is reading it once too
+                  often. */}
               <p className="truncate text-sm font-semibold text-foreground">
-                Welcome, {user?.first_name || user?.email || "there"}
+                {[user?.first_name, user?.last_name].filter(Boolean).join(" ") || user?.email || "Signed in"}
               </p>
               <p className="truncate text-xs text-text-secondary">{user?.email}</p>
             </div>
             <div className="flex items-center gap-3">
+              {/* grit:app-header */}
               <Link
                 href="/"
                 className="hidden text-sm text-text-secondary transition-colors hover:text-foreground sm:block"
@@ -149,7 +155,7 @@ export default function AccountLayout({
             <button
               type="button"
               onClick={() => logout.mutate()}
-              className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-text-secondary"
+              className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm text-text-secondary"
             >
               <LogOut className="h-4.5 w-4.5" />
               Sign out
@@ -157,7 +163,7 @@ export default function AccountLayout({
           </nav>
 
           <main className="flex-1 px-6 py-8 lg:px-10">
-            <div className="mx-auto max-w-4xl">{children}</div>
+            <div className="mx-auto max-w-5xl">{children}</div>
           </main>
         </div>
       </div>

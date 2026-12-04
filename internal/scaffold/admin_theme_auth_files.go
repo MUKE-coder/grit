@@ -275,12 +275,14 @@ func adminAtlasAuthShell() string {
             </>
           )}
 
-          <p className="text-center text-sm" style={{ color: t.muted }}>
-            {sw.hint}{" "}
-            <Link href={sw.href} className="font-medium" style={{ color: t.primary }}>
-              {sw.label}
-            </Link>
-          </p>
+          {sw.href ? (
+            <p className="text-center text-sm" style={{ color: t.muted }}>
+              {sw.hint}{" "}
+              <Link href={sw.href} className="font-medium" style={{ color: t.primary }}>
+                {sw.label}
+              </Link>
+            </p>
+          ) : null}
         </div>
       </main>
     </div>
@@ -329,12 +331,14 @@ func adminAuroraAuthShell() string {
           </>
         )}
 
-        <p className="text-center text-sm" style={{ color: t.muted }}>
-          {sw.hint}{" "}
-          <Link href={sw.href} className="font-medium" style={{ color: t.primary }}>
-            {sw.label}
-          </Link>
-        </p>
+        {sw.href ? (
+          <p className="text-center text-sm" style={{ color: t.muted }}>
+            {sw.hint}{" "}
+            <Link href={sw.href} className="font-medium" style={{ color: t.primary }}>
+              {sw.label}
+            </Link>
+          </p>
+        ) : null}
       </div>
     </div>
   );
@@ -368,7 +372,11 @@ interface Props {
 }
 
 const switchLinks: Record<AuthMode, { hint: string; href: string; label: string }> = {
-  "login":    { hint: "New here?", href: "/sign-up",          label: "Create an account" },
+  // The operator console has no sign-up. An account here arrives by seed
+  // or by invitation, never by somebody finding the page: customers sign
+  // up on the product side, which is a different app. An empty href makes
+  // the footer render nothing.
+  "login":    { hint: "", href: "", label: "" },
   "sign-up":  { hint: "Already signed up?", href: "/login",   label: "Log in" },
   "forgot":   { hint: "Got it back?", href: "/login",         label: "Back to sign in" },
   "reset":    { hint: "Got it back?", href: "/login",         label: "Back to sign in" },
@@ -429,12 +437,14 @@ export function PulseAuthShell({ theme, mode, title, subtitle, children, errorMe
             </>
           )}
 
-          <p className="text-center text-sm" style={{ color: t.muted }}>
-            {sw.hint}{" "}
-            <Link href={sw.href} className="font-medium" style={{ color: t.fg, textDecoration: "underline" }}>
-              {sw.label}
-            </Link>
-          </p>
+          {sw.href ? (
+            <p className="text-center text-sm" style={{ color: t.muted }}>
+              {sw.hint}{" "}
+              <Link href={sw.href} className="font-medium" style={{ color: t.fg, textDecoration: "underline" }}>
+                {sw.label}
+              </Link>
+            </p>
+          ) : null}
         </div>
       </div>
 
