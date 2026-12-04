@@ -37,7 +37,7 @@ import (
 	"github.com/MUKE-coder/grit/v3/internal/ui"
 )
 
-var version = "3.587.0"
+var version = "3.588.0"
 
 // usageError marks the errors where showing usage is the helpful thing: an
 // unknown flag, a missing argument. Everything else is a runtime failure, and
@@ -193,7 +193,8 @@ func newCmd() *cobra.Command {
 	// New architecture/frontend flags
 	var archFlag, frontendFlag, style, theme, dbProvider, storageDriver string
 	var inPlace, force, includeDesktop, withI18n, withMultitenant bool
-	var saas, saasOrgs, saasBilling bool
+	var saas, saasOrgs, saasBilling, noSaaS bool
+	var noInstall bool
 
 	// Legacy flags (backward compatibility)
 	var apiOnly, includeExpo, mobileOnly, full, adminOnly bool
@@ -232,8 +233,14 @@ func newCmd() *cobra.Command {
 				InPlace:        inPlace,
 				Force:          force,
 				IncludeDesktop: includeDesktop,
-				SaaS:           saas,
-				Version:        version, // inject the current CLI version into scaffolded files
+				// The flags are the starting point. A prompt may change any of
+				// the three below, and everything downstream reads opts, so
+				// the answer cannot be recorded in grit.json while the
+				// installs that act on it test something else.
+				SaaS:              saas,
+				SaaSOrganizations: saasOrgs,
+				SaaSBilling:       saasBilling,
+				Version:           version, // inject the current CLI version into scaffolded files
 				// Legacy flags
 				APIOnly:     apiOnly,
 				AdminOnly:   adminOnly,
@@ -322,6 +329,28 @@ func newCmd() *cobra.Command {
 
 			// Final normalization (sets defaults for anything still empty)
 			opts.Normalize()
+
+			// The product question, for the project whose stack came from
+			// flags.
+			//
+			// The picker above is all-or-nothing on purpose: one shape flag
+			// means somebody has decided, and five more lists would be in
+			// their way. That reasoning covers the stack and does not cover
+			// this, so `grit new my-app --triple` answered "no customers" on
+			// their behalf and recorded it in grit.json.
+			//
+			// Nothing is asked twice: the picker already asked, and a flag is
+			// an answer.
+			if anyFlagSet {
+				given := prompt.SaaSQuestions{
+					App:           cmd.Flags().Changed("saas"),
+					Organizations: cmd.Flags().Changed("saas-organizations"),
+					Billing:       cmd.Flags().Changed("saas-billing"),
+				}
+				if err := askAboutCustomers(&opts, given, noSaaS); err != nil {
+					return err
+				}
+			}
 
 			if err := opts.ValidateDBProvider(); err != nil {
 				return err
@@ -416,7 +445,7 @@ func newCmd() *cobra.Command {
 			if inPlace {
 				saasRoot = "."
 			}
-			if saas {
+			if opts.SaaS {
 				if err := installCustomerArea(saasRoot, opts); err != nil {
 					color.Red("\n  Error adding the customer area: %v\n", err)
 					return err
@@ -429,7 +458,7 @@ func newCmd() *cobra.Command {
 			//
 			// --saas asks the same question its own way, and either answer
 			// arrives here: one install, not two that can drift.
-			if withMultitenant || saasOrgs {
+			if withMultitenant || opts.SaaSOrganizations {
 				if err := installMultitenantAt(saasRoot); err != nil {
 					color.Red("\n  Error adding multi-tenancy: %v\n", err)
 					return err
@@ -438,10 +467,33 @@ func newCmd() *cobra.Command {
 
 			// And what a customer pays with, last, so its screen lands inside
 			// the area and beside the organization it belongs to.
-			if saas && saasBilling {
+			if opts.SaaS && opts.SaaSBilling {
 				if err := installPluginAt(saasRoot, "stripe"); err != nil {
 					color.Red("\n  Error adding billing: %v\n", err)
 					return err
+				}
+			}
+
+			projectRoot := projectName
+			if inPlace {
+				projectRoot = "."
+			}
+
+			// Frontend dependencies, so the thing handed back is a project
+			// that runs rather than one that needs a command first.
+			//
+			// After the plugins and not before them: --saas installs two, and
+			// each adds packages to a package.json. Installed any earlier,
+			// the Stripe packages would be the ones missing, which is the
+			// half nobody notices until the billing page is blank.
+			depsInstalled := false
+			if opts.ShouldIncludeFrontend() {
+				if noInstall {
+					fmt.Println()
+					fmt.Println(ui.WarningLine("Dependencies skipped",
+						"--no-install: run pnpm install before grit start"))
+				} else {
+					depsInstalled = installFrontendDeps(cmd.Context(), projectRoot)
 				}
 			}
 
@@ -449,16 +501,12 @@ func newCmd() *cobra.Command {
 			// now that the scaffold is on disk. Without this the routes screen
 			// has no access column on a brand new project, which is the first
 			// place anyone would look at it.
-			projectRoot := projectName
-			if inPlace {
-				projectRoot = "."
-			}
 			if _, err := accessgen.Generate(projectRoot); err != nil {
 				color.Yellow("  ! the access table could not be written: %v\n", err)
 				color.Yellow("    the project is fine; `grit doctor` has the detail\n")
 			}
 
-			printSuccess(projectName, opts, time.Since(started))
+			printSuccess(projectName, opts, time.Since(started), depsInstalled)
 			return nil
 		},
 	}
@@ -488,6 +536,10 @@ func newCmd() *cobra.Command {
 			"(apps/web/app/(app), sign-in, guards), records saas in grit.json so a resource "+
 			"generated with --owned-by gets a customer screen as well as an admin one, and asks "+
 			"whether you need organizations and billing")
+	cmd.Flags().BoolVar(&noSaaS, "no-saas", false,
+		"Operators only: skip the question about customers, for a script that wants no customer area")
+	cmd.Flags().BoolVar(&noInstall, "no-install", false,
+		"Do not run pnpm install after scaffolding")
 	cmd.Flags().BoolVar(&saasOrgs, "saas-organizations", false,
 		"With --saas: customers belong to organizations. Installs the multitenant plugin "+
 			"and skips the question")
@@ -3060,7 +3112,7 @@ func printHeader(command string, meta ...string) {
 // The shape is from the style guide: a result line carrying the facts, a
 // command column with muted comments beside it, and one faint rule above the
 // URL table and nowhere else.
-func printSuccess(name string, opts scaffold.Options, took time.Duration) {
+func printSuccess(name string, opts scaffold.Options, took time.Duration, depsInstalled bool) {
 	fmt.Println()
 
 	// What it is, in the detail rather than in six lines of prose.
@@ -3098,7 +3150,9 @@ func printSuccess(name string, opts scaffold.Options, took time.Duration) {
 		// sqlite there is no server, and the line was a detour.
 		steps = append(steps, step{"docker compose up -d", "Postgres, Redis, MinIO, Mailhog"})
 	}
-	if opts.Architecture != scaffold.ArchAPI {
+	// Only when it is still to do. Printing it after it has just run is how
+	// somebody comes to believe a command did not work.
+	if opts.ShouldIncludeFrontend() && !depsInstalled {
 		steps = append(steps, step{"pnpm install", "frontend deps, one time"})
 	}
 	steps = append(steps,

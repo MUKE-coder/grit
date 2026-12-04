@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -183,9 +184,89 @@ func (s *Subscriptions) Portal(ctx context.Context, sc Scope, returnURL string) 
 	return session.URL, nil
 }
 
+// WebhooksConfigured reports whether Stripe is going to tell us when
+// something changes.
+//
+// The one thing that decides it is whether there is a secret to verify events
+// with: an endpoint without one refuses every event it receives, so a project
+// that has not set this is a project where no event will ever be applied,
+// whatever is configured in the Stripe dashboard.
+func WebhooksConfigured() bool {
+	return strings.TrimSpace(os.Getenv("STRIPE_WEBHOOK_SECRET")) != ""
+}
+
+// syncWindow is the most often a subscription is read back from Stripe when
+// there are no webhooks. A billing page that polls costs one call a minute,
+// not one a request.
+const syncWindow = time.Minute
+
+// stale reports whether the recorded state is a guess rather than evidence.
+//
+// Only ever true without webhooks, and then only at the one moment a
+// subscription changes on its own: the end of the period Stripe last told us
+// about. Before that, nothing can have happened. After it, the renewal has
+// either gone through or not, the card has either worked or not, and a
+// cancellation made in the billing portal has either taken effect or not, and
+// the row says none of it.
+//
+// A subscription that has already ended is never re-read. It is finished, and
+// what Stripe says about it next cannot change what the app grants.
+func (s *Subscriptions) stale(row models.Subscription) bool {
+	if s.Stripe == nil || row.SubscriptionID == "" || WebhooksConfigured() {
+		return false
+	}
+	if !row.Entitled() {
+		return false
+	}
+	if time.Since(row.UpdatedAt) < syncWindow {
+		return false
+	}
+	// No period end at all is a checkout that never completed, and the thing
+	// worth knowing about it is whether it has since.
+	return row.CurrentPeriodEnd == nil || !time.Now().Before(*row.CurrentPeriodEnd)
+}
+
 // Current is the subscription that decides what this account may do: the live
 // one, or the most recent if none is live.
+//
+// Where there are no webhooks it reads back from Stripe first, when and only
+// when the recorded state has stopped being evidence. Every caller gets that,
+// including Entitled, which is the one the rest of the app asks: a project
+// running on a publishable key and a secret key alone has to be able to answer
+// "is this account still paying" correctly, and the alternative was answering
+// it from a row that nothing was going to update.
 func (s *Subscriptions) Current(ctx context.Context, sc Scope) (models.Subscription, error) {
+	current, err := s.recorded(ctx, sc)
+	if err != nil || !s.stale(current) {
+		return current, err
+	}
+
+	incoming, err := s.Stripe.GetSubscription(ctx, current.SubscriptionID)
+	if err != nil {
+		var provider *ProviderError
+		if !errors.As(err, &provider) || provider.Status != http.StatusNotFound {
+			// Stripe being unreachable is not a reason to answer wrongly: the
+			// recorded state was true when it was written, and a billing page
+			// that fails is worse than one a minute behind.
+			return current, nil
+		}
+		// Gone from Stripe, which happens when a subscription is deleted
+		// outright rather than cancelled. Treated as ended, because the one
+		// thing it certainly is not is live.
+		incoming = Subscription{
+			ID:         current.SubscriptionID,
+			CustomerID: current.CustomerID,
+			Status:     models.SubscriptionCanceled,
+		}
+	}
+	if err := s.apply(ctx, incoming); err != nil {
+		return models.Subscription{}, err
+	}
+	return s.recorded(ctx, sc)
+}
+
+// recorded is the subscription as this project has it, with no network call.
+func (s *Subscriptions) recorded(ctx context.Context, sc Scope) (models.Subscription, error) {
 	var rows []models.Subscription
 	if err := sc.Apply(s.DB.WithContext(ctx).Model(&models.Subscription{})).
 		Order("created_at DESC").Find(&rows).Error; err != nil {

@@ -154,7 +154,21 @@ func newProjectForm(
 		return *arch == "full" || a == scaffold.ArchSingle || a == scaffold.ArchDouble || a == scaffold.ArchTriple
 	}
 
-	return huh.NewForm(
+	// Where a customer area actually gets written: apps/web, which is the
+	// double and the triple.
+	//
+	// Not every shape with a frontend. An API or a mobile backend can have
+	// customers and has no browser to sign into, and a single app's frontend
+	// is the SPA inside the binary rather than apps/web, so --saas there
+	// records the bit in grit.json and prints a warning. The question was
+	// asked anyway, which is how somebody comes to answer yes and get a
+	// yellow line instead of a sign-in page.
+	hasCustomerArea := func() bool {
+		a := scaffold.Architecture(*arch)
+		return *arch == "full" || a == scaffold.ArchDouble || a == scaffold.ArchTriple
+	}
+
+	groups := []*huh.Group{
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Key("arch").
@@ -254,17 +268,36 @@ func newProjectForm(
 				Options(storageOptions()...).
 				Value(storage),
 		).WithHideFunc(func() bool { return opts.StorageDriver != "" }),
+	}
 
-		// Who the app is for.
-		//
-		// Asked last, because it is the only question whose answer is about
-		// the product rather than the stack, and because the two that follow
-		// it only make sense once it has been answered.
-		//
-		// Hidden for a shape with no browser to sign into. An API or a mobile
-		// backend can have customers, but the customer area this turns on is
-		// apps/web, and offering it where it cannot be written is a promise
-		// the scaffold then breaks.
+	// The product questions last, because they are the only ones whose answer
+	// is about what is being built rather than what it is built with.
+	groups = append(groups, saasGroups(saas, orgs, billing,
+		func() bool { return !hasCustomerArea() },
+		func() bool { return !*saas || !hasCustomerArea() },
+		func() bool { return !*saas || !hasCustomerArea() },
+	)...)
+
+	return huh.NewForm(groups...)
+}
+
+// saasGroups is the three questions about the product: whether the app has
+// customers at all, and the two that only mean anything once it has.
+//
+// Built here rather than inline so the standalone run gets the same wording
+// as the full picker. `grit new my-app --triple` used to skip every question,
+// the product one included, because a single shape flag turned the picker
+// off: the shape of the monorepo decided whether the app had customers. Two
+// copies of these three questions would have drifted by the second edit.
+//
+// Each group takes its own hide predicate, because the two callers hide them
+// for different reasons: the picker because the chosen shape has no browser to
+// sign into, the standalone run because a flag already answered.
+func saasGroups(
+	saas, orgs, billing *bool,
+	hideApp, hideOrgs, hideBilling func() bool,
+) []*huh.Group {
+	return []*huh.Group{
 		huh.NewGroup(
 			huh.NewConfirm().
 				Key("saas").
@@ -273,7 +306,7 @@ func newProjectForm(
 				Affirmative("Yes, customers sign in").
 				Negative("No, operators only").
 				Value(saas),
-		).WithHideFunc(func() bool { return !needsFrontend() }),
+		).WithHideFunc(hideApp),
 
 		huh.NewGroup(
 			huh.NewConfirm().
@@ -283,18 +316,60 @@ func newProjectForm(
 				Affirmative("Yes, organizations").
 				Negative("No, one account each").
 				Value(orgs),
-		).WithHideFunc(func() bool { return !*saas || !needsFrontend() }),
+		).WithHideFunc(hideOrgs),
 
 		huh.NewGroup(
 			huh.NewConfirm().
 				Key("saas-billing").
 				Title("Do you charge them?").
-				Description("Stripe: server-priced checkout, the hosted billing portal, and webhooks\nthat settle it. Billing belongs to the organization when there is one.").
+				Description("Stripe: server-priced checkout and the hosted billing portal. Webhooks\nif you have them, the API read if you do not. Billing belongs to the\norganization when there is one.").
 				Affirmative("Yes, take payments").
 				Negative("Not yet").
 				Value(billing),
-		).WithHideFunc(func() bool { return !*saas || !needsFrontend() }),
-	)
+		).WithHideFunc(hideBilling),
+	}
+}
+
+// SaaSQuestions is which of the three still need asking: the ones no flag
+// answered.
+type SaaSQuestions struct {
+	App           bool
+	Organizations bool
+	Billing       bool
+}
+
+// Any reports whether there is anything to ask.
+func (q SaaSQuestions) Any() bool { return q.App || q.Organizations || q.Billing }
+
+// RunSaaSPrompt asks only the product questions, for the project whose stack
+// came from flags.
+//
+// `grit new my-app --triple --next` is a complete answer about the stack and
+// no answer at all about the product, and the scaffold needs both: --saas
+// decides whether a resource generated with --owned-by user gets a customer
+// screen, which is a decision that is expensive to reverse later. Asking is
+// better than defaulting to no.
+func RunSaaSPrompt(opts *scaffold.Options, ask SaaSQuestions) error {
+	if !ask.Any() {
+		return nil
+	}
+	saas, orgs, billing := opts.SaaS, opts.SaaSOrganizations, opts.SaaSBilling
+
+	form := huh.NewForm(saasGroups(&saas, &orgs, &billing,
+		func() bool { return !ask.App },
+		func() bool { return !saas || !ask.Organizations },
+		func() bool { return !saas || !ask.Billing },
+	)...)
+
+	if err := ui.RunForm(form); err != nil {
+		return err
+	}
+
+	opts.SaaS, opts.SaaSOrganizations, opts.SaaSBilling = saas, orgs, billing
+	if !saas {
+		opts.SaaSOrganizations, opts.SaaSBilling = false, false
+	}
+	return nil
 }
 
 // mark appends the recommended suffix when this option is the recommended one.

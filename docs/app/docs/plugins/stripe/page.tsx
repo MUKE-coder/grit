@@ -20,9 +20,9 @@ const STEPS: PluginStep[] = [
     then: 'Writes the checkout handlers, the webhook endpoint and the models behind them.',
   },
   {
-    title: 'Put the keys in the environment',
-    run: 'STRIPE_SECRET_KEY=sk_test_...\nSTRIPE_WEBHOOK_SECRET=whsec_...',
-    then: 'Test keys to begin with. The webhook secret is not optional: without it the endpoint cannot tell a real Stripe event from anybody who found the URL.',
+    title: 'Paste your two test keys',
+    run: 'STRIPE_SECRET_KEY=sk_test_...\nNEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...',
+    then: 'The install writes both lines into .env, empty, with a comment above each. Take the pair from dashboard.stripe.com/test/apikeys. That is everything payments needs.',
   },
   {
     title: 'Run the migration',
@@ -30,12 +30,12 @@ const STEPS: PluginStep[] = [
     then: 'Payments and processed event ids are rows. The second table is what makes a redelivered webhook harmless.',
   },
   {
-    title: 'Forward webhooks to your machine',
-    run: 'stripe listen --forward-to localhost:8080/api/v1/stripe/webhook',
-    then: 'Stripe cannot reach localhost on its own. Most of the time a checkout "works but nothing happens" in development, this is why.',
+    title: 'Optional: forward webhooks to your machine',
+    run: 'stripe listen --forward-to localhost:8080/webhooks/stripe',
+    then: 'Prints a whsec_... to put in STRIPE_WEBHOOK_SECRET, which .env carries commented out. Skip it and payments still work: the return page asks Stripe how it went. Note the path, which is /webhooks/stripe and not under /api.',
   },
   {
-    title: 'Take a payment and then replay it',
+    title: 'With webhooks on, take a payment and then replay it',
     run: 'stripe trigger payment_intent.succeeded',
     then: 'Run it twice. The second delivery must change nothing: Stripe redelivers on its own schedule, and a handler that is not idempotent double-charges or double-ships the first time that happens in production.',
   },
@@ -66,10 +66,53 @@ grit migrate
 pnpm install`} />
 
           <p className="mb-4 mt-4 leading-relaxed text-muted-foreground">
-            Then set the keys from the Stripe dashboard: <code>STRIPE_SECRET_KEY</code> and{' '}
-            <code>STRIPE_WEBHOOK_SECRET</code> for the API, <code>NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY</code> for the
-            web app. Without a secret key the payment routes answer <code>PAYMENTS_UNAVAILABLE</code> rather than
-            failing somewhere less obvious. On a project made before v3.311.0, run <code>grit upgrade</code> first.
+            The install writes four settings into the project&apos;s <code>.env</code> and{' '}
+            <code>.env.example</code>, empty, each under a comment saying what it is. Paste a test pair from the
+            Stripe dashboard into <code>STRIPE_SECRET_KEY</code> and{' '}
+            <code>NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY</code> and you are taking payments. Without a secret key the
+            payment routes answer <code>PAYMENTS_UNAVAILABLE</code> rather than failing somewhere less obvious. On a
+            project made before v3.311.0, run <code>grit upgrade</code> first.
+          </p>
+
+          <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">Webhooks are optional</h2>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            Two keys are enough, and that is a supported way to run this rather than a degraded one. The difference
+            is only where the app learns what happened.
+          </p>
+          <div className="mb-4 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-left">
+                  <th className="py-2 pr-4 font-medium text-foreground">Without a webhook secret</th>
+                  <th className="py-2 font-medium text-foreground">With one</th>
+                </tr>
+              </thead>
+              <tbody className="text-muted-foreground">
+                <tr className="border-b border-border/50">
+                  <td className="py-2 pr-4">
+                    The page Stripe returns to calls <code>refresh</code>, which reads the payment or the checkout
+                    session back with the secret key and records what Stripe says.
+                  </td>
+                  <td className="py-2">The event arrives the moment it happens, and settles it with no page open.</td>
+                </tr>
+                <tr>
+                  <td className="py-2 pr-4">
+                    A subscription is re-read at the one moment it can change on its own: the end of the period
+                    Stripe last named. Before that, nothing can have happened; after it, the renewal, the failed card
+                    or the cancellation made in the billing portal has, and the row is a guess.
+                  </td>
+                  <td className="py-2">
+                    None of that reading happens: the events are the better answer, so the row is never stale and
+                    there is nothing to re-read.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            So: skip the secret while you are building, and set it before you take real money, because a deployment
+            has somewhere for Stripe to send events and an event is always sooner than the next page load. Either
+            way, Stripe&apos;s word is what marks a payment paid. Never the browser&apos;s.
           </p>
 
           <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">Start a payment from your own handler</h2>
@@ -250,7 +293,8 @@ const { data } = useSubscription();   // { subscription, entitled }
                   <td className="py-2 pr-4 font-mono text-xs">POST /webhooks/stripe</td>
                   <td className="py-2">
                     Stripe&apos;s events, verified with <code>STRIPE_WEBHOOK_SECRET</code> and stored once per event
-                    id. Settles payments, cancellations and refunds.
+                    id. Settles payments, cancellations and refunds. Unset the secret and every event is refused,
+                    which is why it is the one thing that decides whether this endpoint counts.
                   </td>
                 </tr>
                 <tr className="border-b border-border/50">

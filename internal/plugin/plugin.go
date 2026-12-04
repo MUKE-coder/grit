@@ -102,6 +102,11 @@ type Plugin struct {
 	GoDeps   []Dependency
 	NodeDeps []Dependency
 
+	// EnvVars are the settings the plugin's code reads, appended to the
+	// project's .env and .env.example with a comment saying where each value
+	// comes from. A key already in the file is left alone.
+	EnvVars []EnvVar
+
 	// NextSteps are printed after a successful install — migrations to run,
 	// env vars to set, and so on.
 	NextSteps []string

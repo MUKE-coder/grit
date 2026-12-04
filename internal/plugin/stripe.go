@@ -36,18 +36,20 @@ var stripeTemplates embed.FS
 func stripePlugin() Plugin {
 	return Plugin{
 		Name:    "stripe",
-		Version: "1.2.0",
-		Summary: "Stripe payments and subscriptions: server-priced checkout, hosted billing, webhook-settled, refunds",
+		Version: "1.3.0",
+		Summary: "Stripe payments and subscriptions: server-priced checkout, hosted billing, refunds. A publishable key and a secret key are enough; webhooks are optional",
 		Description: `Takes money through Stripe without trusting the browser with the price.
 
   • payments.Service.Create(Checkout{UserID, Reference, Amount, Currency}) from
     your own checkout handler starts a PaymentIntent and answers the client
     secret; reloading the checkout reuses it, a changed basket cancels it
+  • POST /payments/:id/refresh asks Stripe how the payment stands and records
+    the answer, which is what settles a payment when there are no webhooks:
+    the return page the customer lands on calls it
   • POST /webhooks/stripe (verified with STRIPE_WEBHOOK_SECRET, deduplicated
-    by event id) settles it; OnSucceeded marks your order paid, once, in the
-    same transaction
-  • POST /payments/:id/refresh checks with Stripe, so the return page works
-    where no webhook reaches the API, such as on a laptop
+    by event id) settles it the moment it happens, for a deployment that has
+    somewhere for Stripe to send events; OnSucceeded marks your order paid,
+    once, in the same transaction
   • GET /admin/payments and POST /admin/payments/:id/refund for the admin
   • <StripeCheckout> and <PaymentResult> for the web app, in the app's
     colours; card details go from the browser to Stripe, never to the API
@@ -57,6 +59,14 @@ func stripePlugin() Plugin {
     and OnActive/OnEnded grant and take away what it buys
   • A failed renewal keeps access while Stripe retries the card, and ends it
     when Stripe gives up: past_due is entitled, unpaid is not
+
+Webhooks are optional, and that is a supported way to run this rather than a
+degraded one. Set a publishable key and a secret key and everything works: the
+return page reads the payment or the checkout session back from Stripe, and a
+subscription is re-read at the one moment it can change on its own, which is
+the end of the period Stripe last named. Set STRIPE_WEBHOOK_SECRET as well and
+none of that reading happens, because the events are the better answer and
+they arrive as things occur.
 
 No SDK: plain REST calls, with the API version pinned.
 
@@ -69,16 +79,63 @@ nothing changes, because org_id is simply never set.`,
 			"On a project made before v3.311.0, run grit upgrade first: it adds the payment error codes and the CSP list the plugin writes Stripe's origins into",
 			"Run the migration:   grit migrate",
 			"Install packages:    pnpm install",
-			"API .env:            STRIPE_SECRET_KEY=sk_test_...   STRIPE_WEBHOOK_SECRET=whsec_...",
-			"Web .env:            NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...",
+			"Your keys go in .env, where this install has just put the four lines, each with a comment: paste the test pair from dashboard.stripe.com/test/apikeys into STRIPE_SECRET_KEY and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
+			"That is everything payments needs. STRIPE_WEBHOOK_SECRET is optional: without it the return page reads the result back from Stripe, and a subscription is re-read when the period it was sold ends",
 			"Start a payment in your checkout handler: paymentService.Create(ctx, payments.Checkout{UserID: userID, Reference: \"order:\" + order.ID, Amount: order.TotalCents, Currency: \"usd\"})",
 			"With organizations: take the scope off the request, payments.ScopeFrom(c), and pass its UserID and OrgID. The organization then owns the billing, so it survives the person who subscribed leaving and another admin can change the card",
 			"Already had payments before organizations? Those rows have org_id NULL and an organization-scoped read will not return them. Only you know which organization each belongs to: UPDATE payments SET org_id = '<org>' WHERE ... , and the same for subscriptions",
 			"Mark the order paid in routes.go: paymentService.OnSucceeded = func(ctx context.Context, tx *gorm.DB, p models.Payment) error { ... }",
-			"Webhooks locally:    stripe listen --forward-to localhost:8080/webhooks/stripe (or rely on the return page's refresh)",
+			"Webhooks, when you want them: stripe listen --forward-to localhost:8080/webhooks/stripe, then put the whsec_... it prints in STRIPE_WEBHOOK_SECRET",
 			"Subscriptions: make a recurring price in the Stripe dashboard, then POST /subscriptions/checkout {\"price_id\": \"price_...\"} and send the customer to the url it answers",
 			"Grant what a subscription buys in routes.go: subscriptionService.OnActive = func(ctx context.Context, tx *gorm.DB, s models.Subscription) error { ... }, and OnEnded to take it away",
 			"Where Stripe returns the customer: SITE_URL=https://example.com in .env (it falls back to OAUTH_FRONTEND_URL, then localhost:3000)",
+		},
+
+		// Where the keys go, in the project rather than in terminal output that
+		// has scrolled away by the time somebody looks for it.
+		//
+		// All four in the root .env, which is the one place: the API finds it
+		// by walking up, and each frontend's next.config.ts hoists it into
+		// process.env before the build, which is what makes a NEXT_PUBLIC_
+		// value here reach the browser bundle. Split across .env and
+		// apps/web/.env.local, a pair of keys that belong together would be in
+		// two files and the question would still be fair.
+		EnvVars: []EnvVar{
+			{
+				Key: "STRIPE_SECRET_KEY",
+				Comment: []string{
+					"Stripe's test keys: dashboard.stripe.com/test/apikeys",
+					"The secret key. Only the API ever sees it.",
+				},
+			},
+			{
+				Key: "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
+				Comment: []string{
+					"The publishable half of the same pair, pk_test_... It is",
+					"compiled into the browser bundle, which is what it is for:",
+					"card details go from the browser to Stripe and never to us.",
+				},
+			},
+			{
+				Key: "NEXT_PUBLIC_STRIPE_PRICE_ID",
+				Comment: []string{
+					"The plan the billing page sells, price_... Make a recurring",
+					"price at dashboard.stripe.com/test/products. Leave it empty",
+					"and the page says so rather than offering a broken button.",
+				},
+			},
+			{
+				Key:      "STRIPE_WEBHOOK_SECRET",
+				Optional: true,
+				Comment: []string{
+					"Optional. Commented out because payments work without it:",
+					"the return page reads the result back from Stripe, and a",
+					"subscription is re-read when its period ends.",
+					"Set it when Stripe has somewhere to send events, which is",
+					"any real deployment, and in development with:",
+					"  stripe listen --forward-to localhost:8080/webhooks/stripe",
+				},
+			},
 		},
 
 		NodeDeps: []Dependency{

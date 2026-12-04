@@ -17,8 +17,9 @@ import {
 // where that is always right. Rebuilding it would be a copy that drifts.
 //
 // The plan to sell is a Stripe price id. Set NEXT_PUBLIC_STRIPE_PRICE_ID in
-// apps/web/.env.local for a single-plan product; for several, replace PLANS
-// below with your own list. Nothing else in this file changes.
+// the project root .env, where the plugin wrote it with the other three keys,
+// for a single-plan product; for several, replace PLANS below with your own
+// list. Nothing else in this file changes.
 const PLANS: { id: string; name: string; blurb: string }[] = [
   {
     id: process.env.NEXT_PUBLIC_STRIPE_PRICE_ID ?? "",
@@ -157,7 +158,7 @@ export default function BillingPage() {
               {PLANS.length === 0 ? (
                 <p className="mt-4 text-sm text-text-secondary">
                   No plan is configured yet. Create a recurring price in the Stripe
-                  dashboard and set NEXT_PUBLIC_STRIPE_PRICE_ID in apps/web/.env.local.
+                  dashboard and put its id in NEXT_PUBLIC_STRIPE_PRICE_ID in .env.
                 </p>
               ) : (
                 <ul className="mt-4 space-y-3">

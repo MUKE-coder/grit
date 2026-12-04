@@ -91,6 +91,119 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.588.0 */}
+            <div className="mb-12" id="v3.588.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.588.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 4, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>grit new installs the dependencies, asks what you are building, and stops losing the answer</h3>
+
+                <p>
+                  Three things about the first command anybody types, and one of
+                  them was a bug that made a flag the only way to get what the
+                  prompt offered.
+                </p>
+
+                <h4>The dependencies are installed</h4>
+                <p>
+                  <code>grit new</code> ends with <code>pnpm install</code> run
+                  for you, after any plugin has added its own packages, so the
+                  next command you type is the one that runs the app.{" "}
+                  <code>grit setup</code> has done this since it shipped;{" "}
+                  <code>grit new</code>, which is what the docs and every
+                  tutorial tell you to type first, did not. Nothing about it is
+                  fatal: a missing pnpm or a dropped network leaves a complete
+                  project and one command to run, which is exactly where the old
+                  behaviour left everybody. <code>--no-install</code> skips it.
+                </p>
+
+                <h4>The product question is asked whatever flags you gave</h4>
+                <p>
+                  The picker is all-or-nothing on purpose: one shape flag means
+                  you have decided, and five more lists would be in the way.
+                  That reasoning covers the stack and does not cover whether the
+                  app has customers, which decides whether a resource generated
+                  with <code>--owned-by user</code> gets a customer screen,
+                  whether there is a signed-in area at all, and what{" "}
+                  <code>grit.json</code> records. So{" "}
+                  <code>grit new my-app --triple</code> answered it for you,
+                  silently, as no. It now asks, unless a flag said or there is
+                  nobody at the keyboard. <code>--no-saas</code> is the answer
+                  for a script.
+                </p>
+
+                <h4>The answer used to go into grit.json and nowhere else</h4>
+                <p>
+                  Found while wiring the above, and the more serious of the two.
+                  Answering &quot;Yes, customers sign in&quot; at the{" "}
+                  <code>grit new my-app</code> prompt wrote the answer onto the
+                  options, recorded <code>&quot;saas&quot;: true</code>, and then
+                  decided what to install by reading the <code>--saas</code> flag
+                  variable, which the prompt had never touched. So the project
+                  called itself a SaaS and had no customer area, no organizations
+                  and no billing: there were two copies of the answer and only
+                  one of them was ever written to. The flag worked, which is why
+                  it went unnoticed. Three installs now read the one value the
+                  flag and the prompt both write, and a test reads both halves in
+                  one pass, because that is how the pair came apart.
+                </p>
+                <p>
+                  The question is also no longer asked where it cannot be
+                  delivered. The customer area is written into{" "}
+                  <code>apps/web</code>, so an <code>--api</code> project, a
+                  mobile backend and a single binary (whose frontend is the SPA
+                  inside it) are not asked. They were, and answering yes got a
+                  yellow warning rather than a sign-in page.
+                </p>
+
+                <h4>Stripe: two keys are enough, and the keys are in .env</h4>
+                <p>
+                  &quot;Where do I put the publishable key and the secret key&quot;
+                  had an answer printed once, in the install&apos;s own output,
+                  which has scrolled away by the time anybody looks. Plugins can
+                  now declare their settings, and installing Stripe writes four
+                  lines into <code>.env</code> and <code>.env.example</code>,
+                  empty, each under a comment saying what it is and where to get
+                  it. A key already there is left exactly as it is, so an install
+                  over a project where somebody has pasted a real key changes
+                  nothing. Removal names them and does not touch them: by then
+                  the value may be a live credential.
+                </p>
+                <p>
+                  And webhooks are optional in a way that now holds up. The API
+                  read was always there for the return page, but nothing covered
+                  what happens later: a renewal, a card that stops working, a
+                  cancellation made in Stripe&apos;s billing portal all happen
+                  with nothing telling the app, so the row kept saying{" "}
+                  <code>active</code> and the app kept giving away the product.
+                </p>
+                <p>
+                  The fix is not a poll. A subscription has exactly one moment
+                  where the recorded state stops being evidence: the end of the
+                  period Stripe last named. Before it, nothing can have happened.
+                  After it, the renewal has either gone through or not. So
+                  without <code>STRIPE_WEBHOOK_SECRET</code> the subscription is
+                  read back then, and never otherwise: not while the period is
+                  running, not for a subscription that has already ended, and
+                  never twice in a minute. Set the secret and none of it runs,
+                  because the events are the better answer and they arrive as
+                  things happen.
+                </p>
+                <p>
+                  The Stripe docs page said the webhook secret was not optional
+                  and told you to forward events to{" "}
+                  <code>/api/v1/stripe/webhook</code>, which is not the endpoint
+                  the plugin mounts. Both fixed; the endpoint is{" "}
+                  <code>/webhooks/stripe</code>.
+                </p>
+              </div>
+            </div>
+
             {/* v3.587.0 */}
             <div className="mb-12" id="v3.587.0">
               <div className="flex items-center gap-3 mb-4">

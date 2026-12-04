@@ -42,7 +42,6 @@ export default function CreateAProjectPage() {
             code={`grit new myapp --full      # api + web + admin + desktop + expo + docs
 cd myapp
 docker compose up -d       # Postgres, Redis, MinIO, Mailhog
-pnpm install               # frontend deps (one-time)
 grit migrate               # create database tables
 grit seed                  # sample data + a demo admin login
 grit start                 # runs every app, Ctrl+C stops them all`}
@@ -78,7 +77,6 @@ grit start                 # runs every app, Ctrl+C stops them all`}
             code={`grit new myapp --triple    # Go API + web + admin
 cd myapp
 docker compose up -d       # Postgres, Redis, MinIO, Mailhog
-pnpm install               # frontend deps (one-time)
 grit migrate               # create database tables
 grit seed                  # sample data + a demo admin login
 grit start                 # run all three, Ctrl+C stops them`}
@@ -109,7 +107,6 @@ grit start                 # run all three, Ctrl+C stops them`}
             code={`grit new myapp --triple --expo   # api + web + admin + expo
 cd myapp
 docker compose up -d
-pnpm install
 grit migrate
 grit seed
 grit start                       # api + web + admin
@@ -150,7 +147,6 @@ grit start expo                  # second terminal: Expo dev server`}
             code={`grit new myapp --triple --desktop   # api + web + admin + desktop
 cd myapp
 docker compose up -d
-pnpm install
 grit migrate
 grit seed
 grit start                          # api + web + admin + desktop`}
@@ -218,7 +214,6 @@ grit start server          # run the API`}
             code={`grit new myapp --mobile    # Go API + Expo app
 cd myapp
 docker compose up -d
-pnpm install
 grit migrate
 grit seed
 grit start server          # terminal 1: the API

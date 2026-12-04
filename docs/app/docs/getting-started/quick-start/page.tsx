@@ -167,7 +167,6 @@ iwr -useb https://gritframework.dev/install.ps1 | iex`}
 
     cd myapp
     docker compose up -d    Postgres, Redis, MinIO, Mailhog
-    pnpm install            frontend deps, one time
     grit migrate            create database tables
     grit seed               sample data, optional
     grit start              run everything`}
@@ -294,16 +293,17 @@ docker compose up -d`} className="mb-0 glow-purple-sm" />
             </Step>
 
             {/* Step 4 */}
-            <Step title="Install Deps & Set Up the Database">
+            <Step title="Set Up the Database">
               <div className="prose-grit mb-4">
                 <p>
-                  Install the frontend dependencies once, then create your database
-                  tables and load some sample data &mdash; all from the project root.
-                  You never <code>cd</code> into a sub-folder or touch <code>go</code> by hand.
+                  The frontend dependencies are already installed: <code>grit new</code>{" "}
+                  ran <code>pnpm install</code> for you, after any plugin had added its
+                  own packages. So all that is left is to create your database tables and
+                  load some sample data, from the project root. You never <code>cd</code>{" "}
+                  into a sub-folder or touch <code>go</code> by hand.
                 </p>
               </div>
-              <CodeBlock terminal code={`pnpm install      # install frontend deps (one-time)
-grit migrate      # create database tables from your models
+              <CodeBlock terminal code={`grit migrate      # create database tables from your models
 grit seed         # (optional) add a demo admin + sample rows`} className="mb-0 glow-purple-sm" />
               <div className="prose-grit mt-4">
                 <p>

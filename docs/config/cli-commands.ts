@@ -138,6 +138,8 @@ export const CLI_COMMANDS: CliCommand[] = [
       { flag: '--saas', desc: 'The app has customers: adds the signed-in customer area, and a resource generated with --owned-by then gets a customer screen as well as an admin one' },
       { flag: '--saas-organizations', desc: 'With --saas: customers belong to organizations (the multitenant plugin)' },
       { flag: '--saas-billing', desc: 'With --saas: you charge them (the Stripe plugin)' },
+      { flag: '--no-saas', desc: 'Operators only: skip the question about customers. Without it, a project whose shape came from flags is still asked, because the shape does not answer whether the app has customers' },
+      { flag: '--no-install', desc: 'Do not run pnpm install after scaffolding. Dependencies are installed by default, after any plugin has added its own, so the next command you type is the one that runs the app' },
       { flag: '--style string', desc: 'Admin style: default, modern, minimal, glass' },
       { flag: '--theme string', desc: 'Full theme: atlas, aurora, pulse' },
       { flag: '--here', desc: 'Scaffold into the current directory' },

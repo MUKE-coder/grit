@@ -34,7 +34,7 @@ export function StripeCheckout({ started, returnPath }: StripeCheckoutProps) {
   if (!publishableKey) {
     return (
       <p className="rounded-xl bg-bg-secondary p-4 text-sm text-text-secondary">
-        Payments are not set up: add NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY to the web app&apos;s environment.
+        Payments are not set up: put your pk_test_... key in NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY in .env.
       </p>
     );
   }

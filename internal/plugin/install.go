@@ -155,6 +155,16 @@ func Install(ctx Context, p Plugin) (*InstalledPlugin, error) {
 		}
 	}
 
+	// --- env settings ---
+	//
+	// After the files, because the keys are only worth having once the code
+	// that reads them is there, and before the lockfile, which records them.
+	envKeys, err := writeEnvVars(ctx.Root, p)
+	if err != nil {
+		return nil, err
+	}
+	record.EnvKeys = envKeys
+
 	// --- npm dependencies ---
 	//
 	// Declared per workspace ("apps/expo"). A workspace the project does not
@@ -405,6 +415,14 @@ func Remove(root, name string) ([]string, error) {
 		}
 		fmt.Printf("  → %s is no longer imported. Run `go mod tidy` in the API to drop it from go.mod\n",
 			strings.Join(names, ", "))
+	}
+
+	// Settings are named, never edited out. Same reason as go.mod, with more
+	// at stake: by now the value beside a key may be a real credential, and a
+	// tidy-up that rewrites .env is one that can take a live secret out of a
+	// deployment.
+	if note := envRemovalNote(record.EnvKeys); note != "" {
+		fmt.Printf("  → %s\n", note)
 	}
 
 	lock.Remove(name)

@@ -2001,7 +2001,7 @@
     "title": "grit new",
     "href": "/docs/cli#new",
     "section": "CLI",
-    "keywords": "arch frontend single double triple api mobile next vite full desktop expo i18n db storage admin multitenant saas saas-organizations saas-billing style theme here force grit scaffold project go js frontends panel myapp cli command flag flags docs"
+    "keywords": "arch frontend single double triple api mobile next vite full desktop expo i18n db storage admin multitenant saas saas-organizations saas-billing no-saas no-install style theme here force grit scaffold project go js frontends panel myapp cli command flag flags docs"
   },
   {
     "title": "grit new-desktop",

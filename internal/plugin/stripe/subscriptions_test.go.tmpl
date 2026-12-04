@@ -30,6 +30,11 @@ type fakeBilling struct {
 	lastForm      map[string]string
 	customers     int
 	portals       int
+	// reads counts GET /v1/subscriptions/:id, which is how the tests below
+	// tell "read back from Stripe" from "answered from the row".
+	reads int
+	// missing is a subscription deleted in Stripe rather than cancelled.
+	missing map[string]bool
 }
 
 func newFakeBilling(t *testing.T) (*fakeBilling, *Client) {
@@ -90,10 +95,36 @@ func (f *fakeBilling) serve(w http.ResponseWriter, r *http.Request) {
 		f.subscriptions[id] = subscription
 		json.NewEncoder(w).Encode(subscription)
 	case strings.HasPrefix(path, "subscriptions/"):
-		json.NewEncoder(w).Encode(f.subscriptions[strings.TrimPrefix(path, "subscriptions/")])
+		id := strings.TrimPrefix(path, "subscriptions/")
+		f.reads++
+		if f.missing[id] {
+			w.WriteHeader(http.StatusNotFound)
+			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{
+				"type": "invalid_request_error", "message": "No such subscription"}})
+			return
+		}
+		json.NewEncoder(w).Encode(f.subscriptions[id])
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+// readCount is how many times Stripe has been asked about a subscription.
+func (f *fakeBilling) readCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads
+}
+
+// deletes removes it from Stripe altogether, which is what happens when
+// somebody deletes rather than cancels.
+func (f *fakeBilling) deletes(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.missing == nil {
+		f.missing = map[string]bool{}
+	}
+	f.missing[id] = true
 }
 
 // ends moves a subscription to a state that gives no access, the way Stripe
@@ -315,6 +346,124 @@ func TestCancelKeepsAccessUntilTheEndOfThePeriod(t *testing.T) {
 }
 
 // A session id in a URL is not proof: the session says whose checkout it was.
+// The webhook-free path.
+//
+// A project running on a publishable key and a secret key has nothing telling
+// it that a renewal failed or that somebody cancelled in Stripe's billing
+// portal. The row keeps saying "active" and the app keeps giving away the
+// product. So without a webhook secret the subscription is read back at the
+// one moment it can change on its own: the end of the period it was sold.
+//
+// live is an account with a running subscription, started the way a project
+// with no webhooks starts one: the hosted checkout, then the return page
+// reading the session back.
+func live(t *testing.T, s *Subscriptions, fake *fakeBilling, user models.User) string {
+	t.Helper()
+	if _, err := s.Start(context.Background(), StartInput{UserID: user.ID, PriceID: "price_monthly"}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Refresh(context.Background(), userScope(user.ID), fake.sessions["cs_1"].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !current.Entitled() {
+		t.Fatalf("the return page did not settle the subscription: status %q", current.Status)
+	}
+	return current.SubscriptionID
+}
+
+// periodEnded puts a row in that state: sold, paid, and past the end of what
+// was paid for, with the last read long enough ago to be worth repeating.
+func periodEnded(t *testing.T, s *Subscriptions, id string) {
+	t.Helper()
+	ended := time.Now().Add(-2 * time.Hour)
+	if err := s.DB.Model(&models.Subscription{}).
+		Where("subscription_id = ?", id).
+		UpdateColumns(map[string]any{
+			"current_period_end": ended,
+			"updated_at":         ended,
+		}).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWithoutWebhooksAnEndedPeriodIsReadBackFromStripe(t *testing.T) {
+	t.Setenv("STRIPE_WEBHOOK_SECRET", "")
+	s, fake, user := newSubscriptions(t)
+	started := live(t, s, fake, user)
+
+	// Stripe gave up on the card while nothing was listening.
+	fake.ends(started, models.SubscriptionUnpaid)
+	periodEnded(t, s, started)
+
+	entitled, err := s.Entitled(context.Background(), userScope(user.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entitled {
+		t.Error("the account is still entitled from a row nothing was going to update")
+	}
+}
+
+func TestASubscriptionDeletedInStripeEndsAccess(t *testing.T) {
+	t.Setenv("STRIPE_WEBHOOK_SECRET", "")
+	s, fake, user := newSubscriptions(t)
+	started := live(t, s, fake, user)
+
+	fake.deletes(started)
+	periodEnded(t, s, started)
+
+	current, err := s.Current(context.Background(), userScope(user.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Entitled() {
+		t.Errorf("a subscription Stripe has never heard of is still giving access: %s", current.Status)
+	}
+}
+
+// A subscription whose period is still running cannot have changed on its own,
+// so it is not read back. This is the part that keeps the webhook-free mode
+// from being a poll: Entitled is asked on every request that needs it.
+func TestALiveSubscriptionIsNotReadBackOnEveryRequest(t *testing.T) {
+	t.Setenv("STRIPE_WEBHOOK_SECRET", "")
+	s, fake, user := newSubscriptions(t)
+	live(t, s, fake, user)
+
+	before := fake.readCount()
+	for i := 0; i < 5; i++ {
+		if _, err := s.Entitled(context.Background(), userScope(user.ID)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := fake.readCount() - before; got != 0 {
+		t.Errorf("five requests cost %d Stripe calls for a subscription that cannot have changed", got)
+	}
+}
+
+// With a webhook secret set, nothing is read back at all: the events are the
+// better answer and they arrive when something happens.
+func TestWithWebhooksNothingIsReadBack(t *testing.T) {
+	t.Setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+	s, fake, user := newSubscriptions(t)
+	started := live(t, s, fake, user)
+
+	fake.ends(started, models.SubscriptionCanceled)
+	periodEnded(t, s, started)
+
+	before := fake.readCount()
+	current, err := s.Current(context.Background(), userScope(user.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.readCount() - before; got != 0 {
+		t.Errorf("a project with webhooks made %d Stripe calls reading its own row", got)
+	}
+	if !current.Entitled() {
+		t.Error("the recorded row was changed by something other than an event")
+	}
+}
+
 func TestRefreshRefusesSomebodyElsesSession(t *testing.T) {
 	s, fake, user := newSubscriptions(t)
 	if _, err := s.Start(context.Background(), StartInput{UserID: user.ID, PriceID: "price_yearly"}); err != nil {

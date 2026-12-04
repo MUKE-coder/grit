@@ -55,7 +55,7 @@ const PLATFORMS: Platform[] = [
     steps: [
       { cmd: 'grit new myapp --triple', note: 'Go API + web app + admin panel' },
       { cmd: 'cd myapp && docker compose up -d', note: 'Postgres, Redis, MinIO, Mailhog' },
-      { cmd: 'pnpm install && grit migrate && grit seed', note: 'deps, tables, a demo admin login' },
+      { cmd: 'grit migrate && grit seed', note: 'tables, and a demo admin login' },
       { cmd: 'grit start', note: 'all three, one terminal' },
     ],
     footnote: 'Admin on :3001, web on :3000, API on :8080.',
@@ -73,7 +73,7 @@ const PLATFORMS: Platform[] = [
     steps: [
       { cmd: 'grit new myapp --triple --desktop', note: 'adds apps/desktop (Wails + TanStack Router)' },
       { cmd: 'cd myapp && docker compose up -d', note: 'same infrastructure as the web stack' },
-      { cmd: 'pnpm install && grit migrate && grit seed', note: 'shared monorepo install' },
+      { cmd: 'grit migrate && grit seed', note: 'tables, and a demo admin login' },
       { cmd: 'grit start', note: 'the desktop window opens with the rest' },
     ],
     footnote: 'Wails needs a C toolchain and a WebView runtime. grit package builds the installer.',
@@ -91,7 +91,7 @@ const PLATFORMS: Platform[] = [
     steps: [
       { cmd: 'grit new myapp --triple --expo', note: 'adds apps/expo (Expo Router + NativeWind)' },
       { cmd: 'cd myapp && docker compose up -d', note: 'the API the phone will talk to' },
-      { cmd: 'pnpm install && grit migrate && grit seed', note: 'shared monorepo install' },
+      { cmd: 'grit migrate && grit seed', note: 'tables, and a demo admin login' },
       { cmd: 'grit start expo', note: 'scan the QR code, or press a for Android' },
     ],
     footnote: 'On a physical device, point EXPO_PUBLIC_API_URL at your machine’s LAN IP.',

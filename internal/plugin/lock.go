@@ -51,6 +51,12 @@ type InstalledPlugin struct {
 
 	GoDeps   []Dependency `json:"go_deps,omitempty"`
 	NodeDeps []Dependency `json:"node_deps,omitempty"`
+
+	// EnvKeys are the settings the install added to .env and .env.example.
+	// Recorded so removal can name them, which is all it does with them: by
+	// then the values may be real credentials, and a command that edits .env
+	// to tidy up is one that can take a live secret out of a deployment.
+	EnvKeys []string `json:"env_keys,omitempty"`
 }
 
 // LockedInjection is one applied edit.
