@@ -4,6 +4,7 @@ import {
   useBillingPortal,
   useCancelSubscription,
   useResumeSubscription,
+  useSettleCheckout,
   useStartSubscription,
   useSubscription,
 } from "@/hooks/use-subscription";
@@ -58,6 +59,10 @@ function when(value?: string): string {
 }
 
 export default function BillingPage() {
+  // Stripe sends the customer back here with ?session_id=..., and this records
+  // what that session says. It is what settles a subscription on a project
+  // running without STRIPE_WEBHOOK_SECRET, where nothing else would.
+  const settling = useSettleCheckout();
   const { data, isLoading, error } = useSubscription();
   const start = useStartSubscription();
   const portal = useBillingPortal();
@@ -77,7 +82,13 @@ export default function BillingPage() {
         </p>
       </div>
 
-      {isLoading ? (
+      {settling ? (
+        <div className="rounded-xl border border-border bg-bg-secondary p-6 text-sm text-text-secondary">
+          Confirming your payment with Stripe...
+        </div>
+      ) : null}
+
+      {isLoading && !settling ? (
         <div className="h-32 animate-pulse rounded-xl border border-border bg-bg-secondary" />
       ) : null}
 
@@ -87,7 +98,7 @@ export default function BillingPage() {
         </div>
       ) : null}
 
-      {!isLoading && !error ? (
+      {!isLoading && !error && !settling ? (
         <div className="rounded-xl border border-border bg-background p-6">
           {live && subscription ? (
             <>

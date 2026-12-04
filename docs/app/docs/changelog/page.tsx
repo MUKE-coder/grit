@@ -91,6 +91,66 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.593.0 */}
+            <div className="mb-12" id="v3.593.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.593.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 4, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A subscription settles without a webhook</h3>
+
+                <p>
+                  The Stripe plugin says webhooks are optional, and for one-off
+                  payments they genuinely were: the return page calls{' '}
+                  <code>POST /payments/:id/refresh</code>, which asks Stripe how
+                  the payment stands and records the answer. Subscriptions had
+                  the same endpoint,{' '}
+                  <code>POST /subscriptions/refresh?session_id=</code>, and{' '}
+                  <code>refreshSubscription</code> exported from{' '}
+                  <code>lib/subscription.ts</code> to call it. Nothing called
+                  it.
+                </p>
+                <p>
+                  So on a project with no <code>STRIPE_WEBHOOK_SECRET</code>,
+                  which is every project in local development and the
+                  configuration the plugin tells you is supported, a customer
+                  paid, came back, and was told they were not subscribed, with
+                  the Subscribe button offered again. The row is written by{' '}
+                  <code>checkout.session.completed</code>, and without a webhook
+                  that event arrives nowhere.
+                </p>
+                <p>
+                  Two halves now meet. The handler returns the customer to{' '}
+                  <code>/billing</code> with{' '}
+                  <code>?session_id=&#123;CHECKOUT_SESSION_ID&#125;</code>, the
+                  page Stripe returns to, rather than to{' '}
+                  <code>/billing/done</code>, which the plugin does not write.
+                  And the billing page calls a new{' '}
+                  <code>useSettleCheckout()</code>, which reads that session
+                  back with the secret key, writes the answer into the
+                  subscription query, and takes the session id out of the URL so
+                  a reload does not ask again. It shows &quot;Confirming your
+                  payment with Stripe&quot; while it does. With a webhook secret
+                  set, the event has usually arrived first and this is a second
+                  look at the same answer, which the service applies
+                  idempotently.
+                </p>
+                <p>
+                  A test now holds the two halves against each other, because
+                  nothing else compares them until somebody pays.
+                </p>
+                <p>
+                  On an existing project: <code>grit plugin update stripe</code>
+                  . It rewrites the three files the plugin owns and leaves any
+                  you have edited alone.
+                </p>
+              </div>
+            </div>
+
             {/* v3.592.0 */}
             <div className="mb-12" id="v3.592.0">
               <div className="flex items-center gap-3 mb-4">

@@ -61,9 +61,12 @@ func (h *SubscriptionHandler) Start(c *gin.Context) {
 		UserID:  scope.UserID,
 		OrgID:   scope.OrgID,
 		PriceID: req.PriceID,
-		// Stripe fills the session id in, for a return page that would rather
-		// read the outcome than wait for the webhook.
-		SuccessURL: h.url(req.SuccessPath, "/billing/done") + "?session_id={CHECKOUT_SESSION_ID}",
+		// Stripe fills the session id in, and the page it returns to reads the
+		// outcome back rather than waiting for a webhook: useSettleCheckout on
+		// the web side, POST /subscriptions/refresh underneath it. Without
+		// that call nothing records the subscription on a project with no
+		// STRIPE_WEBHOOK_SECRET, so whatever success_path names has to make it.
+		SuccessURL: h.url(req.SuccessPath, "/billing") + "?session_id={CHECKOUT_SESSION_ID}",
 		CancelURL:  h.url(req.CancelPath, "/pricing"),
 		TrialDays:  req.TrialDays,
 	})

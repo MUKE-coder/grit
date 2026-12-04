@@ -114,6 +114,14 @@ pnpm install`} />
             has somewhere for Stripe to send events and an event is always sooner than the next page load. Either
             way, Stripe&apos;s word is what marks a payment paid. Never the browser&apos;s.
           </p>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            The reading back is already wired up in the pages the plugin writes. The payment result page calls{' '}
+            <code>refresh</code> for a one-off payment, and the billing page calls{' '}
+            <code>useSettleCheckout()</code> for a subscription: Stripe returns the customer to{' '}
+            <code>/billing?session_id=cs_...</code>, the hook reads that session back and records what it says, and
+            the session id comes out of the URL so a reload does not ask twice. On a page of your own named in{' '}
+            <code>success_path</code>, call the hook there.
+          </p>
 
           <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">Start a payment from your own handler</h2>
           <p className="mb-4 leading-relaxed text-muted-foreground">

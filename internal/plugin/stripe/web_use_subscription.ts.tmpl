@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   cancelSubscription,
   getSubscription,
   openBillingPortal,
+  refreshSubscription,
   resumeSubscription,
   startSubscription,
   type SubscriptionState,
@@ -20,6 +22,64 @@ export function useSubscription() {
 /** Leaves for Stripe's checkout, so there is no success state to render. */
 export function useStartSubscription() {
   return useMutation({ mutationFn: startSubscription });
+}
+
+/**
+ * Settles the checkout the customer has just come back from, and reports
+ * whether it is still doing it.
+ *
+ * Stripe returns them with ?session_id=cs_..., and this reads that session back
+ * with the secret key and records what it says. Without STRIPE_WEBHOOK_SECRET
+ * nothing else writes the subscription row, so the billing page would tell
+ * somebody who has just paid that they are not subscribed. With a webhook
+ * secret the event has usually arrived first and this is a second look at the
+ * same answer, which the service applies idempotently.
+ *
+ * Call it from the page named in success_path.
+ */
+export function useSettleCheckout() {
+  const queryClient = useQueryClient();
+  // Starts false on purpose: reading the URL during the first render would
+  // make the server and the browser render different markup.
+  const [settling, setSettling] = useState(false);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const sessionID = url.searchParams.get("session_id");
+    if (!sessionID) {
+      return;
+    }
+    // Out of the URL first, so a reload or a shared link does not ask again
+    // for a checkout that has already been settled.
+    url.searchParams.delete("session_id");
+    window.history.replaceState(null, "", url.pathname + url.search);
+
+    let live = true;
+    setSettling(true);
+    refreshSubscription(sessionID)
+      .then((state) => {
+        if (live) {
+          queryClient.setQueryData(["subscription"], state);
+        }
+      })
+      .catch(() => {
+        // The payment went through either way: Stripe took the card before it
+        // sent the customer here. Fall back to re-reading, which a webhook or
+        // the next stale check will have settled.
+        queryClient.invalidateQueries({ queryKey: ["subscription"] });
+      })
+      .finally(() => {
+        if (live) {
+          setSettling(false);
+        }
+      });
+
+    return () => {
+      live = false;
+    };
+  }, [queryClient]);
+
+  return settling;
 }
 
 export function useBillingPortal() {

@@ -14,8 +14,9 @@ export type RollupWeek = { label: string; count: number; entries: RollupEntry[] 
 export const changelogRollup: RollupWeek[] = [
   {
     label: "November 30 to December 6, 2026",
-    count: 8,
+    count: 9,
     entries: [
+      { version: "3.593.0", title: "A subscription settles without a webhook" },
       { version: "3.592.0", title: "Generated code stops explaining itself at length" },
       { version: "3.591.0", title: "The upload scanner says what bounds its chunk length" },
       { version: "3.590.0", title: "--tenant-owned without the plugin stopped the build, and said so in the Go toolchain’s words" },

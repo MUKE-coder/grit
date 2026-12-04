@@ -23,6 +23,21 @@ Also worth knowing:
 ---
 
 
+## v3.593.0 - December 4, 2026
+
+### A subscription settles without a webhook
+
+The Stripe plugin says webhooks are optional, and for one-off payments they genuinely were: the return page calls `POST /payments/:id/refresh`, which asks Stripe how the payment stands and records the answer. Subscriptions had the same endpoint, `POST /subscriptions/refresh?session_id=`, and `refreshSubscription` exported from `lib/subscription.ts` to call it. Nothing called it.
+
+So on a project with no `STRIPE_WEBHOOK_SECRET`, which is every project in local development and the configuration the plugin tells you is supported, a customer paid, came back, and was told they were not subscribed, with the Subscribe button offered again. The row is written by `checkout.session.completed`, and without a webhook that event arrives nowhere.
+
+Two halves now meet. The handler returns the customer to `/billing` with `?session_id={CHECKOUT_SESSION_ID}`, the page Stripe returns to, rather than to `/billing/done`, which the plugin does not write. And the billing page calls a new `useSettleCheckout()`, which reads that session back with the secret key, writes the answer into the subscription query, and takes the session id out of the URL so a reload does not ask again. It shows "Confirming your payment with Stripe" while it does. With a webhook secret set, the event has usually arrived first and this is a second look at the same answer, which the service applies idempotently.
+
+A test now holds the two halves against each other, because nothing else compares them until somebody pays.
+
+On an existing project: `grit plugin update stripe` . It rewrites the three files the plugin owns and leaves any you have edited alone.
+
+
 ## v3.592.0 - December 4, 2026
 
 ### Generated code stops explaining itself at length
