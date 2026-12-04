@@ -895,11 +895,14 @@ func (c *ClamAV) instream(ctx context.Context, r io.Reader) (string, error) {
 	// Each chunk is a four-byte big-endian length followed by that many
 	// bytes; a zero length ends the stream. 32 KB because clamd's own default
 	// read buffer is of that order and larger chunks buy nothing.
-	buf := make([]byte, 32<<10)
+	const chunkSize = 32 << 10
+	buf := make([]byte, chunkSize)
 	var header [4]byte
 	for {
 		n, readErr := r.Read(buf)
 		if n > 0 {
+			// #nosec G115 -- n is a count of bytes read into buf, so it is
+			// between 1 and chunkSize. A 32 KB length cannot overflow uint32.
 			binary.BigEndian.PutUint32(header[:], uint32(n))
 			if _, err := conn.Write(header[:]); err != nil {
 				return "", fmt.Errorf("sending a chunk header: %w", err)

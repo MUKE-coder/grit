@@ -23,6 +23,15 @@ Also worth knowing:
 ---
 
 
+## v3.591.0 - December 4, 2026
+
+### The upload scanner says what bounds its chunk length
+
+`internal/scan/clamav.go` streams a file to clamd in chunks, each one a four-byte big-endian length followed by that many bytes. The length came from a `uint32(n)` where `n` was the count of bytes read, and gosec flagged it as an integer conversion that can truncate: G115, high severity.
+
+It cannot truncate, because `n` is bounded by the read buffer, but the buffer size was a literal in the call to `make` and nothing said so. It is a named `chunkSize` constant now, and the conversion carries the one line that states its range. The security scan over a generated project is green again.
+
+
 ## v3.590.0 - December 4, 2026
 
 ### --tenant-owned without the plugin stopped the build, and said so in the Go toolchain's words

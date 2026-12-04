@@ -91,6 +91,37 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.591.0 */}
+            <div className="mb-12" id="v3.591.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.591.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 4, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>The upload scanner says what bounds its chunk length</h3>
+
+                <p>
+                  <code>internal/scan/clamav.go</code> streams a file to clamd
+                  in chunks, each one a four-byte big-endian length followed by
+                  that many bytes. The length came from a{' '}
+                  <code>uint32(n)</code> where <code>n</code> was the count of
+                  bytes read, and gosec flagged it as an integer conversion that
+                  can truncate: G115, high severity.
+                </p>
+                <p>
+                  It cannot truncate, because <code>n</code> is bounded by the
+                  read buffer, but the buffer size was a literal in the call to{' '}
+                  <code>make</code> and nothing said so. It is a named{' '}
+                  <code>chunkSize</code> constant now, and the conversion
+                  carries the one line that states its range. The security scan
+                  over a generated project is green again.
+                </p>
+              </div>
+            </div>
+
             {/* v3.590.0 */}
             <div className="mb-12" id="v3.590.0">
               <div className="flex items-center gap-3 mb-4">
