@@ -1002,6 +1002,12 @@
     "keywords": "learn next js fundamentals building grit frontends app router server client components data fetching routing react query docs prerequisites nextjs developers"
   },
   {
+    "title": "Environment variables",
+    "href": "/docs/reference/environment",
+    "section": "Documentation",
+    "keywords": "every environment variable grit project reads does ships goes wrong 187 settings each own anchor docs reference variables"
+  },
+  {
     "title": "Scaling a Grit app, one break at a time",
     "href": "/docs/scaling",
     "section": "Scaling",

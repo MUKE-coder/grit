@@ -91,6 +91,100 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.589.0 */}
+            <div className="mb-12" id="v3.589.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.589.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 4, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>.env is 231 lines instead of 591, and every setting is explained on one page</h3>
+
+                <p>
+                  A generated <code>.env</code> carried 421 lines of comment
+                  around 119 settings: four paragraphs above some of them, a
+                  worked example above others, and the setting you came to
+                  change two screens down. It was good writing in the wrong
+                  place. Nobody scrolls a 591-line file to find{' '}
+                  <code>APP_PORT</code>, and an agent re-reads the whole thing
+                  on every task that touches configuration.
+                </p>
+                <p>
+                  The prose moved, unchanged, to{' '}
+                  <Link href="/docs/reference/environment">
+                    /docs/reference/environment
+                  </Link>
+                  : 187 settings, each with its own entry, its default, whether
+                  it ships commented out, and its own anchor, so anything can
+                  link to exactly one:{' '}
+                  <code>/docs/reference/environment#JWT_SECRET</code>. Every
+                  section carries the paragraph that was true of the whole
+                  section rather than of any one setting in it.
+                </p>
+                <p>
+                  187 and not 162, because the page also carries the 25 settings
+                  the API reads that <code>.env</code> has never listed: {' '}
+                  <code>PORT</code>, <code>DB_LOG_LEVEL</code>,{' '}
+                  <code>ALLOW_SQLITE_IN_PRODUCTION</code>, the ClamAV pair, the
+                  three <code>UPLOAD_</code> guards and the rest. Each has a
+                  default in code that almost every project wants, which is a
+                  good reason not to put it in the file and no reason at all to
+                  leave it undocumented. They are labelled &quot;not in
+                  .env&quot;, so it is clear you add the line yourself.
+                </p>
+                <p>
+                  What is left in the file is the settings, one header per
+                  section, and one comment: the line above{' '}
+                  <code>FIELD_ENCRYPTION_KEY</code> saying that losing it is not
+                  recoverable. That is the one explanation whose reader is
+                  standing in the file at the moment it matters.
+                </p>
+
+                <h4>Nothing was lost, and five things were found</h4>
+                <p>
+                  The check is that no setting disappeared: 156 before, 161
+                  after, and the five that arrived had been written in a way
+                  that made them invisible.{' '}
+                  <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>,{' '}
+                  <code>OTEL_SERVICE_NAME</code> and{' '}
+                  <code>OTEL_TRACES_SAMPLER_ARG</code> existed only as indented
+                  examples inside a comment, so searching the file for the name
+                  found a sentence rather than a line to uncomment.{' '}
+                  <code>ALLOW_LOCAL_STORAGE_IN_PRODUCTION</code> and{' '}
+                  <code>MAIL_ALLOW_LOG_IN_PRODUCTION</code> were mentioned in
+                  prose and never written down, and both are the difference
+                  between a production deploy starting and refusing to.{' '}
+                  <code>DATABASE_REPLICA_URLS</code> was in the cloud example
+                  and not in <code>.env</code> at all.
+                </p>
+
+                <h4>.env.cloud.example was built by a function nothing called</h4>
+                <p>
+                  The README has told people to run{' '}
+                  <code>cp .env.cloud.example .env</code> since the no-Docker
+                  path was written. No project had that file: it was generated
+                  by a function only its own tests called, so the instruction
+                  pointed at nothing. New projects get it, and{' '}
+                  <code>grit upgrade</code> writes it where it is missing.
+                </p>
+
+                <h4>Two places that can now disagree, and the test that reads both</h4>
+                <p>
+                  Moving an explanation out of the thing it explains buys
+                  exactly one problem: drift.{' '}
+                  <code>env_documented_test.go</code> reads a generated{' '}
+                  <code>.env</code> across five project shapes and the reference
+                  page, in one pass, and fails when either has a setting the
+                  other does not, or a section heading the other does not. A
+                  fourth test refuses prose in <code>.env</code>, so the
+                  paragraphs cannot come back one commit at a time.
+                </p>
+              </div>
+            </div>
+
             {/* v3.588.0 */}
             <div className="mb-12" id="v3.588.0">
               <div className="flex items-center gap-3 mb-4">

@@ -38,23 +38,10 @@ func randomBase64Key() string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-// fieldEncryptionKeyComment introduces FIELD_ENCRYPTION_KEY in .env.
-const auditChainKeyComment = `# Keys the activity log's hash chain (HMAC-SHA256). Unset, it derives from
-# JWT_SECRET, which is why this is commented out: a project gets a keyed chain
-# without setting anything. Set it when the chain should outlive a JWT_SECRET
-# rotation, or when the two should be held by different people.
-#
-# Unkeyed, the chain is a plain SHA-256 over values anybody can read: somebody
-# with database write access edits a row, re-links what follows it, and
-# verification passes. Keep whichever secret keys it somewhere the database
-# administrator is not.
-`
-
-const fieldEncryptionKeyComment = `# Encrypts two-factor secrets and every crypto.EncryptedString column
-# (AES-256-GCM, 32 bytes in base64). Back it up with the database, but not in the
-# same place: losing it locks every two-factor user out and leaves encrypted
-# columns unreadable, and changing it does the same. Generate a new one for each
-# environment: openssl rand -base64 32
+// fieldEncryptionKeyComment is the one warning .env keeps. Every other
+// explanation is on the reference page; losing this key is not recoverable, and
+// the file is where somebody is standing when they change it.
+const fieldEncryptionKeyComment = `# Losing this locks every two-factor user out and leaves encrypted columns unreadable. Back it up.
 `
 
 // envExampleFile is .env with every generated secret replaced by a placeholder.
@@ -74,12 +61,16 @@ var (
 	generatedSecret = regexp.MustCompile(`(?m)^([A-Z][A-Z0-9_]*)=[0-9a-f]{32,}(\r?)$`)
 	// encryptionKeyLine covers the field-encryption key, which is base64.
 	encryptionKeyLine = regexp.MustCompile(`(?m)^(FIELD_ENCRYPTION_KEY)=\S+(\r?)$`)
+	// blankRun is two or more blank lines, which is what a placeholder filled
+	// with nothing leaves behind.
+	blankRun = regexp.MustCompile(`\n{3,}`)
 )
 
 func writeRootFiles(root string, opts Options) error {
 	files := map[string]string{
 		filepath.Join(root, ".env"):                                      envFile(opts),
 		filepath.Join(root, ".env.example"):                              envExampleFile(opts),
+		filepath.Join(root, ".env.cloud.example"):                        envCloudExampleFile(opts),
 		filepath.Join(root, ".gitignore"):                                rootGitignore(),
 		filepath.Join(root, "README.md"):                                 readmeFile(opts),
 		filepath.Join(root, "grit.json"):                                 gritJSON(opts),
@@ -136,14 +127,9 @@ func writeRootFiles(root string, opts Options) error {
 func adminURLEnv(opts Options) string {
 	switch {
 	case opts.ShouldIncludeAdmin():
-		return `# The admin panel runs as its own app, on its own port. Set this to your
-# production admin origin (e.g. https://admin.example.com) before shipping.
-NEXT_PUBLIC_ADMIN_URL=http://localhost:3001`
+		return "NEXT_PUBLIC_ADMIN_URL=http://localhost:3001"
 	case opts.ShouldEmbedAdmin():
-		return `# The admin panel is a route group inside this web app, so the link to it is a
-# path and the app already knows it: /admin/dashboard. Set this only if you move
-# the panel to an origin of its own.
-# NEXT_PUBLIC_ADMIN_URL=`
+		return "# NEXT_PUBLIC_ADMIN_URL="
 	default:
 		// No Next.js web app in this shape, so nothing reads it.
 		return ""
@@ -166,289 +152,98 @@ func envFile(opts Options) string {
 	}
 
 	out := fmt.Sprintf(`# %s: Environment Variables
+# Every setting is explained at https://gritframework.dev/docs/reference/environment
 
-# App
+# ─── App ──────────────────────────────────────────────────────────────
 APP_NAME=%s
-# development or production. Unset means production, the strict one: rate limits
-# on, the WAF blocking, GORM Studio and /docs off, and a default or short secret
-# stops the server from starting.
 APP_ENV=development
-# The password grit seed gives admin@example.com. Unset, APP_ENV=development
-# seeds admin123 and four demo accounts; any other APP_ENV refuses to seed the
-# admin without a password of 12 or more characters, and skips the demo accounts.
 # SEED_ADMIN_PASSWORD=
-# Serve the API reference at /docs in production as well. It maps every route
-# and has a console that calls them, so it is off there unless you say so.
 API_DOCS_PUBLIC=false
-# The port the API listens on. A platform that routes to a container injects
-# PORT instead, and PORT wins where both are set, so a deploy binds what the
-# platform is actually sending traffic to.
 APP_PORT=8080
 APP_URL=http://localhost:8080
 
-# ─── Database ───────────────────────────────────────────────────────────
-# Which engine this project talks to. One of:
-#
-#   postgres   the default, and what docker-compose.yml starts for you
-#   mysql      MySQL 8 or MariaDB
-#   sqlite     one file, pure Go, no CGO and no server to run
-#   memory     SQLite in RAM: empty at every boot, for tests and demos
-#
-# Only the block for the provider you choose is read. The others can stay.
-# Picked by 'grit new --db <provider>'; change it here any time.
+# ─── Database ─────────────────────────────────────────────────────────
 DB_PROVIDER=%s
+# DATABASE_URL=
+DATABASE_REPLICA_URLS=
 
-# Postgres — read when DB_PROVIDER=postgres
-# Single source of truth: docker-compose.yml reads the same values via ${VAR},
-# so they cannot drift. POSTGRES_PASSWORD is generated per scaffold, so
-# 'grit migrate' works on a fresh project without any editing.
+# ─── Postgres: read when DB_PROVIDER=postgres ─────────────────────────
 POSTGRES_USER=grit
 POSTGRES_PASSWORD=%s
 POSTGRES_DB=%s
 POSTGRES_HOST=localhost
-# 5434 (not the default 5432) avoids host collisions — see docker-compose.yml.
-# The container still listens on 5432 inside the Docker network, which is
-# why docker-compose.prod.yml overrides POSTGRES_PORT back to 5432 for
-# inter-container traffic.
 POSTGRES_PORT=5434
-# require / verify-full for a managed Postgres that insists on TLS.
 POSTGRES_SSLMODE=disable
 
-# MySQL — read when DB_PROVIDER=mysql
-# Nothing in docker-compose.yml starts MySQL: point these at your own server,
-# or run one with
-#   docker run -d --name mysql -p 3306:3306 \
-#     -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=%s \
-#     -e MYSQL_USER=grit -e MYSQL_PASSWORD=grit mysql:8
+# ─── MySQL: read when DB_PROVIDER=mysql ───────────────────────────────
 MYSQL_USER=grit
 MYSQL_PASSWORD=grit
 MYSQL_DB=%s
 MYSQL_HOST=localhost
 MYSQL_PORT=3306
 
-# SQLite — read when DB_PROVIDER=sqlite
-# A path, relative to apps/api. Add it to .gitignore.
+# ─── SQLite: read when DB_PROVIDER=sqlite ─────────────────────────────
 SQLITE_PATH=./app.db
-# ─── Docker host ports ──────────────────────────────────────────────────
-#
-# What docker-compose binds on your machine. Every Grit project defaults to
-# the same numbers, so the second one you start fails with "port is already
-# allocated". Change them here: compose binds them, and the API builds its
-# Postgres, Redis and MinIO addresses from them unless a URL below is set.
-#
-# Only the host side moves. Inside the compose network the services keep
-# their standard ports, so nothing else needs to know.
+
+# ─── Docker host ports ────────────────────────────────────────────────
 REDIS_PORT=6380
-# The production Redis (docker-compose.prod.yml) takes this password. The
-# development one has none.
 REDIS_PASSWORD={{REDIS_PASSWORD}}
 MAILHOG_SMTP_PORT=1025
 MAILHOG_UI_PORT=8025
 MINIO_PORT=9002
 MINIO_CONSOLE_PORT=9003
 {{MINIO_BIND_ADDRESS}}
-# Override the connection string ONLY if you're pointing at an external
-# Postgres (Neon, Supabase, RDS) or want to use SQLite. When set, this
-# wins over the POSTGRES_* parts above.
-#   DATABASE_URL=postgres://user:pass@host:5432/db?sslmode=require
-#   DATABASE_URL=sqlite:./app.db           # pure-Go driver, no CGO
-#   DATABASE_URL=sqlite::memory:           # gone on restart, great for tests
-# DATABASE_URL=
 
 `+envPoolNew+`
-# JWT — generated at scaffold time. Rotate with: openssl rand -hex 32
+
+# ─── Tokens and keys ──────────────────────────────────────────────────
 JWT_SECRET=%s
 `+fieldEncryptionKeyComment+`FIELD_ENCRYPTION_KEY={{FIELD_ENCRYPTION_KEY}}
-`+auditChainKeyComment+`# AUDIT_CHAIN_KEY=
+# AUDIT_CHAIN_KEY=
 JWT_ACCESS_EXPIRY=15m
 JWT_REFRESH_EXPIRY=168h
-
-# Who minted a token and who it is for. Written into every token and checked
-# on every token that carries them, so a token from staging is refused by
-# production even if they share a secret. Safe to turn on at any time: tokens
-# already issued carry neither and keep working until they expire.
 JWT_ISSUER=
 JWT_AUDIENCE=
-
-# Asymmetric signing, for when another service has to verify these tokens.
-#
-# With a shared secret, every service that can verify can also mint, so one
-# compromised service can forge an administrator token for all of them. Set a
-# private key here and the API signs RS256 and publishes only the public half
-# at /.well-known/jwks.json, which verifies and cannot sign.
-#
-# Generate one with:
-#   openssl genrsa -out jwt-private.pem 2048
-# Then either point at the file or paste the PEM block inline.
 JWT_PRIVATE_KEY=
-# During a rotation, the public half of the key you are retiring. Tokens it
-# signed stay verifiable until they expire, instead of everyone being signed
-# out at the moment of the switch. Remove it once one refresh lifetime has
-# passed. Get it with:
-#   openssl rsa -in jwt-private-old.pem -pubout
 JWT_PREVIOUS_PUBLIC_KEY=
 
-# OAuth2 — Social Login (Google + GitHub)
+# ─── OAuth and social login ───────────────────────────────────────────
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
-# Where a link in an email goes.
-#
-# OAUTH_FRONTEND_URL is the origin for the links the API mails out: verify your
-# email, reset your password, finish signing in with a provider. The default is
-# port 3001, which is the ADMIN app, because in development that is the app you
-# are signed into.
-#
-# In a split-domain deployment that default is wrong and nothing will say so:
-# the mail sends successfully and the customer lands on the operator's console.
-# Set it to wherever your customers sign in.
-#
-#   OAUTH_FRONTEND_URL=https://app.example.com
-#
+SOCIAL_AUTH_ENABLED=false
 OAUTH_FRONTEND_URL=http://localhost:3001
-
-# And invitation links, if the multitenant plugin is installed.
-#
-# "grit plugin add multitenant" mails an invitation with an accept link on it.
-# That link uses GRIT_WEB_URL when it is set, and falls back to the web app's
-# development origin. Same failure as above and for the same reason: an invited
-# colleague is not an operator and should not be sent to the admin.
-#
 # GRIT_WEB_URL=https://app.example.com
-
-# The Domain the CSRF cookie is set with. Unset means host-only, which is right
-# here: the API and the frontend are both on localhost.
-#
-# Set it when they are on sibling subdomains, which is the layout the deploy
-# guide describes:
-#
-#   API at api.example.com, app at app.example.com  ->  .example.com
-#
-# The double-submit pattern needs the FRONTEND's JavaScript to read grit_csrf
-# and echo it in X-CSRF-Token. Host-only, it cannot read a cookie the API set
-# on its own hostname, and every cookie-authenticated write answers 403 with
-# nothing saying why.
-#
-# Only as broad as it needs to be: any subdomain of what you put here can read
-# the token.
 CSRF_COOKIE_DOMAIN=
-
-# Deep links the OAuth callback may send a sign-in code to, comma separated.
-#
-# For the mobile app. A browser gets HttpOnly cookies and a redirect; a native
-# client cannot use those, so the callback redirects to the app with a one-time
-# code which the app swaps for tokens at POST /api/auth/oauth/exchange. The
-# code is single-use, lives for 60 seconds and is stored as a hash.
-#
-# An allowlist and not a pattern, deliberately. A callback that redirects
-# wherever redirect_uri says, carrying a sign-in code, is an account takeover:
-# the attacker starts the flow with their own redirect, the victim signs in, and
-# the code arrives at the attacker's app. Anything not listed here is refused.
-#
-# Empty means no native sign-in, which is the right default for a project with
-# no mobile app. The entry below is the scheme apps/expo/app.json registers.
 OAUTH_NATIVE_REDIRECTS=`+opts.ProjectName+`://callback
 
-# API keys are created from the admin at /system/api-keys — there is no env
-# var for them. A key is sent as "X-API-Key: grit_..." or
-# "Authorization: Bearer grit_...", and acts as the user who created it.
-
-# Account lockout. Sentinel rate-limits by IP; this protects a single account
-# from attempts spread across many addresses. Set LOGIN_MAX_ATTEMPTS=0 to
-# disable. Only wrong passwords on real accounts count — an unknown email never
-# locks anything, or anyone could lock an address they guess.
+# ─── Sign-in protection ───────────────────────────────────────────────
 LOGIN_MAX_ATTEMPTS=10
 LOGIN_LOCKOUT_MINUTES=15
-
-# When an account locks, its owner is emailed a reset link, and completing that
-# reset clears the lock. Nothing to configure: it needs a mailer, and without
-# one a locked-out user waits out the window instead.
-
-# Check a chosen password against the public breach corpus, on registering,
-# changing and resetting. Off by default because it calls a third party.
-# k-anonymity: the password is hashed here and only the first five characters
-# of the hash are sent, so the service never learns which password was asked
-# about. It fails open, so an outage there cannot stop people signing up.
 PASSWORD_BREACH_CHECK=false
-
-# The sign-in shield's challenge tier, between "let it through" and "bar this
-# address". Set one of these and it starts working; leave them empty and the
-# tier stays dormant.
 SENTINEL_TURNSTILE_SECRET=
 SENTINEL_HCAPTCHA_SECRET=
 SENTINEL_RECAPTCHA_SECRET=
-
-# Egress addresses or CIDRs a sign-in lockout never bars by address: your
-# office, your VPN, a customer's corporate NAT. Behind one of those an address
-# is hundreds of people, and barring it bars all of them. They are still
-# counted, still throttled, and still subject to the (address, account)
-# lockout, so this loosens the blunt control and not the precise one.
-# Comma separated, for example: 203.0.113.0/24,198.51.100.7
 SENTINEL_LOCKOUT_EXEMPT_IPS=
-
-# Addresses or CIDRs auto-block never bars. Ten high-severity threats from one
-# address inside ten minutes bars it for a day, which is a scanner and not a
-# customer, but put your own monitoring and any partner that probes you here.
-# Left empty this follows SENTINEL_LOCKOUT_EXEMPT_IPS above, because both
-# answer the same question. Auto-block is on outside development.
 SENTINEL_AUTOBLOCK_EXEMPT_IPS=
-
-# The scheduled ban sweep. Sentinel'''s own auto-block catches a burst, ten
-# high-severity threats from one address inside ten minutes. This catches the
-# scanner patient enough to stay under that: every AUTO_BAN_INTERVAL_HOURS it
-# counts each address''' high-severity threats over the window and bans the ones
-# over the line. On outside development.
-#
-# MIN_THREATS is a threshold to exceed, not to meet: at 3, an address is banned
-# on its fourth high-severity threat. Loopback and private addresses are never
-# banned, whatever they do, because behind a proxy you have not told Sentinel to
-# trust they are where all your users appear to come from.
 SECURITY_AUTO_BAN=true
 SECURITY_AUTO_BAN_MIN_THREATS=3
 SECURITY_AUTO_BAN_WINDOW_HOURS=24
 AUTO_BAN_INTERVAL_HOURS=6
-# A ban with no end, until somebody lifts it from the Security page. Set false
-# and a ban lasts a week instead.
 SECURITY_AUTO_BAN_PERMANENT=true
-
-# Require a confirmed email address before a password sign-in is accepted.
-# Leave false on an existing project: every current user has a NULL
-# email_verified_at and would be locked out the moment you switch it on.
 REQUIRE_EMAIL_VERIFICATION=false
 
-# Redis
-# Unset, the API connects to localhost on REDIS_PORT above, so moving the port
-# moves the connection with it. Set REDIS_URL for an external Redis, or to empty
-# (REDIS_URL=) to run without Redis at all: cache, background jobs and cron then
-# stay off instead of retrying a dial in a loop.
+# ─── Redis ────────────────────────────────────────────────────────────
 # REDIS_URL=redis://localhost:6380
 
-# Public API URL — baked into Next.js bundles at build time
+# ─── Frontend origins ─────────────────────────────────────────────────
 API_URL=http://localhost:8080
-
 {{ADMIN_URL_ENV}}
 
-`+envStorageHeadNew+`
-# Browser-facing storage origin. Uploads are presigned PUTs the browser makes
-# straight to object storage, and stored images load from the same host, so
-# this origin must be allowed by the frontend Content-Security-Policy. In dev
-# the admin/web CSP already defaults to the MinIO endpoint below. In PRODUCTION,
-# set NEXT_PUBLIC_STORAGE_URL (Next.js apps) or VITE_STORAGE_URL (Vite apps) in
-# the frontend environment to your public storage origin — e.g.
-# https://<bucket>.s3.<region>.amazonaws.com or your CDN domain — or presigned
-# uploads and image display will be blocked by CSP.
-#
-# If presigned PUTs go to a DIFFERENT host from the one files are served from,
-# name that one too: NEXT_PUBLIC_STORAGE_UPLOAD_URL (or VITE_STORAGE_UPLOAD_URL)
-# is added to connect-src and nothing else. A managed bucket usually does this,
-# serving reads from its own CDN host and signing writes for the underlying S3
-# endpoint, and the symptom is an upload that the API signs happily and the
-# browser refuses with a console violation and no HTTP status.
-# NEXT_PUBLIC_STORAGE_UPLOAD_URL=https://<account>.r2.cloudflarestorage.com
+`+envStorageHeadNew+`# NEXT_PUBLIC_STORAGE_UPLOAD_URL=https://<account>.r2.cloudflarestorage.com
 
-# MinIO (local development — used when STORAGE_DRIVER=minio)
-# Unset, built from MINIO_PORT above. Set it only for a MinIO somewhere else.
+# ─── MinIO: read when STORAGE_DRIVER=minio ────────────────────────────
 # MINIO_ENDPOINT=http://localhost:9002
 MINIO_ACCESS_KEY={{MINIO_ACCESS_KEY}}
 MINIO_SECRET_KEY={{MINIO_SECRET_KEY}}
@@ -456,34 +251,15 @@ MINIO_BUCKET=%s-uploads
 MINIO_REGION=us-east-1
 MINIO_USE_SSL=false
 
-# AWS S3 (used when STORAGE_DRIVER=s3)
-# Leave S3_ENDPOINT empty to use the AWS regional default.
-# S3_ACCESS_KEY + S3_SECRET_KEY fall back to AWS_ACCESS_KEY_ID +
-# AWS_SECRET_ACCESS_KEY (and S3_REGION to AWS_REGION) so an IAM role
-# attached to your EC2 / ECS / Lambda Just Works. S3_BUCKET and S3_ENDPOINT
-# fall back to AWS_BUCKET and AWS_ENDPOINT_URL for the same reason: those are
-# what the AWS SDKs read and what a managed bucket injects, so attaching one
-# needs nothing set here.
+# ─── AWS S3: read when STORAGE_DRIVER=s3 ──────────────────────────────
 S3_ENDPOINT=
 S3_ACCESS_KEY=
 S3_SECRET_KEY=
 S3_BUCKET=
 S3_REGION=us-east-1
-# Optional. Set to a CloudFront/CDN domain, or to
-# https://<bucket>.s3.<region>.amazonaws.com if the bucket is public.
 S3_PUBLIC_URL=
 
-# Cloudflare R2 (used when STORAGE_DRIVER=r2)
-#
-# R2_PUBLIC_URL is REQUIRED for images to display. The R2 endpoint below is
-# the S3 API host and only answers signed requests, so an <img> pointed at it
-# gets 401 — uploads succeed and nothing renders. Get a public origin by
-# either enabling r2.dev on the bucket (Settings -> Public Development URL)
-# or binding a custom domain, then paste it here WITHOUT the bucket name.
-#
-# R2 also needs a CORS rule for the presigned upload itself:
-#   AllowedOrigins: your admin/web origins  AllowedMethods: GET, PUT
-#   AllowedHeaders: *                       ExposeHeaders: ETag
+# ─── Cloudflare R2: read when STORAGE_DRIVER=r2 ───────────────────────
 R2_ENDPOINT=
 R2_ACCESS_KEY=
 R2_SECRET_KEY=
@@ -491,13 +267,7 @@ R2_BUCKET=
 R2_REGION=auto
 R2_PUBLIC_URL=
 
-# Browser-facing origin for any driver. Per-driver vars
-# (S3_PUBLIC_URL / R2_PUBLIC_URL / B2_PUBLIC_URL / MINIO_PUBLIC_URL) win over
-# this one. Leave empty for MinIO in dev — it serves objects from the same
-# host it takes API calls on.
-STORAGE_PUBLIC_URL=
-
-# Backblaze B2 (used when STORAGE_DRIVER=b2)
+# ─── Backblaze B2: read when STORAGE_DRIVER=b2 ────────────────────────
 B2_ENDPOINT=
 B2_ACCESS_KEY=
 B2_SECRET_KEY=
@@ -505,38 +275,21 @@ B2_BUCKET=
 B2_REGION=us-west-004
 
 `+envMailHeadNew+`MAIL_FROM=noreply@%s.dev
-`+envMailDriversNew+`
-# Support inbox — every ticket opened in /system/support is emailed here
-# (when RESEND_API_KEY is set). Leave empty in dev to skip email-out.
 SUPPORT_EMAIL=
+`+envMailDriversNew+`
 
-# CORS
-# Browser origins allowed to call the API. The Wails desktop webview does NOT
-# need an entry here: its origin varies (http://wails.localhost:34115 in dev,
-# http://wails.localhost in a Windows build, wails://wails on macOS/Linux), so
-# the CORS middleware matches the wails.localhost host on any port instead.
+# ─── CORS ─────────────────────────────────────────────────────────────
 CORS_ORIGINS=http://localhost:3000,http://localhost:3001
 
-# GORM Studio
-# Studio browses and edits every table, so its password is generated per
-# scaffold like the dashboard ones. Rotate with: openssl rand -hex 16
+# ─── GORM Studio ──────────────────────────────────────────────────────
 GORM_STUDIO_ENABLED=true
 GORM_STUDIO_USERNAME=admin
 GORM_STUDIO_PASSWORD=%s
 GORM_STUDIO_READ_ONLY=false
 GORM_STUDIO_DISABLE_SQL=false
-# In production Studio stays off whatever GORM_STUDIO_ENABLED says, because this
-# file gets copied to servers whole. This turns it on there, read-only and with
-# no SQL editor.
 GORM_STUDIO_IN_PRODUCTION=false
 
-# ============================================
-# Optional modules
-# ============================================
-# Grit ships every battery enabled. Switch one off and it mounts no routes,
-# starts no workers, creates no tables, and disappears from the admin nav.
-# The code stays in the repo — delete it by hand if you want it gone entirely.
-# All default to true, so leaving these unset changes nothing.
+# ─── Optional modules ─────────────────────────────────────────────────
 MODULE_AI=true
 MODULE_JOBS=true
 MODULE_CRON=true
@@ -548,99 +301,49 @@ MODULE_MAIL=true
 MODULE_AUDIT=true
 MODULE_FLAGS=true
 MODULE_TWOFACTOR=true
-
-# Enterprise SSO (OIDC + SAML). The one module that defaults to false.
-#
-# It mounts four public endpoints, and POST /auth/saml/:slug/acs parses a signed
-# assertion through github.com/crewjam/saml. GO-2026-6909, the advisory that
-# made this a flag, is fixed in the pinned v0.5.2, so what is left is the
-# surface: most projects never configure an IdP, so this is off until you need
-# it. See docs/security for what turning it on mounts.
 MODULE_SSO=false
 
-# AI — Vercel AI Gateway (one key, hundreds of models)
-#
-# The default model needs paid credits. A free-tier key authenticates fine and
-# then refuses the request with "Free tier users do not have access to this
-# model", so if /api/v1/ai/complete returns AI_FORBIDDEN, this line is why:
-# either add credits or set a model your plan covers.
-AI_GATEWAY_API_KEY=                           # Get from vercel.com/docs/ai-gateway/authentication-and-byok/api-keys
-AI_GATEWAY_MODEL=anthropic/claude-sonnet-5.5  # provider/model format
+# ─── AI ───────────────────────────────────────────────────────────────
+AI_GATEWAY_API_KEY=
+AI_GATEWAY_MODEL=anthropic/claude-sonnet-5.5
 AI_GATEWAY_URL=https://ai-gateway.vercel.sh/v1
 
-# Two-Factor Authentication (TOTP)
+# ─── Two-factor authentication ────────────────────────────────────────
 TOTP_ISSUER=%s
 
-# Observability — OpenTelemetry tracing
-# Off until an endpoint is set. With one, every request, database query,
-# cache lookup, outgoing HTTP call and queued job is a span, and the trace
-# goes wherever you point it: Sentry, Grafana, Jaeger, Honeycomb, Datadog.
-#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
-#   OTEL_SERVICE_NAME=your-service        defaults to APP_NAME
-#   OTEL_TRACES_SAMPLER_ARG=0.1           0.0 to 1.0; 1.0 in dev, 0.1 otherwise
+# ─── OpenTelemetry tracing ────────────────────────────────────────────
+# OTEL_EXPORTER_OTLP_ENDPOINT=
+# OTEL_SERVICE_NAME=
+# OTEL_TRACES_SAMPLER_ARG=
 
-# Observability — Pulse performance monitoring dashboard
-# Pulse refuses to mount in APP_ENV=production with the literal default
-# password "pulse" — the value below is generated at scaffold time so the
-# gate is satisfied. Rotate with: openssl rand -hex 16
+# ─── Pulse ────────────────────────────────────────────────────────────
 PULSE_ENABLED=true
 PULSE_USERNAME=admin
 PULSE_PASSWORD=%s
 `+envPulseProfiling+`
-# Security — Sentinel WAF, rate limiting, threat detection
-# Same as Pulse: Sentinel refuses to mount in production with default
-# credentials. SECRET_KEY needs at least 32 bytes of entropy — both values
-# below are generated per scaffold. Rotate with: openssl rand -hex 16 (password)
-# / openssl rand -hex 32 (secret key).
+
+# ─── Sentinel ─────────────────────────────────────────────────────────
 SENTINEL_ENABLED=true
 SENTINEL_USERNAME=admin
 SENTINEL_PASSWORD=%s
 SENTINEL_SECRET_KEY=%s
-# Keys the security audit log's hash chain, so an entry edited by someone with
-# database access but not this key fails verification. Keep it: entries
-# written under one key verify only with that key.
 SENTINEL_AUDIT_KEY=%s
 {{TRUSTED_PROXIES}}
-# ─── Theme (v3.28+) ────────────────────────────────────────────────────
-# Picks the visual identity for auth pages and the dashboard. Options:
-#   atlas  — split-screen, team/organisation, Inter (default)
-#   aurora — centered Clerk-style, consumer SaaS, Geist
-#   pulse  — split-screen with carousel, ecommerce/brand, Onest + DM Serif
-# Mirrored into NEXT_PUBLIC_THEME for the web + admin clients in
-# next.config — the apps read it at build time so server components render
-# the right theme without a flash of unstyled content.
-THEME=%s
 
-# The same value, where a Vite app can see it.
-#
-# Vite exposes only VITE_-prefixed variables to client code, so a TanStack app
-# reading import.meta.env.VITE_THEME got undefined and fell back to atlas: the
-# dashboard took its colours from the stylesheet and the sign-in screen took its
-# layout from the fallback, so --theme emerald produced an emerald dashboard
-# behind an indigo atlas login. Same flag, same theme name, two different
-# answers. Next.js projects ignore this line.
+# ─── Theme ────────────────────────────────────────────────────────────
+THEME=%s
 VITE_THEME=%s
 
-# Social login buttons (Google + GitHub). The OAuth API routes stay
-# registered server-side either way; this only changes what the UI renders.
-# NEXT_PUBLIC_SOCIAL_AUTH_ENABLED / EXPO_PUBLIC_SOCIAL_AUTH_ENABLED mirror
-# the value to the browser and mobile bundles.
-#
-# Off by default because no provider is configured yet: GOOGLE_CLIENT_ID and
-# GITHUB_CLIENT_ID above are empty, so the buttons would render and then fail
-# with "no provider for google exists". Fill in a provider's credentials,
-# then flip this to true.
-SOCIAL_AUTH_ENABLED=false
 `,
 		opts.ProjectName, opts.ProjectName, // banner + APP_NAME
 		provider,                           // DB_PROVIDER
 		postgresPassword, opts.ProjectName, // POSTGRES_PASSWORD + POSTGRES_DB
-		opts.ProjectName, opts.ProjectName, // the MySQL database, in the docker run hint and MYSQL_DB
+		opts.ProjectName, // MYSQL_DB
 		jwtSecret,
 		opts.ProjectName, opts.ProjectName, // MINIO_BUCKET + MAIL_FROM
 		studioPassword, opts.ProjectName, // GORM_STUDIO_PASSWORD + TOTP_ISSUER
 		pulsePassword, sentinelPassword, sentinelSecretKey, sentinelAuditKey,
-		opts.Theme, opts.Theme, // THEME and VITE_THEME — picked by --theme, defaults to atlas
+		opts.Theme, opts.Theme, // THEME and VITE_THEME, picked by --theme
 	)
 
 	// Every project encrypts its two-factor secrets and encrypted columns from the
@@ -666,8 +369,7 @@ SOCIAL_AUTH_ENABLED=false
 	// see. The app already reads an empty REDIS_URL as "run without Redis".
 	if provider == "sqlite" || provider == "memory" {
 		out = strings.Replace(out, "# REDIS_URL=redis://localhost:6380",
-			"# No Redis, because --db "+provider+" scaffolds a project that needs no servers.\n"+
-				"# Delete this line and start one for caching, background jobs and cron.\n"+
+			"# Empty because --db "+provider+" needs no servers. Point it at a Redis for caching, jobs and cron.\n"+
 				"REDIS_URL=", 1)
 	}
 
@@ -680,159 +382,110 @@ SOCIAL_AUTH_ENABLED=false
 	}
 
 	// The admin panel's URL is not a URL in every shape: see adminURLEnv.
-	return strings.Replace(out, "{{ADMIN_URL_ENV}}", adminURLEnv(opts), 1)
+	out = strings.Replace(out, "{{ADMIN_URL_ENV}}", adminURLEnv(opts), 1)
+
+	// A placeholder a shape fills with nothing leaves a gap. One blank line
+	// between sections, in every project.
+	return blankRun.ReplaceAllString(out, "\n\n")
 }
 func envCloudExampleFile(opts Options) string {
 	return fmt.Sprintf(`# %s: Cloud Environment Variables
 #
-# Use this file if you DON'T have Docker and want to use cloud services instead.
-# Copy this to .env and fill in your keys:
-#
-#   cp .env.cloud.example .env
-#
-# No Docker required — just your API keys.
+# For running without Docker, against managed services. Copy it to .env and
+# fill in your keys: cp .env.cloud.example .env
+# Every setting is explained at https://gritframework.dev/docs/reference/environment
 
-# ─── App ───────────────────────────────────────────────
+# ─── App ──────────────────────────────────────────────
 APP_NAME=%s
 APP_ENV=development
 APP_PORT=8080
 APP_URL=http://localhost:8080
 
-# ─── Database (Neon — https://neon.tech) ───────────────
-# Create a free project at neon.tech, copy the connection string
+# ─── Database (Neon: https://neon.tech) ───────────────
 DATABASE_URL=postgres://user:password@ep-xxx-xxx-123456.us-east-2.aws.neon.tech/neondb?sslmode=require
-
-# Read replicas. Empty, and it should stay empty until the database's CPU is
-# pegged by reads AFTER the indexes are right: a replica is money spent on a
-# problem you may not have. Comma-separated postgres:// URLs.
-#
-# Set it and reads go to the replicas on the next boot, with writes, anything
-# inside a transaction, and the few seconds after a person writes staying on
-# the primary. Nothing in the code changes.
 DATABASE_REPLICA_URLS=
 
-# ─── JWT ───────────────────────────────────────────────
+# ─── Tokens and keys ──────────────────────────────────
 JWT_SECRET=change-me-to-a-random-string-at-least-32-chars
 `+fieldEncryptionKeyComment+`FIELD_ENCRYPTION_KEY=CHANGE_ME
-`+auditChainKeyComment+`# AUDIT_CHAIN_KEY=
+# AUDIT_CHAIN_KEY=
 JWT_ACCESS_EXPIRY=15m
 JWT_REFRESH_EXPIRY=168h
-
-# Who minted a token and who it is for. Written into every token and checked
-# on every token that carries them, so a token from staging is refused by
-# production even if they share a secret. Safe to turn on at any time: tokens
-# already issued carry neither and keep working until they expire.
 JWT_ISSUER=
 JWT_AUDIENCE=
-
-# Asymmetric signing, for when another service has to verify these tokens.
-#
-# With a shared secret, every service that can verify can also mint, so one
-# compromised service can forge an administrator token for all of them. Set a
-# private key here and the API signs RS256 and publishes only the public half
-# at /.well-known/jwks.json, which verifies and cannot sign.
-#
-# Generate one with:
-#   openssl genrsa -out jwt-private.pem 2048
-# Then either point at the file or paste the PEM block inline.
 JWT_PRIVATE_KEY=
-# During a rotation, the public half of the key you are retiring. Tokens it
-# signed stay verifiable until they expire, instead of everyone being signed
-# out at the moment of the switch. Remove it once one refresh lifetime has
-# passed. Get it with:
-#   openssl rsa -in jwt-private-old.pem -pubout
 JWT_PREVIOUS_PUBLIC_KEY=
 
-# ─── Redis (Upstash — https://upstash.com) ─────────────
-# Create a free Redis database at upstash.com, copy the Redis URL
+# ─── Redis (Upstash: https://upstash.com) ─────────────
 REDIS_URL=rediss://default:your-password@your-endpoint.upstash.io:6379
 
-# ─── Storage ──────────────────────────────────────────
-# Active driver: r2 or b2 (no minio in cloud mode)
+# ─── Storage: r2 or b2, there is no MinIO here ────────
 STORAGE_DRIVER=r2
 
-# ─── Cloudflare R2 (https://dash.cloudflare.com) ─────
-# Dashboard → R2 → Create Bucket → Manage R2 API Tokens
+# ─── Cloudflare R2 (https://dash.cloudflare.com) ──────
+# Dashboard, R2, Create Bucket, then Manage R2 API Tokens
 R2_ENDPOINT=https://your-account-id.r2.cloudflarestorage.com
 R2_ACCESS_KEY=your-r2-access-key-id
 R2_SECRET_KEY=your-r2-secret-access-key
 R2_BUCKET=%s-uploads
 R2_REGION=auto
 
-# ─── Backblaze B2 (https://backblaze.com/cloud-storage) ─
-# B2 Cloud Storage → Buckets → Create → App Keys → Add Key
+# ─── Backblaze B2 (https://backblaze.com) ─────────────
+# B2 Cloud Storage, Buckets, Create, then App Keys, Add Key
 B2_ENDPOINT=https://s3.us-west-004.backblazeb2.com
 B2_ACCESS_KEY=your-b2-key-id
 B2_SECRET_KEY=your-b2-application-key
 B2_BUCKET=%s-uploads
 B2_REGION=us-west-004
 
-# ─── Email ─────────────────────────────────────────────
-# MAIL_MAILER picks how mail is sent: resend, smtp, mailgun, postmark,
-# sendgrid, ses or failover. Left empty, a real RESEND_API_KEY means Resend.
+# ─── Email ────────────────────────────────────────────
 # MAIL_MAILER=
 RESEND_API_KEY=re_your_api_key_here
 MAIL_FROM=noreply@yourdomain.com
 MAIL_FROM_NAME=
 # MAIL_FAILOVER=resend,smtp
-
-# SMTP (MAIL_MAILER=smtp). SMTP_ENCRYPTION is tls, starttls or none.
 # SMTP_HOST=smtp.yourprovider.com
 # SMTP_PORT=587
 SMTP_USERNAME=
 SMTP_PASSWORD=
 SMTP_ENCRYPTION=
-
-# Mailgun (MAIL_MAILER=mailgun). api.eu.mailgun.net for a domain in the EU.
 MAILGUN_DOMAIN=
 MAILGUN_SECRET=
 MAILGUN_ENDPOINT=api.mailgun.net
-
-# Postmark (MAIL_MAILER=postmark)
 POSTMARK_TOKEN=
 POSTMARK_MESSAGE_STREAM=outbound
-
-# SendGrid (MAIL_MAILER=sendgrid)
 SENDGRID_API_KEY=
-
-# Amazon SES API v2 (MAIL_MAILER=ses), with the usual AWS keys.
 AWS_SES_REGION=us-east-1
 
-# ─── CORS ──────────────────────────────────────────────
-# Browser origins allowed to call the API. The Wails desktop webview does NOT
-# need an entry here: its origin varies (http://wails.localhost:34115 in dev,
-# http://wails.localhost in a Windows build, wails://wails on macOS/Linux), so
-# the CORS middleware matches the wails.localhost host on any port instead.
+# ─── CORS ─────────────────────────────────────────────
 CORS_ORIGINS=http://localhost:3000,http://localhost:3001
 
 # ─── GORM Studio ──────────────────────────────────────
 GORM_STUDIO_ENABLED=true
-GORM_STUDIO_USERNAME=admin               # Login username for the Studio UI
-GORM_STUDIO_PASSWORD=change-me-in-prod   # Login password — CHANGE THIS in production!
-GORM_STUDIO_READ_ONLY=false             # Refuse every write from Studio
-GORM_STUDIO_DISABLE_SQL=true            # The SQL editor bypasses every GORM guard
+GORM_STUDIO_USERNAME=admin
+GORM_STUDIO_PASSWORD=change-me-in-prod
+GORM_STUDIO_READ_ONLY=false
+GORM_STUDIO_DISABLE_SQL=true
 
-# ─── AI (Vercel AI Gateway) ──────────────────────────
-AI_GATEWAY_API_KEY=your-gateway-key  # Get from vercel.com/docs/ai-gateway/authentication-and-byok/api-keys
-AI_GATEWAY_MODEL=anthropic/claude-sonnet-5.5  # provider/model format
+# ─── AI (Vercel AI Gateway) ───────────────────────────
+AI_GATEWAY_API_KEY=your-gateway-key
+AI_GATEWAY_MODEL=anthropic/claude-sonnet-5.5
 AI_GATEWAY_URL=https://ai-gateway.vercel.sh/v1
 
-# ─── TOTP (Two-Factor Authentication) ────────────────
+# ─── Two-factor authentication ────────────────────────
 TOTP_ISSUER=%s
 
-# ─── Observability (OpenTelemetry tracing) ───────────
-# Off until an endpoint is set. Then every request, query, cache lookup,
-# outgoing call and job is a span. Sentry, Grafana, Jaeger, Honeycomb.
-#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
-#   OTEL_SERVICE_NAME=your-service        defaults to APP_NAME
-#   OTEL_TRACES_SAMPLER_ARG=0.1           0.0 to 1.0
+# ─── OpenTelemetry tracing ────────────────────────────
+# OTEL_EXPORTER_OTLP_ENDPOINT=
+# OTEL_SERVICE_NAME=
+# OTEL_TRACES_SAMPLER_ARG=
 
-# ─── Observability (Pulse) ────────────────────────────
+# ─── Pulse ────────────────────────────────────────────
 PULSE_ENABLED=true
 PULSE_USERNAME=admin
 PULSE_PASSWORD=change-me-in-production
 `+envPulseProfiling+`
-# ─── Security (Sentinel) ─────────────────────────────
+# ─── Sentinel ─────────────────────────────────────────
 SENTINEL_ENABLED=true
 SENTINEL_USERNAME=admin
 SENTINEL_PASSWORD=change-me-in-production
@@ -1272,6 +925,10 @@ func readmeFile(opts Options) string {
 	b.WriteString("```bash\ngrit env        # .env from .env.example, every secret freshly generated\ngrit migrate\ngrit seed\n```\n\n")
 	b.WriteString("To share a database that already holds encrypted data, put the team's\n")
 	b.WriteString("`FIELD_ENCRYPTION_KEY` in `.env` instead of the new one.\n\n")
+	b.WriteString("Every setting in that file is explained, one entry each, at\n")
+	b.WriteString("[gritframework.dev/docs/reference/environment](https://gritframework.dev/docs/reference/environment).\n")
+	b.WriteString("The file itself is a list of settings and their defaults: the explanations\n")
+	b.WriteString("are on the page, where they can be searched and linked.\n\n")
 
 	// ── Structure ───────────────────────────────────────────────────────
 	fmt.Fprintf(&b, "## Project Structure\n\n```\n%s/\n%s```\n\n", opts.ProjectName, projectTree(opts))

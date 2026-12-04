@@ -68,25 +68,9 @@ const (
 		"\t\t\tpulseOpts = append(pulseOpts, pulse.WithExplainSlowQueries(0))\n" +
 		"\t\t}\n"
 
-	envPulseProfiling = "\n" +
-		"# Pulse's runtime profiles: heap, allocations, mutex, block and CPU, served as\n" +
-		"# standard pprof so \"go tool pprof http://host/pulse/api/profile/heap\" works.\n" +
-		"#\n" +
-		"# Two switches on purpose. This one, and PULSE_PROFILE_ENABLED in the\n" +
-		"# environment where the server runs. A profile leaks the shape of your code, so\n" +
-		"# one forgotten setting should not be enough to expose it.\n" +
-		"PULSE_PROFILING=false\n" +
-		"\n" +
-		"# What is contended, which nothing else here can answer. Both cost the runtime\n" +
-		"# a little while on, so both stay off until you give a number and are worth\n" +
-		"# setting only while you are looking. 100 and 10000 are common starting points.\n" +
+	envPulseProfiling = "PULSE_PROFILING=false\n" +
 		"PULSE_MUTEX_PROFILE_FRACTION=0\n" +
 		"PULSE_BLOCK_PROFILE_RATE=0\n" +
-		"\n" +
-		"# Ask the database for the plan behind a slow SELECT and show it on the\n" +
-		"# Database page. Off by default because it issues extra read-only queries\n" +
-		"# against your database. EXPLAIN only, never EXPLAIN ANALYZE, so the slow\n" +
-		"# query is never run a second time.\n" +
 		"PULSE_EXPLAIN_SLOW_QUERIES=false\n"
 )
 

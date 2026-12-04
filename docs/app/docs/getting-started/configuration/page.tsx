@@ -18,9 +18,13 @@ export default function ConfigurationPage() {
                 Configuration
               </h1>
               <p className="text-lg text-muted-foreground leading-relaxed">
-                A complete reference for every environment variable in your Grit project. All
-                configuration is done through the <code className="text-sm font-mono bg-surface-2 px-1.5 py-0.5 rounded-xs text-accent">.env</code> file
-                at the project root.
+                How configuration works, and the settings worth knowing before you ship. All of it
+                is done through the <code className="text-sm font-mono bg-surface-2 px-1.5 py-0.5 rounded-xs text-accent">.env</code> file
+                at the project root. For the complete list, every setting with its own entry, see{' '}
+                <Link href="/docs/reference/environment" className="text-accent hover:underline">
+                  the environment reference
+                </Link>
+                .
               </p>
               <LaneFlow
                 id="gs-config"

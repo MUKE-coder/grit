@@ -1293,6 +1293,17 @@ func Upgrade(uOpts UpgradeOptions) error {
 		green.Printf("  ✓ brand.css for %d app(s): empty, and yours. Grit never writes it again\n", made)
 		updated += made
 	}
+
+	// --- .env.cloud.example ---
+	//
+	// The README has told people to "cp .env.cloud.example .env" since the
+	// cloud path was written, and no project had the file: it was built by a
+	// function nothing called. Created when missing, never overwritten, and it
+	// holds no secrets, so it is safe to write into a project that is running.
+	if wrote, err := createIfMissing(filepath.Join(root, ".env.cloud.example"), envCloudExampleFile(opts)); err == nil && wrote {
+		green.Println("  ✓ .env.cloud.example, which the README has always told you to copy")
+		updated++
+	}
 	// Separately, and every time: the file only does anything if the layout
 	// imports it, and the layout is framework-owned, so a project that has
 	// edited its own gets the file and not the line.

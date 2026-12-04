@@ -198,14 +198,7 @@ const (
 # DB_MAX_OPEN_CONNS=100
 # DB_MAX_IDLE_CONNS=100
 `
-	envPoolNew = `# Connection pools. Each API process opens one for the app and one for Sentinel,
-# and every replica does the same against one max_connections (100 on a default
-# Postgres). Size them so the total fits:
-#   (DB_MAX_OPEN_CONNS + SENTINEL_DB_MAX_OPEN_CONNS) x replicas < max_connections - 10
-# The defaults, 25 + 5, fit three replicas. Behind pgbouncer (the production
-# compose file) Postgres sees only pgbouncer's DEFAULT_POOL_SIZE.
-# Idle defaults to Open: a lower idle closes connections under load and Postgres
-# forks a new backend for each one it reopens.
+	envPoolNew = `# ─── Connection pools ─────────────────────────────────────────────────
 # DB_MAX_OPEN_CONNS=25
 # DB_MAX_IDLE_CONNS=25
 # SENTINEL_DB_MAX_OPEN_CONNS=5

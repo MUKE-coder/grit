@@ -103,15 +103,11 @@ const (
 // minioBindEnv is the .env setting for the MinIO port. An Expo app on a phone
 // needs the LAN; nothing else does.
 func minioBindEnv(opts Options) string {
+	// 0.0.0.0 so an Expo app on a phone on the LAN can load uploaded images.
 	if opts.ShouldIncludeExpo() {
-		return "# MinIO's API port on every interface, so the Expo app on a phone or emulator\n" +
-			"# on your LAN can load uploaded images. The root credentials below are the\n" +
-			"# only thing between that network and the bucket. 127.0.0.1 keeps it local.\n" +
-			"MINIO_BIND_ADDRESS=0.0.0.0\n"
+		return "MINIO_BIND_ADDRESS=0.0.0.0"
 	}
-	return "# MinIO's API port answers on this machine only. 0.0.0.0 opens it to your LAN,\n" +
-		"# which an app on a phone needs to load uploaded images.\n" +
-		"MINIO_BIND_ADDRESS=127.0.0.1\n"
+	return "MINIO_BIND_ADDRESS=127.0.0.1"
 }
 
 // L12: the seeder's weak defaults are for development only.

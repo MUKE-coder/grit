@@ -152,41 +152,35 @@ const healthMailStatusNew = `		// Email is reported by the driver main.go picked
 
 const envMailHeadOld = "# Email (Resend)\nRESEND_API_KEY=re_your_api_key\n"
 
-const envMailHeadNew = `# Email
-# MAIL_MAILER picks how mail is sent: smtp, resend, mailgun, postmark,
-# sendgrid, ses, log or failover. Left empty, a real RESEND_API_KEY means
-# Resend, and development sends to Mailhog (docker compose, inbox on
-# MAILHOG_UI_PORT) and saves to storage/mail when Mailhog is not running.
-# Production refuses MAIL_MAILER=log unless MAIL_ALLOW_LOG_IN_PRODUCTION=true.
+const envMailHeadNew = `# ─── Email ────────────────────────────────────────────────────────────
 # MAIL_MAILER=
+# MAIL_ALLOW_LOG_IN_PRODUCTION=true
 RESEND_API_KEY=re_your_api_key
 `
 
 const envMailDriversNew = `MAIL_FROM_NAME=
 # MAIL_FAILOVER=smtp,log
 
-# SMTP (MAIL_MAILER=smtp). Unset, it is Mailhog on localhost:MAILHOG_SMTP_PORT.
-# SMTP_ENCRYPTION is tls, starttls or none; empty means tls on port 465, none
-# for localhost and starttls for anything else.
+# ─── SMTP: read when MAIL_MAILER=smtp ─────────────────────────────────
 # SMTP_HOST=localhost
 # SMTP_PORT=1025
 SMTP_USERNAME=
 SMTP_PASSWORD=
 SMTP_ENCRYPTION=
 
-# Mailgun (MAIL_MAILER=mailgun). api.eu.mailgun.net for a domain in the EU.
+# ─── Mailgun: read when MAIL_MAILER=mailgun ───────────────────────────
 MAILGUN_DOMAIN=
 MAILGUN_SECRET=
 MAILGUN_ENDPOINT=api.mailgun.net
 
-# Postmark (MAIL_MAILER=postmark)
+# ─── Postmark: read when MAIL_MAILER=postmark ─────────────────────────
 POSTMARK_TOKEN=
 POSTMARK_MESSAGE_STREAM=outbound
 
-# SendGrid (MAIL_MAILER=sendgrid)
+# ─── SendGrid: read when MAIL_MAILER=sendgrid ─────────────────────────
 SENDGRID_API_KEY=
 
-# Amazon SES API v2 (MAIL_MAILER=ses). The keys are the usual AWS ones.
+# ─── Amazon SES: read when MAIL_MAILER=ses ────────────────────────────
 AWS_SES_REGION=us-east-1
 # AWS_ACCESS_KEY_ID=
 # AWS_SECRET_ACCESS_KEY=

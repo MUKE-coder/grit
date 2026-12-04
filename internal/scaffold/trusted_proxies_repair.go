@@ -55,11 +55,7 @@ func trustedProxies() []string {
 		"\t}\n\n" +
 		"\t// Global middleware\n"
 
-	envTrustedProxies = "# The reverse proxies whose X-Forwarded-For and X-Forwarded-Proto the API\n" +
-		"# believes, as IPs or CIDRs. Unset trusts loopback and the private ranges, which\n" +
-		"# covers a proxy on this machine or on the Docker network. \"none\" trusts no\n" +
-		"# proxy. Behind a CDN that connects to the API directly, list its ranges.\n" +
-		"# TRUSTED_PROXIES=127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7\n"
+	envTrustedProxies = "# TRUSTED_PROXIES=127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7\n"
 )
 
 var (

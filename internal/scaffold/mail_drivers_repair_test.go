@@ -31,7 +31,7 @@ func TestMailDriversInTemplates(t *testing.T) {
 	}
 
 	env := envExampleFile(opts)
-	if !strings.Contains(env, envMailHeadNew+"MAIL_FROM=noreply@app.dev\n"+envMailDriversNew+envSupportAnchor) {
+	if !strings.Contains(env, envMailHeadNew+"MAIL_FROM=noreply@app.dev\nSUPPORT_EMAIL=\n"+envMailDriversNew) {
 		t.Error(".env.example does not document MAIL_MAILER and the driver keys")
 	}
 
@@ -106,17 +106,28 @@ func TestMailDriverRepairs(t *testing.T) {
 		t.Error("the routes.go repair is not idempotent")
 	}
 
-	env := envExampleFile(Options{ProjectName: "app", Architecture: ArchDouble})
-	oldEnv := strings.Replace(env, envMailHeadNew, envMailHeadOld, 1)
-	oldEnv = strings.Replace(oldEnv, "\n"+envMailDriversNew+envSupportAnchor, "\n"+envSupportAnchor, 1)
-	if strings.Contains(oldEnv, "MAIL_MAILER") {
-		t.Fatal("could not rebuild the old .env.example")
+	out, changes, _ = repairEnvMailSource(envMailExampleOld)
+	if len(changes) != 1 {
+		t.Fatalf("repairing the old .env.example reported %v", changes)
 	}
-	out, changes, _ = repairEnvMailSource(oldEnv)
-	if out != env || len(changes) != 1 {
-		t.Errorf("repairing the old .env.example did not give the template (changes %v)", changes)
+	if !strings.Contains(out, envMailHeadNew) || !strings.Contains(out, envMailDriversNew) {
+		t.Error("the repaired .env.example has neither MAIL_MAILER nor the driver keys")
 	}
 	if again, changes, _ := repairEnvMailSource(out); again != out || len(changes) != 0 {
 		t.Error("the .env.example repair is not idempotent")
 	}
 }
+
+// envMailExampleOld is the mail block of a project made before the drivers
+// shipped, as it actually looked.
+//
+// A fixture, and no longer the fresh file with the new pieces taken out: a
+// fresh .env.example has no "# Support inbox" comment to take out, because the
+// explanations moved to /docs/reference/environment. The anchor the repair
+// matches is still exactly what an existing project carries, which is the only
+// thing it has to match.
+const envMailExampleOld = "# Email (Resend)\nRESEND_API_KEY=re_your_api_key\n" +
+	"MAIL_FROM=noreply@app.dev\n" +
+	"\n# Support inbox — every ticket opened in /system/support is emailed here\n" +
+	"# (when RESEND_API_KEY is set). Leave empty in dev to skip email-out.\n" +
+	"SUPPORT_EMAIL=\n"

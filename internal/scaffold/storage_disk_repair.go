@@ -296,39 +296,16 @@ const (
 		"# STORAGE_LOCAL_ROOT=storage/app\n" +
 		"# Signs local temporary URLs. Unset, JWT_SECRET is used.\n" +
 		"# STORAGE_URL_SECRET=\n"
-	envStorageHeadNew = "# Storage: which provider to use: local, minio, s3, r2, b2\n" +
+	envStorageHeadNew = "# ─── Storage: local, minio, s3, r2, b2 ────────────────────────────────\n" +
 		"STORAGE_DRIVER=minio\n" +
-		"# local keeps files in STORAGE_LOCAL_ROOT and the API serves them from\n" +
-		"# APP_URL/files. No bucket, no Docker and nothing else to run, so it is the\n" +
-		"# one to pick if you have no object storage: the files sit in a folder you\n" +
-		"# can open, and uploads, thumbnails and signed links all work.\n" +
-		"#\n" +
-		"# You may not need to pick it. Outside production, minio that is not\n" +
-		"# answering falls back to local on its own and says so in the log, so a new\n" +
-		"# project takes uploads before Docker is running. Production never falls\n" +
-		"# back, and refuses local unless ALLOW_LOCAL_STORAGE_IN_PRODUCTION=true (one\n" +
-		"# server, with the directory on a volume that is backed up).\n" +
+		"# ALLOW_LOCAL_STORAGE_IN_PRODUCTION=true\n" +
 		"# STORAGE_LOCAL_ROOT=storage/app\n" +
-		"# Signs local temporary URLs. Unset, JWT_SECRET is used.\n" +
 		"# STORAGE_URL_SECRET=\n" +
-		"# Key prefixes anyone may read without a signed link, comma separated. Every\n" +
-		"# other key, backups included, is private: S3 and MinIO enforce it with the\n" +
-		"# bucket policy, the local driver with its file route. R2 and B2 have no bucket\n" +
-		"# policies, so there a bucket is public or not whatever the key: keep private\n" +
-		"# files in a private bucket and serve them with a temporary URL.\n" +
 		"# STORAGE_PUBLIC_PREFIXES=uploads/,thumbnails/\n" +
-		"# Named disks, such as a private bucket for backups, which use a disk named\n" +
-		"# backups when there is one. Each takes STORAGE_DISK_<NAME>_* settings (DRIVER,\n" +
-		"# BUCKET, ENDPOINT, ACCESS_KEY, SECRET_KEY, REGION, PUBLIC_URL, ROOT), and\n" +
-		"# anything unset comes from that driver's settings below.\n" +
 		"# STORAGE_DISKS=backups\n" +
 		"# STORAGE_DISK_BACKUPS_BUCKET=\n" +
-		"# Uploaded files are customer content: an administrator reads none of them,\n" +
-		"# the owner reads their own, and a holder of uploads.confidential reads all\n" +
-		"# of them with every read recorded in the activity log. Turning this on also\n" +
-		"# removes uploads/ from the public prefixes, because hiding the rows while\n" +
-		"# the files stayed readable by URL would be no protection at all.\n" +
-		"# UPLOADS_CONFIDENTIAL=true\n"
+		"# UPLOADS_CONFIDENTIAL=true\n" +
+		"STORAGE_PUBLIC_URL=\n"
 
 	// routes.go serves the local driver's files.
 	routesLocalFilesAnchor = "\t// Health check\n\t// /api/health probes every infrastructure dependency"

@@ -109,6 +109,7 @@ const navItems: NavItem[] = [
       { title: 'Image & file fields', href: '/docs/concepts/file-fields' },
       { title: 'Money', href: '/docs/concepts/money' },
       { title: 'Relationships & Hierarchies', href: '/docs/admin/relationships#hierarchies' },
+      { title: 'Environment variables', href: '/docs/reference/environment' },
       { title: 'Glossary', href: '/docs/glossary' },
       { title: 'Naming Conventions', href: '/docs/concepts/naming-conventions' },
       { title: 'Style Variants', href: '/docs/concepts/styles' },

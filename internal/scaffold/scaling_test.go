@@ -167,8 +167,9 @@ func TestScalingIsDocumentedWhereItIsConfigured(t *testing.T) {
 	if !strings.Contains(env, "DATABASE_REPLICA_URLS=") {
 		t.Fatal("the replica setting is not in .env.example, so nobody discovers it")
 	}
-	// And the warning that matters more than the setting.
-	if !strings.Contains(env, "it should stay empty until") {
-		t.Error(".env does not say that replicas are for later")
+	// And the warning that matters more than the setting, which is on the
+	// reference page now that .env carries no prose.
+	if !strings.Contains(settingDoc(t, "DATABASE_REPLICA_URLS"), "it should stay empty until") {
+		t.Error("nothing says that replicas are for later")
 	}
 }

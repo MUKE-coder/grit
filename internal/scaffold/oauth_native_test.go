@@ -113,8 +113,9 @@ func TestTheAllowlistDefaultsToTheProjectsOwnScheme(t *testing.T) {
 		t.Error("the allowlist in .env.example does not carry the project's own scheme, " +
 			"which is the deep link apps/expo/app.json registers")
 	}
-	if !strings.Contains(env, "allowlist") {
-		t.Error("nothing in .env.example says this is an allowlist, which is the whole " +
-			"reason it is not a pattern")
+	// And the reason, which is on the reference page now that .env carries no
+	// prose: /docs/reference/environment#OAUTH_NATIVE_REDIRECTS.
+	if !strings.Contains(settingDoc(t, "OAUTH_NATIVE_REDIRECTS"), "allowlist") {
+		t.Error("nothing says this is an allowlist, which is the whole reason it is not a pattern")
 	}
 }

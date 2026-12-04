@@ -14,8 +14,9 @@ export type RollupWeek = { label: string; count: number; entries: RollupEntry[] 
 export const changelogRollup: RollupWeek[] = [
   {
     label: "November 30 to December 6, 2026",
-    count: 4,
+    count: 5,
     entries: [
+      { version: "3.589.0", title: ".env is 231 lines instead of 591, and every setting is explained on one page" },
       { version: "3.588.0", title: "grit new installs the dependencies, asks what you are building, and stops losing the answer" },
       { version: "3.587.0", title: "Generated code stops citing an issue tracker you cannot open" },
       { version: "3.586.0", title: "Every new project ships its own agent skills, and the authenticated read path stops querying the users table" },
