@@ -57,13 +57,25 @@ func Tenant(db *gorm.DB) gin.HandlerFunc {
 		// from the old header; otherwise a revoked membership would also block
 		// listing organizations and accepting a fresh invitation.
 		fullPath := c.FullPath()
+		// Whether the id being checked is the client's saved choice or a
+		// record it named in the route. The two failures look identical to a
+		// client and mean opposite things, so they answer with different
+		// codes below.
+		fromHeader := true
 		if strings.Contains(fullPath, "/organizations") {
 			requested = c.Param("id")
+			fromHeader = false
 			if strings.HasSuffix(fullPath, "/restore") {
 				requested = ""
 			}
 		}
-		if strings.Contains(fullPath, "/organization-invitations/accept") || strings.Contains(fullPath, "/auth/verify-email") {
+		// Who you are is not organization-scoped. /auth/me is the probe every
+		// route guard in every client makes, and letting a saved organization
+		// decide whether it answers meant one stale id reported the reader as
+		// signed out everywhere at once.
+		if strings.Contains(fullPath, "/organization-invitations/accept") ||
+			strings.Contains(fullPath, "/auth/verify-email") ||
+			strings.Contains(fullPath, "/auth/me") {
 			requested = ""
 		}
 
@@ -92,8 +104,23 @@ func Tenant(db *gorm.DB) gin.HandlerFunc {
 				// Asked for an organization they do not belong to. 404 rather
 				// than 403: a 403 confirms it exists and lets an attacker
 				// enumerate tenant ids.
+				//
+				// A distinct code when the id arrived in the header, because
+				// that is not a missing record, it is a client holding a
+				// saved choice that has gone stale: an organization deleted,
+				// a membership revoked, or another project that used this
+				// browser origin before. The client could not tell those
+				// apart from an ordinary 404, so it kept sending the dead id
+				// and every request it made answered 404, /auth/me included.
+				// That bricked the whole app until somebody cleared the
+				// browser's storage by hand. The client clears it now, on
+				// this code.
+				code := "NOT_FOUND"
+				if fromHeader {
+					code = "ORGANIZATION_SCOPE_STALE"
+				}
 				c.JSON(http.StatusNotFound, gin.H{
-					"error": gin.H{"code": "NOT_FOUND", "message": "Organization not found"},
+					"error": gin.H{"code": code, "message": "Organization not found"},
 				})
 				c.Abort()
 				return

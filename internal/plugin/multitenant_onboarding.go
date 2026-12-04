@@ -33,6 +33,7 @@ import { Building2, Loader2 } from "lucide-react";
 import { ProtectedWebRoute } from "@/components/ProtectedWebRoute";
 import { orgClient } from "@/lib/organization-client";
 import { setActiveOrg } from "@/lib/active-org";
+import { afterSetupPath } from "@/lib/after-signup";
 
 // Step two of sign-up: name the workspace.
 //
@@ -74,7 +75,10 @@ function OnboardingForm() {
       // no scope and every request on it answers 400: the state this whole
       // page exists to prevent.
       setActiveOrg(organization.id);
-      router.push(plan ? "/dashboard?plan=" + encodeURIComponent(plan) : "/dashboard");
+      // afterSetupPath, not the dashboard: on a project that sells
+      // something the plan chosen before sign-up is paid for next, and
+      // this page is the last step standing between the two.
+      router.push(afterSetupPath(plan));
     } catch {
       setError("That did not save. Check your connection and try again.");
       setBusy(false);

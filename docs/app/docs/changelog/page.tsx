@@ -91,6 +91,164 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.595.0 */}
+            <div className="mb-12" id="v3.595.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.595.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 4, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>The tier somebody picks is the tier they get</h3>
+
+                <p>
+                  v3.594.0 built the flow and left the end of it unconnected.
+                  Choosing Pro on the pricing page carried{' '}
+                  <code>?plan=pro</code> into the register form and through
+                  organisation setup, and then the dashboard did not read it.
+                  Nobody was charged, nothing mentioned the choice again, and
+                  the plan tile said <strong>No plan yet</strong> to somebody
+                  who had picked a plan four screens earlier. Nothing logged
+                  an error, because nothing had failed: the parameter simply
+                  arrived somewhere that ignored it.
+                </p>
+                <p>
+                  <code>lib/after-signup.ts</code> has a third list now,{' '}
+                  <code>PLAN_REDEEM</code>, and a third function,{' '}
+                  <code>afterSetupPath</code>, which the last setup step calls
+                  instead of hard-coding the dashboard. The Stripe plugin
+                  injects <code>/billing</code> into it, so the tier is spent
+                  rather than forgotten, and a project that sells nothing still
+                  goes to the dashboard because there is nothing to charge for.
+                  The billing page opens on the choice: the plan, its price,
+                  and a <strong>Continue to payment</strong> button. It does
+                  not charge on arrival. A card taken by a page nobody pressed
+                  a button on is the behaviour nobody forgives.
+                </p>
+
+                <h3>Picking a plan while already signed in</h3>
+
+                <p>
+                  The pricing page did not know whether anybody was signed in,
+                  so it offered <strong>Start free</strong> to people who
+                  already had an account. That link went to the register form,
+                  which the edge gate bounces for a signed-in visitor, and the
+                  bounce cleared the query string on the way past. The result
+                  was the dashboard, instantly, with the choice gone: a page
+                  that looked like it had done nothing at all, which is how it
+                  was reported.
+                </p>
+                <p>
+                  The page reads the session now. The tier the account is on
+                  says <strong>Your current plan</strong> and is not a button,
+                  the others say <strong>Switch to Pro</strong> and go to
+                  billing, and the <strong>Already have an account?</strong>{' '}
+                  line is not shown to somebody who clearly does. The gate
+                  keeps <code>?plan=</code> through the redirect either way, so
+                  a choice is no longer lost to a bounce nobody can see.
+                </p>
+
+                <h3>One stale organisation id answered 404 to everything</h3>
+
+                <p>
+                  The active organisation is remembered per browser origin and
+                  sent as <code>X-Organization-ID</code> on every request. The
+                  API answers 404 to any id the account cannot use, which is
+                  right: a 403 would confirm the organisation exists and let
+                  somebody enumerate tenants. Nothing on the client ever
+                  cleared it. So an organisation that was deleted, a
+                  membership that was revoked, or simply a different project
+                  that had used <code>localhost:3000</code> before left an id
+                  that failed every request for the next seven days.
+                </p>
+                <p>
+                  <code>/api/auth/me</code> was one of those requests, and it
+                  is the probe every route guard in every client makes. It
+                  returned 404, the guards read that as signed out and sent
+                  the reader to <code>/login</code>, the edge gate read its
+                  own cookie as signed in and sent them to{' '}
+                  <code>/dashboard</code>, and the two bounced them between
+                  the pages. Signing up appeared to do nothing, because the
+                  account was created and then the screen went somewhere else
+                  entirely. Nothing logged a thing, and the only cure was
+                  clearing site data by hand.
+                </p>
+                <p>
+                  Three changes, each useful alone. Who you are is no longer
+                  organisation-scoped, so <code>/auth/me</code> answers
+                  whatever the header says. The middleware now distinguishes
+                  the two failures it had been reporting identically: an id
+                  from the header that has gone stale answers{' '}
+                  <code>ORGANIZATION_SCOPE_STALE</code>, while an organisation
+                  named in a route and genuinely missing still answers{' '}
+                  <code>NOT_FOUND</code>. And the API client acts on the
+                  first: it forgets the dead organisation and replays the
+                  request once without it, so the app heals itself on the
+                  request that found the problem rather than waiting for
+                  somebody to work out what localStorage is.
+                </p>
+
+                <h3>A dead session marker deadlocked the two gates</h3>
+
+                <p>
+                  <code>grit_web_session</code> is the marker the edge gate
+                  reads, and it was cleared in exactly one place: an explicit
+                  sign-out. A session that ended any other way, an expiry, a
+                  wiped database, or another project that used port 3000 last,
+                  left a marker that outlived it by up to seven days. The two
+                  guards then disagreed permanently. The edge saw a session and
+                  sent <code>/login</code> to <code>/dashboard</code>, the page
+                  asked the API and sent <code>/dashboard</code> back to{' '}
+                  <code>/login</code>, and the loop looked like a sign-up page
+                  that refused to load.
+                </p>
+                <p>
+                  <code>useMe</code> clears the marker when{' '}
+                  <code>/api/auth/me</code> answers 401. The marker claimed a
+                  session, the API is the authority on whether there is one,
+                  and a claim the authority denies has no business surviving
+                  the request that denied it.
+                </p>
+
+                <h3>Billing sells what pricing advertises</h3>
+
+                <p>
+                  The billing page sold one tier out of{' '}
+                  <code>NEXT_PUBLIC_STRIPE_PRICE_ID</code>, a constant that
+                  predates the <code>plans</code> table the pricing page reads.
+                  Two sources for one product, which meant a customer who chose
+                  Business on <code>/pricing</code> could arrive at billing and
+                  be offered Pro. It reads the table now, with each tier&apos;s
+                  real price and tagline, and a tier with no Stripe price says
+                  so rather than offering a button that fails on the far side.
+                </p>
+                <p>
+                  <code>NEXT_PUBLIC_STRIPE_PRICE_ID</code> was left pointing at
+                  nothing by that change, which would have made a documented
+                  step in the Keep tutorial quietly do nothing. It now seeds
+                  the Pro tier instead: put a recurring price there, run{' '}
+                  <code>grit seed</code>, and Pro is buyable without opening
+                  the admin. The seeder fills in a price a plan does not have
+                  and never touches one you have edited, so running it again
+                  after editing <code>.env</code> does what you would expect.
+                  The other tiers take their price ids under Admin, Plans.
+                </p>
+                <p>
+                  Both halves are guarded.{' '}
+                  <code>TestPluginMarkersExistInTheCoreWebFiles</code> reads
+                  the plugins&apos; real injections and holds every marker
+                  against the scaffold file that has to contain it, with a
+                  floor on the count so a path that quietly stops matching
+                  fails instead of passing by checking nothing. These
+                  injections are optional by design, which is correct, and the
+                  price of it is that a drifted marker is skipped in silence.
+                  That is how a release shipped with the plan being dropped.
+                </p>
+              </div>
+            </div>
+
             {/* v3.594.0 */}
             <div className="mb-12" id="v3.594.0">
               <div className="flex items-center gap-3 mb-4">

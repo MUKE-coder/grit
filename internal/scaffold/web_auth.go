@@ -227,7 +227,7 @@ func webAuthFiles(webRoot string, opts Options) []webAuthFile {
 // "blank page, then 401, then redirect" flicker.
 func webProxyTS() string {
 	return `import { NextResponse, type NextRequest } from "next/server";
-import { afterSignInPath } from "@/lib/after-signup";
+import { afterSetupPath, afterSignInPath } from "@/lib/after-signup";
 
 // v3.31.22 — apps/web/proxy.ts (middleware.ts until v3.459.0, which is the
 // same convention under the name Next 16 deprecated)
@@ -301,9 +301,19 @@ export function proxy(request: NextRequest) {
   }
 
   if (hasSession && matchesAny(pathname, AUTH_PATHS)) {
+    // A tier chosen on the pricing page has to survive this bounce. Somebody
+    // already signed in who picked a plan used to land on the dashboard with
+    // the choice wiped off the URL, which reads as a sign-up that silently
+    // did nothing.
+    const chosen = request.nextUrl.searchParams.get("plan");
+    let destination = afterSignInPath();
+    if (chosen) {
+      destination = afterSetupPath(chosen);
+    }
+    const target = new URL(destination, request.nextUrl.origin);
     const url = request.nextUrl.clone();
-    url.pathname = afterSignInPath();
-    url.search = "";
+    url.pathname = target.pathname;
+    url.search = target.search;
     return NextResponse.redirect(url);
   }
 

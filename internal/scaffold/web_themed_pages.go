@@ -276,6 +276,16 @@ const inputBase =
   "w-full rounded-[var(--auth-radius)] border bg-[var(--auth-card)] px-4 py-3 text-[var(--auth-fg)] placeholder:text-[var(--auth-muted)] focus:outline-none focus:ring-2 transition-colors";
 const inputOk = inputBase + " border-[var(--auth-border)] focus:border-[var(--auth-primary)] focus:ring-[var(--auth-primary)]/30";
 
+// "team-plus" reads "Team plus".
+//
+// Built from the slug rather than fetched, because the reader chose the tier
+// on the previous screen and a second request for a word they have just read
+// is a spinner where a sentence belongs.
+function planLabel(slug: string): string {
+  const words = slug.replace(/[-_]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export default function RegisterPage() {
   const router = useRouter();
   // The tier chosen on the pricing page, carried as /register?plan=pro so
@@ -318,7 +328,11 @@ export default function RegisterPage() {
     <AuthShell
       mode="sign-up"
       title="Create your account"
-      subtitle="Sign up to get started"
+      subtitle={
+        // Say the tier back. A choice made one screen ago and never mentioned
+        // again reads as a choice that was not recorded.
+        plan ? "Signing up for the " + planLabel(plan) + " plan" : "Sign up to get started"
+      }
       errorMessage={error}
     >
       <form onSubmit={onSubmit} className="space-y-5">

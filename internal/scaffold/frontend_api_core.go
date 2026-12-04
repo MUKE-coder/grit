@@ -51,9 +51,14 @@ func apiBaseExpr(opts Options) string {
 
 // apiCoreTS is lib/api-core.ts, identical in the web app and the admin panel.
 func apiCoreTS(opts Options) string {
-	src := `import axios, { type AxiosInstance, type CreateAxiosDefaults } from "axios";
+	src := `import axios, {
+  type AxiosError,
+  type AxiosInstance,
+  type CreateAxiosDefaults,
+  type InternalAxiosRequestConfig,
+} from "axios";
 
-import { getActiveOrg } from "@/lib/active-org";
+import { getActiveOrg, setActiveOrg } from "@/lib/active-org";
 
 // The API's address, written down once.
 //
@@ -137,9 +142,17 @@ export function createApiClient(config: CreateAxiosDefaults = {}): AxiosInstance
     //
     // Membership is verified by the API on every request, so this is a view
     // preference rather than a credential. A forged id answers 404.
+    //
+    // Set or removed, never merely left alone: the response interceptor below
+    // replays the config of a request that failed, and that config still
+    // carries whatever organization it failed with.
     const activeOrg = getActiveOrg();
-    if (activeOrg && cfg.headers) {
-      cfg.headers["X-Organization-ID"] = activeOrg;
+    if (cfg.headers) {
+      if (activeOrg) {
+        cfg.headers["X-Organization-ID"] = activeOrg;
+      } else {
+        cfg.headers.delete("X-Organization-ID");
+      }
     }
 
     // Auto-attach Idempotency-Key on unsafe methods so any mutation gets
@@ -153,6 +166,34 @@ export function createApiClient(config: CreateAxiosDefaults = {}): AxiosInstance
       cfg.headers["Idempotency-Key"] = crypto.randomUUID();
     }
     return cfg;
+  });
+
+  // A saved organization that no longer exists must not survive the request
+  // that proved it.
+  //
+  // The active organization is kept per browser origin, and the API answers
+  // 404 to any request carrying one the account cannot use. Nothing cleared
+  // it, so a deleted organization, a revoked membership, or simply another
+  // project that ran on this port before left an id that failed every single
+  // request from then on. /api/auth/me is one of them, so the route guards
+  // read "not signed in", the edge gate read "signed in" from its own cookie,
+  // and the two bounced the reader between /login and /dashboard forever. The
+  // app looked broken in a way nothing in it logged, and the only cure was
+  // clearing site data.
+  client.interceptors.response.use(undefined, (error: AxiosError) => {
+    const failed = error.config as (InternalAxiosRequestConfig & { orgRetried?: boolean }) | undefined;
+    const body = error.response?.data as { error?: { code?: string } } | undefined;
+    const stale =
+      error.response?.status === 404 && body?.error?.code === "ORGANIZATION_SCOPE_STALE";
+    if (!stale || !failed || failed.orgRetried) {
+      return Promise.reject(error);
+    }
+    // Once only. A retry that failed the same way is a server that means it.
+    failed.orgRetried = true;
+    setActiveOrg(null);
+    // The replay carries no organization: the request interceptor above
+    // removes the header when nothing is chosen, which is now the case.
+    return client.request(failed);
   });
 
   return client;

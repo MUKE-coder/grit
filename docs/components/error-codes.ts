@@ -191,6 +191,13 @@ export const errorCodeAreas: ErrorCodeArea[] = [
         client: 'Send the active organization as X-Organization-ID. If the caller belongs to no organization, they cannot read this at all: put them in one, or send them somewhere that does not need one.',
       },
       {
+        code: 'ORGANIZATION_SCOPE_STALE',
+        status: 404,
+        category: 'notfound',
+        meaning: 'The X-Organization-ID the client sent names an organization this account cannot use: deleted, or a membership that has been revoked. 404 rather than 403 on purpose, so tenant ids cannot be enumerated.',
+        client: 'Forget the saved organization and retry once without the header. This answer comes from middleware, so every scoped endpoint gives it until the client stops sending that id: a project sharing a browser origin with an older one is the usual cause.',
+      },
+      {
         code: 'SLUG_TAKEN',
         status: 409,
         category: 'conflict',
@@ -1066,7 +1073,7 @@ export const errorCodeAreas: ErrorCodeArea[] = [
 ]
 
 /** How many codes the API documents. Shown on the page, so it cannot be stale. */
-export const errorCodeCount = 125
+export const errorCodeCount = 126
 
 /** Every row, flattened, for searching and for a test that checks coverage. */
 export const errorCodes: ErrorCodeRow[] = errorCodeAreas.flatMap((area) => area.codes)

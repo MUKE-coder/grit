@@ -2074,7 +2074,15 @@ export function useMe() {
         // 401 is the canonical "not logged in" — return null instead
         // of throwing so guarded pages can read user === null cleanly.
         const e = err as { response?: { status?: number } };
-        if (e.response?.status === 401) return null;
+        if (e.response?.status === 401) {
+          // The marker claims a session and the API says there is none, so
+          // the marker is stale: an expired session, or another project that
+          // used this port last. Left in place it deadlocks the two gates
+          // against each other, the edge sending /login to /dashboard while
+          // the page guard sends /dashboard back to /login.
+          clearWebSessionMarker();
+          return null;
+        }
         throw err;
       }
     },

@@ -42,6 +42,21 @@ export function isSellable(plan: Plan): boolean {
   return isFree(plan) || plan.stripe_price_id !== "";
 }
 
+/**
+ * Whether this is the tier the account is already on.
+ *
+ * priceID is the Stripe price the live subscription names, or "" for an
+ * account with no subscription, which is on the free tier by definition
+ * rather than by a row. Only ask this about somebody signed in: for a visitor
+ * with no account at all the answer for every tier is no.
+ */
+export function isCurrentPlan(plan: Plan, priceID: string): boolean {
+  if (priceID === "") {
+    return isFree(plan);
+  }
+  return plan.stripe_price_id === priceID;
+}
+
 /** What follows the figure: "per month", or "forever" when there is nothing to pay. */
 export function priceSuffix(plan: Plan): string {
   return isFree(plan) ? "forever" : "per " + plan.interval;

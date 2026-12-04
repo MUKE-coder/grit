@@ -45,6 +45,28 @@ const SIGNUP_ENTRY: string[] = [
   // grit:signup-entry
 ];
 
+// Where a tier chosen on the pricing page is finally paid for. The Stripe
+// plugin puts its billing page here.
+//
+// Without this the tier travelled the whole way through sign-up as a query
+// parameter and was then dropped on the floor: somebody picked Pro, signed
+// up, named their organisation, and arrived at a dashboard that read "No plan
+// yet" with nothing anywhere having mentioned the choice again. Empty on a
+// project that sells nothing, and then forgetting the plan is the right
+// answer, because there is nothing to charge for.
+const PLAN_REDEEM: string[] = [
+  // grit:plan-redeem
+];
+
+/** Carries ?plan= onto a path that may already have a query of its own. */
+function withPlan(path: string, plan?: string | null): string {
+  if (!plan) {
+    return path;
+  }
+  const separator = path.includes("?") ? "&" : "?";
+  return path + separator + "plan=" + encodeURIComponent(plan);
+}
+
 /** The href behind every "Sign up" and "Get started" in the chrome. */
 export function signupHref(): string {
   return SIGNUP_ENTRY[0] || "/register";
@@ -52,12 +74,25 @@ export function signupHref(): string {
 
 /** The first screen a new account should see, carrying the plan it chose. */
 export function afterSignupPath(plan?: string | null): string {
-  const target = SETUP_STEPS[0] || "/dashboard";
-  if (!plan) {
-    return target;
+  if (SETUP_STEPS.length > 0) {
+    return withPlan(SETUP_STEPS[0], plan);
   }
-  const separator = target.includes("?") ? "&" : "?";
-  return target + separator + "plan=" + encodeURIComponent(plan);
+  // No setup steps on this project, so sign-up is already over.
+  return afterSetupPath(plan);
+}
+
+/**
+ * Where somebody goes once every setup step is behind them.
+ *
+ * The last step calls this rather than hard-coding the dashboard, so the plan
+ * gets spent instead of forgotten. A visitor who chose nothing goes to the
+ * dashboard, which is also what happens when nothing in the project sells.
+ */
+export function afterSetupPath(plan?: string | null): string {
+  if (plan && PLAN_REDEEM.length > 0) {
+    return withPlan(PLAN_REDEEM[0], plan);
+  }
+  return "/dashboard";
 }
 
 /**

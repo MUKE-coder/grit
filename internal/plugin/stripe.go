@@ -119,9 +119,12 @@ nothing changes, because org_id is simply never set.`,
 			{
 				Key: "NEXT_PUBLIC_STRIPE_PRICE_ID",
 				Comment: []string{
-					"The plan the billing page sells, price_... Make a recurring",
-					"price at dashboard.stripe.com/test/products. Leave it empty",
-					"and the page says so rather than offering a broken button.",
+					"The recurring price behind the Pro tier, price_... Make one",
+					"at dashboard.stripe.com/test/products, put it here, and run",
+					"grit seed: Pro becomes buyable. The other tiers take their",
+					"price ids in the admin, under Plans. Leave this empty and",
+					"every paid tier says it is not configured rather than",
+					"offering a button that fails at Stripe.",
 				},
 			},
 			{
@@ -195,9 +198,9 @@ func stripeFiles(ctx Context) map[string]string {
 		apiPath(ctx, "internal/handlers/subscription.go"):       stripeTemplate(ctx, "subscription_handler.go.tmpl"),
 		// The tiers on the pricing page, as rows rather than constants, so the
 		// page, the sign-up flow and the admin all read one list.
-		apiPath(ctx, "internal/models/plan.go"):                 stripeTemplate(ctx, "plan_model.go.tmpl"),
-		apiPath(ctx, "internal/handlers/plan.go"):               stripeTemplate(ctx, "plan_handler.go.tmpl"),
-		apiPath(ctx, "internal/database/plans_seeder.go"):       stripeTemplate(ctx, "plans_seeder.go.tmpl"),
+		apiPath(ctx, "internal/models/plan.go"):           stripeTemplate(ctx, "plan_model.go.tmpl"),
+		apiPath(ctx, "internal/handlers/plan.go"):         stripeTemplate(ctx, "plan_handler.go.tmpl"),
+		apiPath(ctx, "internal/database/plans_seeder.go"): stripeTemplate(ctx, "plans_seeder.go.tmpl"),
 	}
 	if hasNextWeb(ctx) {
 		files["apps/web/lib/payments.ts"] = stripeTemplate(ctx, "web_payments.ts.tmpl")
@@ -338,6 +341,17 @@ func stripeInjections(ctx Context) []Injection {
 		Code:     "  \"/pricing\",",
 		Optional: true,
 	})
+
+	// Where a chosen tier gets paid for. Without this the plan rides through
+	// sign-up and is dropped at the end of it.
+	if stripeHasCustomerArea(ctx) {
+		injections = append(injections, Injection{
+			File:     "apps/web/lib/after-signup.ts",
+			Marker:   "// grit:plan-redeem",
+			Code:     "  \"/billing\",",
+			Optional: true,
+		})
+	}
 
 	// The plan, on the dashboard. Optional because a project with no
 	// customer area has no dashboard to put it on.

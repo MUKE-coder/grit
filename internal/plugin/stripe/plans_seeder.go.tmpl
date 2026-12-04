@@ -1,8 +1,11 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"os"
+	"strings"
 
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -21,11 +24,22 @@ import (
 // Matched on slug, so running the seeder again does not duplicate a tier, and
 // a plan you have edited in the admin is left exactly as it is.
 //
-// The Stripe price ids are deliberately empty. Create the recurring prices in
-// the Stripe dashboard and paste each id onto its plan, in the admin or here.
-// Until then the pricing page shows the paid tiers and says they are not
-// configured, rather than offering a button that fails at Stripe.
+// The Stripe price ids come from the plans table, not from the environment,
+// because there is more than one tier and one variable cannot hold three.
+// NEXT_PUBLIC_STRIPE_PRICE_ID is the exception: it fills the Pro tier here, so
+// a project with two Stripe keys and one recurring price has a sellable plan
+// without a visit to the admin. Paste the others onto their plans in the
+// admin. Until a tier has a price, the pricing page shows it and says it is
+// not configured, rather than offering a button that fails at Stripe.
+//
+// Re-running the seeder refreshes a plan's price id from the environment when
+// the plan still has none, so filling the variable after the first seed and
+// running grit seed again does what you would expect.
 func SeedPlans(db *gorm.DB) error {
+	// Named for the frontend because it is the same value the browser bundle
+	// needs, and one id in one place beats the same id under two names.
+	proPriceID := strings.TrimSpace(os.Getenv("NEXT_PUBLIC_STRIPE_PRICE_ID"))
+
 	plans := []models.Plan{
 		{
 			Slug:       "free",
@@ -54,9 +68,10 @@ func SeedPlans(db *gorm.DB) error {
 				"Priority email support",
 				"Audit log and exports",
 			},
-			Highlighted: true,
-			SortOrder:   20,
-			Active:      true,
+			StripePriceID: proPriceID,
+			Highlighted:   true,
+			SortOrder:     20,
+			Active:        true,
 		},
 		{
 			Slug:       "business",
@@ -76,12 +91,23 @@ func SeedPlans(db *gorm.DB) error {
 	}
 
 	for _, plan := range plans {
-		var count int64
-		if err := db.Model(&models.Plan{}).Where("slug = ?", plan.Slug).Count(&count).Error; err != nil {
-			return fmt.Errorf("counting plan %s: %w", plan.Slug, err)
-		}
-		if count > 0 {
+		var existing models.Plan
+		err := db.Where("slug = ?", plan.Slug).First(&existing).Error
+		if err == nil {
+			// Already here, and whatever has been edited in the admin stays
+			// edited. The one exception is a price id the plan does not have
+			// yet and the environment does, which is somebody who filled in
+			// .env after their first seed.
+			if existing.StripePriceID == "" && plan.StripePriceID != "" {
+				if err := db.Model(&existing).Update("stripe_price_id", plan.StripePriceID).Error; err != nil {
+					return fmt.Errorf("setting the price id on plan %s: %w", plan.Slug, err)
+				}
+				log.Printf("Plan %s can be bought now: price %s", plan.Slug, plan.StripePriceID)
+			}
 			continue
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("reading plan %s: %w", plan.Slug, err)
 		}
 		if err := db.Create(&plan).Error; err != nil {
 			return fmt.Errorf("creating plan %s: %w", plan.Slug, err)

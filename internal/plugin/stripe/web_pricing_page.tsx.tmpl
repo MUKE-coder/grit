@@ -2,8 +2,18 @@
 
 import Link from "next/link";
 import { Check, AlertCircle } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
 import { usePlans } from "@/hooks/use-plans";
-import { formatPrice, isFree, isSellable, priceSuffix, type Plan } from "@/lib/plans";
+import { useSubscription } from "@/hooks/use-subscription";
+import { afterSetupPath } from "@/lib/after-signup";
+import {
+  formatPrice,
+  isCurrentPlan,
+  isFree,
+  isSellable,
+  priceSuffix,
+  type Plan,
+} from "@/lib/plans";
 
 // The pricing page.
 //
@@ -11,9 +21,24 @@ import { formatPrice, isFree, isSellable, priceSuffix, type Plan } from "@/lib/p
 // the admin, so changing what you sell is not a deploy. Choosing one carries
 // its slug into sign-up: /register?plan=pro. The checkout happens after the
 // account and the organisation exist, because Stripe needs somebody to bill.
+//
+// Being signed in changes what every button here means. The page used to
+// offer "Start free" to people who already had an account, which sent them to
+// the register form, which the edge gate bounced to the dashboard with the
+// chosen tier stripped off the URL. Nothing was broken in a way anything
+// logged, and it read as a sign-up that did nothing at all.
 
 export default function PricingPage() {
   const { data: plans, isLoading, error } = usePlans();
+  const { isAuthenticated } = useAuth();
+  // Not asked at all for an anonymous visitor: the endpoint is the account's
+  // own and would answer 401 on every public view of the page.
+  const { data: state } = useSubscription({ enabled: isAuthenticated });
+
+  let currentPriceID = "";
+  if (state?.entitled) {
+    currentPriceID = state.subscription.price_id;
+  }
 
   return (
     <div className="mx-auto w-full max-w-6xl px-6 py-20 sm:py-28">
@@ -52,26 +77,78 @@ export default function PricingPage() {
       {plans && plans.length > 0 ? (
         <div className="mt-14 grid gap-6 lg:grid-cols-3 lg:items-start">
           {plans.map((plan) => (
-            <PlanCard key={plan.id} plan={plan} />
+            <PlanCard
+              key={plan.id}
+              plan={plan}
+              signedIn={isAuthenticated}
+              currentPriceID={currentPriceID}
+            />
           ))}
         </div>
       ) : null}
 
-      <p className="mt-12 text-center text-sm text-text-secondary">
-        Already have an account?{" "}
-        <Link
-          href="/login"
-          className="rounded font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-        >
-          Sign in
-        </Link>
-      </p>
+      {isAuthenticated ? null : (
+        <p className="mt-12 text-center text-sm text-text-secondary">
+          Already have an account?{" "}
+          <Link
+            href="/login"
+            className="rounded font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          >
+            Sign in
+          </Link>
+        </p>
+      )}
     </div>
   );
 }
 
-function PlanCard({ plan }: { plan: Plan }) {
+interface PlanCardProps {
+  plan: Plan;
+  signedIn: boolean;
+  /** The Stripe price the live subscription names, or "" for no subscription. */
+  currentPriceID: string;
+}
+
+/**
+ * Where choosing this tier goes.
+ *
+ * A free tier carries nothing with it. There is no charge to collect at the
+ * end of sign-up, so the chain finishes on the dashboard rather than on a
+ * billing page explaining that zero is not a payment. A paid tier carries its
+ * slug, and afterSetupPath decides where that gets spent.
+ */
+function ctaHref(plan: Plan, signedIn: boolean): string {
+  if (isFree(plan)) {
+    if (signedIn) {
+      // Moving down to free is a cancellation, and that button is on billing.
+      return "/billing";
+    }
+    return "/register";
+  }
+  if (signedIn) {
+    return afterSetupPath(plan.slug);
+  }
+  return "/register?plan=" + encodeURIComponent(plan.slug);
+}
+
+function ctaLabel(plan: Plan, signedIn: boolean): string {
+  if (signedIn) {
+    return "Switch to " + plan.name;
+  }
+  if (isFree(plan)) {
+    return "Start free";
+  }
+  return "Choose " + plan.name;
+}
+
+function PlanCard({ plan, signedIn, currentPriceID }: PlanCardProps) {
   const sellable = isSellable(plan);
+  // Only meaningful for somebody signed in: an anonymous visitor is on no
+  // tier, and telling them the free one is theirs already would be a lie.
+  let current = false;
+  if (signedIn) {
+    current = isCurrentPlan(plan, currentPriceID);
+  }
   // The recommended tier is lifted and ringed rather than merely tinted, so
   // the three are not three equal cards in a row.
   const card = plan.highlighted
@@ -100,9 +177,19 @@ function PlanCard({ plan }: { plan: Plan }) {
         <span className="text-sm text-text-secondary">{priceSuffix(plan)}</span>
       </p>
 
-      {sellable ? (
+      {/* Three answers, and the first of them is not a button: offering
+          somebody the tier they are already paying for is how a pricing page
+          takes a second payment. */}
+      {current ? (
+        <p className="mt-8 flex h-11 items-center justify-center gap-2 rounded-lg border border-success-line bg-success-soft text-sm font-medium text-success">
+          <Check className="h-4 w-4" aria-hidden="true" />
+          Your current plan
+        </p>
+      ) : null}
+
+      {!current && sellable ? (
         <Link
-          href={"/register?plan=" + encodeURIComponent(plan.slug)}
+          href={ctaHref(plan, signedIn)}
           className={
             "mt-8 inline-flex h-11 items-center justify-center rounded-lg px-5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 " +
             (plan.highlighted
@@ -110,9 +197,11 @@ function PlanCard({ plan }: { plan: Plan }) {
               : "border border-border text-foreground hover:bg-bg-hover")
           }
         >
-          {isFree(plan) ? "Start free" : "Choose " + plan.name}
+          {ctaLabel(plan, signedIn)}
         </Link>
-      ) : (
+      ) : null}
+
+      {!current && !sellable ? (
         <div className="mt-8">
           <span
             aria-disabled="true"
@@ -126,7 +215,7 @@ function PlanCard({ plan }: { plan: Plan }) {
             turn it on.
           </p>
         </div>
-      )}
+      ) : null}
 
       {plan.features.length > 0 ? (
         <ul className="mt-8 space-y-3 border-t border-border pt-6">

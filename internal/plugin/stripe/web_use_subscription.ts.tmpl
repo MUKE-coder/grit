@@ -10,12 +10,19 @@ import {
   type SubscriptionState,
 } from "@/lib/subscription";
 
-/** What this account is subscribed to, and whether it is paid up. */
-export function useSubscription() {
+/**
+ * What this account is subscribed to, and whether it is paid up.
+ *
+ * The enabled option is for the pricing page, which renders for people who
+ * have no account at all: asking the subscription endpoint there would answer
+ * 401 on every anonymous view of the page.
+ */
+export function useSubscription(options?: { enabled?: boolean }) {
   return useQuery<SubscriptionState>({
     queryKey: ["subscription"],
     queryFn: getSubscription,
     staleTime: 60_000,
+    enabled: options?.enabled ?? true,
   });
 }
 

@@ -149,18 +149,18 @@ tried to use:
 I had typed `keep-password-123` for `ada@keep.test`. That check was already
 there. It is the sort of thing you would get round to in month three.
 
-Once you are in, you land on the organisation screen, which is where a
-multi-tenant app sends a new customer first:
+Once you are in, you land on the organisation screen, one field on its own
+page, which is where a multi-tenant app sends a new customer first:
 
-![The organisation onboarding screen inside the customer shell: a sidebar with Notes, Overview, Profile, Organization, Billing and Labels, and a single Organization name field](/blog/keep/organization.png)
+![The organisation onboarding screen: a single Organisation name field on a centred card, with a link below it for somebody who was invited instead](/blog/keep/organization.png)
 
 **Type a name and create the organisation now.** Do not skip this. The next
 step depends on it, and the reason is worth understanding, so there is a
 section about it below.
 
-Note the sidebar while you are here. Overview and Profile came from the
-customer area, Organization from the multitenant plugin, Billing from Stripe.
-None of those entries were typed by hand.
+Creating it puts you on the dashboard. Note the sidebar there: Overview and
+Profile came from the customer area, Organization from the multitenant plugin,
+Billing from Stripe. None of those entries were typed by hand.
 
 **Checkpoint.** You are signed in, you belong to an organisation, and
 `/organization` shows you as its owner with an invite form.
@@ -1314,7 +1314,7 @@ comment saying what it is. Open `.env` and you will find them. Fill them in:
 STRIPE_SECRET_KEY=sk_test_...
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
 
-# The plan the billing page sells: dashboard.stripe.com/test/products
+# The recurring price behind the Pro tier: dashboard.stripe.com/test/products
 NEXT_PUBLIC_STRIPE_PRICE_ID=price_...
 
 # Optional, and genuinely optional. See below.
@@ -1332,14 +1332,30 @@ To get them:
    price, save. Click the price and copy its id, which starts `price_`, into
    `NEXT_PUBLIC_STRIPE_PRICE_ID`.
 
-Restart `grit start` after editing `.env`, because `NEXT_PUBLIC_` values are
-compiled into the frontend at build time.
+Then two commands, in this order:
+
+```bash
+grit seed
+grit start
+```
+
+`grit seed` puts that price onto the **Pro** tier in the `plans` table, which
+is what makes Pro buyable. The seeder leaves every plan you have already
+edited alone and only fills in a price that is still missing, so running it
+again here is safe. Restart matters too: `NEXT_PUBLIC_` values are compiled
+into the frontend at build time, so a running dev server has the old one.
+
+The three tiers themselves came from that same seeder back in Step 2. They
+live in the database, not in the code, so **Admin, Plans** is where you change
+what you sell: prices, taglines, which tier is highlighted, and the Stripe
+price ids for Business and anything else you add.
 
 Without a secret key, the payment routes answer `PAYMENTS_UNAVAILABLE` rather
-than failing somewhere less obvious. Without the price id, the billing page
-says so rather than offering a button that cannot work:
+than failing somewhere less obvious. Without a price id on a tier, the pricing
+page shows that tier and says it is not configured, rather than offering a
+button that cannot work:
 
-![The billing screen: You are not subscribed, and a line explaining that no plan is configured yet and to set NEXT_PUBLIC_STRIPE_PRICE_ID](/blog/keep/billing.png)
+![The billing screen: You are on the free plan, with the Pro and Business tiers listed below and Business marked as having no Stripe price set](/blog/keep/billing.png)
 
 ### Webhooks are optional, and that is supported
 
@@ -1463,7 +1479,7 @@ a flag.
 | The colour picker is empty | The `--fields` string was not quoted, so the shell ate the `\|` and the select has one option |
 | `remind_at` does not exist on `Note` | `grit migrate` after `grit generate field` |
 | `PAYMENTS_UNAVAILABLE` | `STRIPE_SECRET_KEY` is empty in the root `.env` |
-| The billing page says no plan is configured | `NEXT_PUBLIC_STRIPE_PRICE_ID` is empty, or you did not restart after editing `.env` |
+| A tier says it is not available yet | That plan has no Stripe price id. Fill `NEXT_PUBLIC_STRIPE_PRICE_ID` and run `grit seed` for Pro, or set it in Admin, Plans |
 | You paid and it still says not subscribed | Grit older than 3.593.0. `grit update`, then `grit plugin update stripe` |
 | An edit answers `409` | Something else changed the row. Refetch and try again; that is optimistic locking working |
 

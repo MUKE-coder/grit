@@ -1,5 +1,7 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
+import { ArrowRight, Check } from "lucide-react";
 import {
   useBillingPortal,
   useCancelSubscription,
@@ -8,6 +10,8 @@ import {
   useStartSubscription,
   useSubscription,
 } from "@/hooks/use-subscription";
+import { usePlans } from "@/hooks/use-plans";
+import { formatPrice, isFree, isSellable, priceSuffix, type Plan } from "@/lib/plans";
 
 // The customer's billing screen.
 //
@@ -17,17 +21,15 @@ import {
 // them download a PDF and lets them change the card, and it is the one place
 // where that is always right. Rebuilding it would be a copy that drifts.
 //
-// The plan to sell is a Stripe price id. Set NEXT_PUBLIC_STRIPE_PRICE_ID in
-// the project root .env, where the plugin wrote it with the other three keys,
-// for a single-plan product; for several, replace PLANS below with your own
-// list. Nothing else in this file changes.
-const PLANS: { id: string; name: string; blurb: string }[] = [
-  {
-    id: process.env.NEXT_PUBLIC_STRIPE_PRICE_ID ?? "",
-    name: "Pro",
-    blurb: "Everything in the product, billed monthly.",
-  },
-].filter((plan) => plan.id !== "");
+// What is on sale comes from the plans table, the same rows the pricing page
+// reads, so the two pages cannot disagree about the product. Edit the tiers in
+// the admin or in SeedPlans; nothing here needs changing. This page used to
+// sell one tier out of NEXT_PUBLIC_STRIPE_PRICE_ID, which meant a customer who
+// chose Pro on /pricing could arrive here and be offered something else.
+//
+// This page also finishes the job /pricing starts. A tier chosen before
+// sign-up arrives as ?plan=pro, and the card at the top of the screen is that
+// choice being carried out rather than quietly forgotten.
 
 function statusLabel(status: string, cancelAtPeriodEnd: boolean): string {
   if (cancelAtPeriodEnd) return "Ends at the end of this period";
@@ -64,6 +66,7 @@ export default function BillingPage() {
   // running without STRIPE_WEBHOOK_SECRET, where nothing else would.
   const settling = useSettleCheckout();
   const { data, isLoading, error } = useSubscription();
+  const { data: plans } = usePlans();
   const start = useStartSubscription();
   const portal = useBillingPortal();
   const cancel = useCancelSubscription();
@@ -72,6 +75,20 @@ export default function BillingPage() {
   const subscription = data?.subscription;
   const entitled = data?.entitled ?? false;
   const live = Boolean(subscription?.id) && subscription?.status !== "canceled";
+
+  // The tier chosen before the account existed, carried here by
+  // afterSetupPath once the setup steps were done.
+  const chosenSlug = useSearchParams()?.get("plan") ?? null;
+  const available = (plans ?? []).filter((plan) => !isFree(plan));
+  const chosen = (plans ?? []).find((plan) => plan.slug === chosenSlug) ?? null;
+
+  function subscribe(plan: Plan) {
+    start.mutate({
+      price_id: plan.stripe_price_id,
+      success_path: "/billing",
+      cancel_path: "/billing",
+    });
+  }
 
   return (
     <div className="space-y-6">
@@ -90,6 +107,10 @@ export default function BillingPage() {
 
       {isLoading && !settling ? (
         <div className="h-32 animate-pulse rounded-xl border border-border bg-bg-secondary" />
+      ) : null}
+
+      {chosen && !live && !isLoading && !settling ? (
+        <ChosenPlan plan={chosen} busy={start.isPending} onContinue={subscribe} />
       ) : null}
 
       {error ? (
@@ -165,37 +186,44 @@ export default function BillingPage() {
             </>
           ) : (
             <>
-              <p className="text-sm text-text-secondary">You are not subscribed.</p>
-              {PLANS.length === 0 ? (
+              <p className="text-sm text-text-secondary">
+                You are on the free plan.
+              </p>
+              {available.length === 0 ? (
                 <p className="mt-4 text-sm text-text-secondary">
-                  No plan is configured yet. Create a recurring price in the Stripe
-                  dashboard and put its id in NEXT_PUBLIC_STRIPE_PRICE_ID in .env.
+                  Nothing is on sale yet. Run grit seed for the starting tiers,
+                  or add one in the admin.
                 </p>
               ) : (
                 <ul className="mt-4 space-y-3">
-                  {PLANS.map((plan) => (
+                  {available.map((plan) => (
                     <li
                       key={plan.id}
                       className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border p-4"
                     >
-                      <div>
-                        <p className="font-medium text-foreground">{plan.name}</p>
-                        <p className="text-sm text-text-secondary">{plan.blurb}</p>
+                      <div className="min-w-0">
+                        <p className="font-medium text-foreground">
+                          {plan.name}
+                          <span className="ml-2 font-normal text-text-secondary">
+                            {formatPrice(plan)} {priceSuffix(plan)}
+                          </span>
+                        </p>
+                        <p className="text-sm text-text-secondary">{plan.tagline}</p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={start.isPending}
-                        onClick={() =>
-                          start.mutate({
-                            price_id: plan.id,
-                            success_path: "/billing",
-                            cancel_path: "/billing",
-                          })
-                        }
-                        className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-fg transition-colors hover:opacity-90 disabled:opacity-60"
-                      >
-                        {start.isPending ? "Opening..." : "Subscribe"}
-                      </button>
+                      {isSellable(plan) ? (
+                        <button
+                          type="button"
+                          disabled={start.isPending}
+                          onClick={() => subscribe(plan)}
+                          className="shrink-0 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-fg transition-colors hover:opacity-90 disabled:opacity-60"
+                        >
+                          {start.isPending ? "Opening..." : "Subscribe"}
+                        </button>
+                      ) : (
+                        <span className="shrink-0 text-xs text-text-secondary">
+                          No Stripe price set
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -204,6 +232,71 @@ export default function BillingPage() {
           )}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The tier somebody picked on the pricing page, waiting to be paid for.
+ *
+ * It sits at the top of the billing screen rather than charging on arrival: a
+ * card being taken by a page the customer has just been redirected to, with no
+ * button pressed, is the behaviour nobody forgives.
+ */
+function ChosenPlan({
+  plan,
+  busy,
+  onContinue,
+}: {
+  plan: Plan;
+  busy: boolean;
+  onContinue: (plan: Plan) => void;
+}) {
+  if (isFree(plan)) {
+    return (
+      <div className="flex items-start gap-3 rounded-xl border border-success-line bg-success-soft p-5 text-sm text-success">
+        <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          You are set up on the {plan.name} plan. There is nothing to pay.
+        </span>
+      </div>
+    );
+  }
+
+  if (!isSellable(plan)) {
+    return (
+      <div className="rounded-xl border border-border bg-bg-secondary p-5">
+        <p className="text-sm font-medium text-foreground">
+          {plan.name} is not on sale yet
+        </p>
+        <p className="mt-2 text-sm leading-relaxed text-text-secondary">
+          Create a recurring price in Stripe and put its id on the plan, then
+          come back. Your account works on the free tier meanwhile.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-xl border border-accent-line bg-bg-elevated p-6 ring-1 ring-accent/20">
+      <p className="text-sm text-text-secondary">One step left</p>
+      <p className="mt-1 text-lg font-semibold text-foreground">
+        Finish setting up {plan.name}
+      </p>
+      <p className="mt-2 text-sm leading-relaxed text-text-secondary">
+        {formatPrice(plan)} {priceSuffix(plan)}. You will be taken to Stripe to
+        pay, and back here afterwards.
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        aria-busy={busy}
+        onClick={() => onContinue(plan)}
+        className="mt-5 inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-60"
+      >
+        {busy ? "Opening Stripe" : "Continue to payment"}
+        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+      </button>
     </div>
   );
 }
