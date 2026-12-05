@@ -113,3 +113,23 @@ func TestTheSwitcherAdoptsTheOrganizationTheAPIResolved(t *testing.T) {
 		t.Error("the list and the resolved organization do not share one query key, so each costs its own request")
 	}
 }
+
+// The customer side had the same bug the admin did, and it matters more
+// there: a --saas project's own users are the ones who belong to two
+// organizations. v3.596.0 fixed the admin hook and left both apps/web hooks
+// guessing organizations[0].
+func TestEveryFrontendAdoptsTheResolvedOrganization(t *testing.T) {
+	hooks := map[string]string{
+		"admin":               mtOrganizationsHook(),
+		"apps/web (Next)":     mtWebOrganizationHook(),
+		"apps/web (TanStack)": mtTanStackWebOrganizationHook(),
+	}
+	for name, hook := range hooks {
+		if strings.Contains(hook, "switchTo(organizations[0].id); return;") {
+			t.Errorf("the %s hook still picks the first organization outright, which disagrees with the API for anybody in two", name)
+		}
+		if !strings.Contains(hook, "data.active") && !strings.Contains(hook, "resolved") {
+			t.Errorf("the %s hook never reads the organization the API resolved", name)
+		}
+	}
+}

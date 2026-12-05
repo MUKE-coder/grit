@@ -168,10 +168,15 @@ export function UserMenu() {
 `
 }
 
-func webSessionLib() string {
-	return `// v3.31.42 -- grit_web_session is a non-HttpOnly marker cookie set
-// on the WEB origin (e.g. localhost:3000) after a successful login
-// or registration through the web app's own auth flow.
+func webSessionLib(opts Options) string {
+	return `// A non-HttpOnly marker cookie set on the WEB origin (e.g.
+// localhost:3000) after a successful login or registration through the
+// web app's own auth flow.
+//
+// The project is in the name because cookies ignore the port: a marker
+// written by another Grit project on this machine arrives at this origin
+// too, and proxy.ts reads it before any JavaScript runs. Unscoped, the last
+// project you ran decided whether this one thought you were signed in.
 //
 // Why a separate cookie when the API already sets grit_access on
 // the API origin? Because the API origin (localhost:8080) is shared
@@ -196,21 +201,34 @@ func webSessionLib() string {
 // SameSite=Lax + Path=/ matches the rest of the web app cookies and
 // stays attached on top-level navigations from links.
 
-const WEB_SESSION_COOKIE = "grit_web_session";
+// Exported so proxy.ts can read the gate's cookie from here rather than
+// spelling it out a second time. It used to be module-private, which is
+// exactly why the gate held its own copy of the string.
+export const WEB_SESSION_COOKIE = "` + SessionCookieName(opts.ProjectName, "web") + `";
+
+// The name this marker had before it carried the project.//
+// The unscoped name is still written beside the scoped one, and that is
+// deliberate. An upgrade refreshes this file and the gate separately, and the
+// gate is refused if the reader has edited it. Writing only the scoped name
+// would then leave a gate reading a cookie nothing sets, which locks everybody
+// out of the panel: the one failure here that a reader cannot work around.
+// Writing both means either gate opens. It costs a second marker with no
+// secret in it, and it can be deleted once no project is running the old gate.
+const LEGACY_WEB_SESSION_COOKIE = "grit_web_session";
 const MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 7 days, matches refresh window
 
 export function setWebSessionMarker(): void {
   if (typeof document === "undefined") return;
-  document.cookie =
-    WEB_SESSION_COOKIE +
-    "=1; Path=/; Max-Age=" +
-    MAX_AGE_SECONDS +
-    "; SameSite=Lax";
+  for (const name of [WEB_SESSION_COOKIE, LEGACY_WEB_SESSION_COOKIE]) {
+    document.cookie = name + "=1; Path=/; Max-Age=" + MAX_AGE_SECONDS + "; SameSite=Lax";
+  }
 }
 
 export function clearWebSessionMarker(): void {
   if (typeof document === "undefined") return;
-  document.cookie = WEB_SESSION_COOKIE + "=; Path=/; Max-Age=0; SameSite=Lax";
+  for (const name of [WEB_SESSION_COOKIE, LEGACY_WEB_SESSION_COOKIE]) {
+    document.cookie = name + "=; Path=/; Max-Age=0; SameSite=Lax";
+  }
 }
 
 export function hasWebSessionMarker(): boolean {

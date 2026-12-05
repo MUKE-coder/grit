@@ -171,16 +171,17 @@ func TestTheGateAndTheMarkerShareOneCookieName(t *testing.T) {
 	if lib == "" {
 		t.Fatal("apps/admin/lib/admin-session.ts is not written")
 	}
-	if !strings.Contains(lib, `ADMIN_SESSION_COOKIE = "grit_admin_session"`) {
-		t.Error("the marker's name is not declared in lib/admin-session.ts")
+	want := `ADMIN_SESSION_COOKIE = "` + SessionCookieName(tripleOptions().ProjectName, "admin") + `"`
+	if !strings.Contains(lib, want) {
+		t.Errorf("lib/admin-session.ts does not declare %s", want)
 	}
 
 	gate := files[filepath.Join(admin, "proxy.ts")]
 	if !strings.Contains(gate, `from "@/lib/admin-session"`) {
 		t.Error("proxy.ts does not import the cookie names, so it holds a second copy of them")
 	}
-	if strings.Contains(gate, `"grit_admin_session"`) {
-		t.Error("proxy.ts spells the cookie name out as well as importing it")
+	if strings.Contains(gate, `"grit_`) {
+		t.Error("proxy.ts spells a cookie name out as well as importing it")
 	}
 
 	client := files[filepath.Join(admin, "lib", "api-client.ts")]

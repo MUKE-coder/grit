@@ -147,7 +147,7 @@ func webAuthFiles(webRoot string, opts Options) []webAuthFile {
 		// Hooks + lib
 		{filepath.Join(webRoot, "hooks", "use-auth.ts"), webUseAuth()},
 		{filepath.Join(webRoot, "lib", "auth-provider.tsx"), webAuthProvider()},
-		{filepath.Join(webRoot, "lib", "web-session.ts"), webSessionLib()},
+		{filepath.Join(webRoot, "lib", "web-session.ts"), webSessionLib(opts)},
 
 		// The password rules and the strength meter. Here as well as in
 		// writePasswordStrengthFiles because this command runs against a project
@@ -228,6 +228,7 @@ func webAuthFiles(webRoot string, opts Options) []webAuthFile {
 func webProxyTS() string {
 	return `import { NextResponse, type NextRequest } from "next/server";
 import { afterSetupPath, afterSignInPath } from "@/lib/after-signup";
+import { WEB_SESSION_COOKIE } from "@/lib/web-session";
 
 // v3.31.22 — apps/web/proxy.ts (middleware.ts until v3.459.0, which is the
 // same convention under the name Next 16 deprecated)
@@ -291,7 +292,7 @@ export function proxy(request: NextRequest) {
   if (gate) return gate;
 
   const { pathname } = request.nextUrl;
-  const hasSession = request.cookies.has("grit_web_session");
+  const hasSession = request.cookies.has(WEB_SESSION_COOKIE);
 
   if (!hasSession && matchesAny(pathname, PROTECTED_PATHS)) {
     const url = request.nextUrl.clone();

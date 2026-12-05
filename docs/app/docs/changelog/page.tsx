@@ -91,6 +91,81 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.597.0 */}
+            <div className="mb-12" id="v3.597.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.597.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 5, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>The customer side was still guessing</h3>
+
+                <p>
+                  v3.596.0 taught the admin&apos;s organisation switcher to adopt
+                  whatever the API had resolved, instead of picking the first
+                  organisation in the list. It did not do the same to{' '}
+                  <code>apps/web</code>, and both of its hooks, the Next one and
+                  the TanStack one, still called{' '}
+                  <code>switchTo(organizations[0].id)</code> and never read the
+                  API&apos;s answer. That was backwards: a project with customers
+                  is the one whose users actually belong to two organisations, so
+                  the half left guessing was the half it mattered most in. The
+                  symptom is a menu naming one organisation while every request
+                  the page makes is scoped to another.
+                </p>
+                <p>
+                  All three frontends adopt the resolved organisation now, and
+                  one test reads all three rather than one each, so a fourth
+                  cannot be added without it.
+                </p>
+
+                <h3>Two projects on one host no longer share a sign-in</h3>
+
+                <p>
+                  Cookies ignore the port. A marker written by a project on{' '}
+                  <code>localhost:3000</code> is sent to{' '}
+                  <code>localhost:3001</code> and everywhere else on that host,
+                  and the edge gate reads it before any JavaScript runs. So the
+                  last project you ran decided whether the next one thought you
+                  were signed in: a stranger served the app&apos;s shell, or a
+                  signed-in reader bounced to the login page by a project they
+                  had never opened.
+                </p>
+                <p>
+                  Both markers carry the project now,{' '}
+                  <code>grit_&lt;project&gt;_web_session</code> and{' '}
+                  <code>grit_&lt;project&gt;_admin_session</code>, from one
+                  function. The web gate used to spell its cookie out rather than
+                  import it, for a reason worth repeating: the constant was
+                  module-private, so the gate could not import it even in
+                  principle. It is exported, and the gate reads it.
+                </p>
+                <p>
+                  The marker is written under the old name as well as the new
+                  one, deliberately. An upgrade refreshes the gate and the
+                  library separately and refuses whichever one you have edited,
+                  and adding a path to <code>proxy.ts</code> is something its own
+                  comment invites. Writing only the new name would leave a
+                  refused gate reading a cookie nothing sets, which locks
+                  everybody out of the panel with no way back in. Writing both
+                  means either gate opens. The old name can go once no project is
+                  running the old gate.
+                </p>
+                <p>
+                  Not fixed, and worth knowing: <code>grit_signed_in</code> and{' '}
+                  <code>grit_access</code> are set by the API on the API&apos;s
+                  own origin and leak between projects the same way. The admin
+                  gate accepts <code>grit_signed_in</code> as a secondary signal,
+                  so a stale one from another project still opens it. Those names
+                  are read by the API itself and by an upgrade repair, so moving
+                  them is a change of its own.
+                </p>
+              </div>
+            </div>
+
             {/* v3.596.0 */}
             <div className="mb-12" id="v3.596.0">
               <div className="flex items-center gap-3 mb-4">

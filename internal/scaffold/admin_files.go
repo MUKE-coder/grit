@@ -347,7 +347,7 @@ func adminFileMap(root string, opts Options) map[string]string {
 		// The session marker and the edge gate that reads it (review 2.15).
 		// proxy.ts is skipped for the embedded panel: the web app it lives inside
 		// has a proxy of its own, carrying adminGate.
-		filepath.Join(adminRoot, "lib", "admin-session.ts"):     adminSessionLib(),
+		filepath.Join(adminRoot, "lib", "admin-session.ts"):     adminSessionLib(opts),
 		filepath.Join(adminRoot, "proxy.ts"):                    adminProxyTS(),
 		filepath.Join(adminRoot, "lib", "tiptap-extensions.ts"): adminTiptapExtensions(),
 		filepath.Join(adminRoot, "lib", "query-client.ts"):      adminQueryClient(),

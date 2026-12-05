@@ -1085,13 +1085,27 @@ import { getActiveOrg, setActiveOrg, subscribeActiveOrg } from "@/lib/active-org
 
 export type Organization = { id:string; name:string; slug:string; description?:string; owner_id:string; owner_label?:string; admin_label?:string; member_label?:string; logo_url?:string; website?:string; legal_name?:string; tax_id?:string; tax_country?:string; address_line1?:string; address_line2?:string; city?:string; region?:string; postal_code?:string; country?:string };
 
+
+// What the API scoped that request to, alongside the list. The server works
+// the organization out from the membership rows, preferring the one this
+// person last worked in, so it is the answer every request that names no
+// organization will get.
+type OrganizationList = { organizations: Organization[]; resolved: string | null };
+
+async function fetchMyOrganizations(): Promise<OrganizationList> {
+  const { data } = await apiClient.get("/api/organizations");
+  return { organizations: data.data ?? [], resolved: data.active ?? null };
+}
+
 export function useOrganizationChoice() {
   const queryClient = useQueryClient();
-  const { data: organizations = [], isLoading, isError } = useQuery<Organization[]>({
+  const { data, isLoading, isError } = useQuery<OrganizationList>({
     queryKey:["organizations","mine"],
-    queryFn:async () => { const { data } = await apiClient.get("/api/organizations"); return data.data ?? []; },
+    queryFn: fetchMyOrganizations,
     staleTime:5 * 60 * 1000,
   });
+  const organizations = data?.organizations ?? [];
+  const resolved = data?.resolved ?? null;
   const [activeID, setActiveID] = useState<string | null>(() => getActiveOrg());
   useEffect(() => subscribeActiveOrg(setActiveID), []);
   const switchTo = useCallback((id:string | null) => {
@@ -1101,9 +1115,17 @@ export function useOrganizationChoice() {
   }, [queryClient]);
   useEffect(() => {
     if (isLoading || organizations.length === 0) return;
-    if (!activeID) { switchTo(organizations[0].id); return; }
+    if (!activeID) {
+      // Adopt the organization the API already resolved, not the first in the
+      // list. The two disagree as soon as somebody belongs to two, and then
+      // this switcher names one organization while every request the page
+      // makes is scoped to another.
+      const known = resolved && organizations.some(org => org.id === resolved) ? resolved : null;
+      switchTo(known ?? organizations[0].id);
+      return;
+    }
     if (!organizations.some(org => org.id === activeID)) switchTo(null);
-  }, [activeID, isLoading, organizations, switchTo]);
+  }, [activeID, isLoading, organizations, resolved, switchTo]);
   const active = organizations.find(org => org.id === activeID) ?? null;
   return { organizations, active, activeID, switchTo, isLoading, isError };
 }
@@ -1191,13 +1213,27 @@ import { getActiveOrg, setActiveOrg, subscribeActiveOrg } from "@/lib/active-org
 
 export type Organization = { id:string; name:string; slug:string; description?:string; owner_id:string; owner_label?:string; admin_label?:string; member_label?:string; logo_url?:string; website?:string; legal_name?:string; tax_id?:string; tax_country?:string; address_line1?:string; address_line2?:string; city?:string; region?:string; postal_code?:string; country?:string };
 
+
+// What the API scoped that request to, alongside the list. The server works
+// the organization out from the membership rows, preferring the one this
+// person last worked in, so it is the answer every request that names no
+// organization will get.
+type OrganizationList = { organizations: Organization[]; resolved: string | null };
+
+async function fetchMyOrganizations(): Promise<OrganizationList> {
+  const { data } = await api.get("/api/organizations");
+  return { organizations: data.data ?? [], resolved: data.active ?? null };
+}
+
 export function useOrganizationChoice() {
   const queryClient = useQueryClient();
-  const { data: organizations = [], isLoading, isError } = useQuery<Organization[]>({
+  const { data, isLoading, isError } = useQuery<OrganizationList>({
     queryKey:["organizations","mine"],
-    queryFn:async () => { const { data } = await api.get("/api/organizations"); return data.data ?? []; },
+    queryFn: fetchMyOrganizations,
     staleTime:5 * 60 * 1000,
   });
+  const organizations = data?.organizations ?? [];
+  const resolved = data?.resolved ?? null;
   const [activeID, setActiveID] = useState<string | null>(() => getActiveOrg());
   useEffect(() => subscribeActiveOrg(setActiveID), []);
   const switchTo = useCallback((id:string | null) => {
@@ -1207,9 +1243,17 @@ export function useOrganizationChoice() {
   }, [queryClient]);
   useEffect(() => {
     if (isLoading || organizations.length === 0) return;
-    if (!activeID) { switchTo(organizations[0].id); return; }
+    if (!activeID) {
+      // Adopt the organization the API already resolved, not the first in the
+      // list. The two disagree as soon as somebody belongs to two, and then
+      // this switcher names one organization while every request the page
+      // makes is scoped to another.
+      const known = resolved && organizations.some(org => org.id === resolved) ? resolved : null;
+      switchTo(known ?? organizations[0].id);
+      return;
+    }
     if (!organizations.some(org => org.id === activeID)) switchTo(null);
-  }, [activeID, isLoading, organizations, switchTo]);
+  }, [activeID, isLoading, organizations, resolved, switchTo]);
   const active = organizations.find(org => org.id === activeID) ?? null;
   return { organizations, active, activeID, switchTo, isLoading, isError };
 }

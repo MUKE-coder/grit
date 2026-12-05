@@ -35,7 +35,7 @@ package scaffold
 // the two functions that write it. proxy.ts imports the name from here
 // rather than repeating it, so the gate and the thing that opens it cannot
 // drift apart.
-func adminSessionLib() string {
+func adminSessionLib(opts Options) string {
 	return `// grit_admin_session is a marker cookie, with no secret in it, written on
 // the ADMIN origin whenever the API hands back a session. proxy.ts reads
 // it to tell a signed-in browser from a stranger before any JavaScript runs.
@@ -51,7 +51,20 @@ func adminSessionLib() string {
 // session itself is the HttpOnly pair the API sets, which JavaScript cannot
 // read and this file never touches.
 
-export const ADMIN_SESSION_COOKIE = "grit_admin_session";
+// The project is in the name because cookies ignore the port: a marker
+// written by another Grit project on this machine arrives at this origin
+// too, and proxy.ts reads it before any JavaScript runs.
+export const ADMIN_SESSION_COOKIE = "` + SessionCookieName(opts.ProjectName, "admin") + `";
+
+// The name this marker had before it carried the project.//
+// The unscoped name is still written beside the scoped one, and that is
+// deliberate. An upgrade refreshes this file and the gate separately, and the
+// gate is refused if the reader has edited it. Writing only the scoped name
+// would then leave a gate reading a cookie nothing sets, which locks everybody
+// out of the panel: the one failure here that a reader cannot work around.
+// Writing both means either gate opens. It costs a second marker with no
+// secret in it, and it can be deleted once no project is running the old gate.
+const LEGACY_ADMIN_SESSION_COOKIE = "grit_admin_session";
 
 // Set by the API beside its session cookies. Only arrives when the API shares
 // this app's host; proxy.ts accepts it as well so an already-signed-in
@@ -67,25 +80,25 @@ export function setAdminSession(): void {
   if (typeof document === "undefined") return;
   const secure =
     typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
-  // document.cookie rather than the CookieStore API on purpose: this runs in
-  // the same tick as a sign-in response, in every browser the panel
-  // supports, and CookieStore is asynchronous and not available in all of
-  // them. What is written is a marker the edge gate reads, never a
-  // credential.
-  // biome-ignore lint/suspicious/noDocumentCookie: synchronous write of a non-credential marker
-  document.cookie =
-    ADMIN_SESSION_COOKIE +
-    "=1; Path=/; Max-Age=" +
-    MAX_AGE_SECONDS +
-    "; SameSite=Lax" +
-    secure;
+  for (const name of [ADMIN_SESSION_COOKIE, LEGACY_ADMIN_SESSION_COOKIE]) {
+    // document.cookie rather than the CookieStore API on purpose: this runs
+    // in the same tick as a sign-in response, in every browser the panel
+    // supports, and CookieStore is asynchronous and not available in all of
+    // them. What is written is a marker the edge gate reads, never a
+    // credential.
+    // biome-ignore lint/suspicious/noDocumentCookie: synchronous write of a non-credential marker
+    document.cookie =
+      name + "=1; Path=/; Max-Age=" + MAX_AGE_SECONDS + "; SameSite=Lax" + secure;
+  }
 }
 
 export function clearAdminSession(): void {
   if (typeof document === "undefined") return;
-  // See setAdminSession for why this is document.cookie.
-  // biome-ignore lint/suspicious/noDocumentCookie: synchronous write of a non-credential marker
-  document.cookie = ADMIN_SESSION_COOKIE + "=; Path=/; Max-Age=0; SameSite=Lax";
+  for (const name of [ADMIN_SESSION_COOKIE, LEGACY_ADMIN_SESSION_COOKIE]) {
+    // See setAdminSession for why this is document.cookie.
+    // biome-ignore lint/suspicious/noDocumentCookie: synchronous write of a non-credential marker
+    document.cookie = name + "=; Path=/; Max-Age=0; SameSite=Lax";
+  }
 }
 
 export function hasAdminSession(): boolean {
