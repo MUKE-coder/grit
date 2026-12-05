@@ -57,7 +57,7 @@ func TestTheWebGateReadsTheCookieTheWebAppWrites(t *testing.T) {
 		t.Error("WEB_SESSION_COOKIE is not exported, so the gate cannot import it and will hold its own copy")
 	}
 
-	gate := webProxyTS()
+	gate := webProxyTS(opts)
 	if !strings.Contains(gate, `import { WEB_SESSION_COOKIE } from "@/lib/web-session"`) {
 		t.Error("proxy.ts does not import the cookie name, so it holds a second copy of it")
 	}
@@ -129,7 +129,57 @@ func TestTheGatesReadTheScopedNameOnly(t *testing.T) {
 	if strings.Contains(adminGate, "LEGACY_ADMIN_SESSION_COOKIE") {
 		t.Error("the admin gate reads the unscoped marker, so another project's cookie opens this panel")
 	}
-	if strings.Contains(webProxyTS(), "LEGACY_WEB_SESSION_COOKIE") {
+	if strings.Contains(webProxyTS(opts), "LEGACY_WEB_SESSION_COOKIE") {
 		t.Error("the web gate reads the unscoped marker, so another project's cookie opens this app")
+	}
+}
+
+// The embedded panel's gate, which lives in the host web app's proxy.
+//
+// It used to read the API's grit_signed_in and grit_access as its only
+// signal. Both are set on the API's origin and name no project, so another
+// Grit project signed into on this machine opened this panel, and the gate
+// also stood aside entirely whenever the API was on a different host, which
+// is every real deployment.
+func TestTheEmbeddedAdminGateReadsItsOwnProjectsMarker(t *testing.T) {
+	opts := tripleOptions()
+	marker := SessionCookieName(opts.ProjectName, "admin")
+
+	for name, gate := range map[string]string{
+		"the web app's proxy":  webProxyTS(opts),
+		"the admin-only proxy": webAdminProxyTS(opts),
+	} {
+		if !strings.Contains(gate, `const ADMIN_SESSION_MARKER = "`+marker+`"`) {
+			t.Errorf("%s does not name this project's admin marker", name)
+		}
+		if !strings.Contains(gate, "request.cookies.has(ADMIN_SESSION_MARKER)") {
+			t.Errorf("%s does not read the marker", name)
+		}
+		for _, leaky := range []string{`"grit_signed_in"`, `"grit_access"`} {
+			if strings.Contains(gate, leaky) {
+				t.Errorf("%s still opens on %s, which belongs to the API's origin and names no project", name, leaky)
+			}
+		}
+		// The hostname check existed only because the old cookies lived on
+		// the API's origin. With a marker on this one it disabled the gate
+		// for every deployment that splits the two.
+		if strings.Contains(gate, "apiHostname()") {
+			t.Errorf("%s still stands aside when the API is on another host", name)
+		}
+	}
+}
+
+// The standalone panel's gate, same rule.
+func TestTheStandaloneAdminGateIgnoresTheAPIsCookie(t *testing.T) {
+	root := t.TempDir()
+	gate := adminFileMap(root, tripleOptions())[filepath.Join(root, "apps", "admin", "proxy.ts")]
+	if gate == "" {
+		t.Fatal("apps/admin/proxy.ts is not written")
+	}
+	if strings.Contains(gate, "API_SIGNED_IN_COOKIE") {
+		t.Error("the panel still opens on the API's unscoped cookie, so another project's sign-in reaches it")
+	}
+	if !strings.Contains(gate, "request.cookies.has(ADMIN_SESSION_COOKIE)") {
+		t.Error("the panel's gate no longer reads its own marker")
 	}
 }

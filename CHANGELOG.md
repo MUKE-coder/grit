@@ -23,6 +23,21 @@ Also worth knowing:
 ---
 
 
+## v3.598.0 - December 5, 2026
+
+### The admin gates stop trusting the API's cookies
+
+v3.597.0 scoped the marker cookies the frontends write, and said plainly what it had not fixed: the gates also accepted `grit_signed_in` and `grit_access`, which the API sets on its own origin. Those name no project, and cookies ignore the port, so a browser that had signed in to a different Grit project on the same machine was still served this project's panel. This finishes it.
+
+The standalone panel's gate reads its own marker and nothing else. It accepted `grit_signed_in` as a concession to projects upgrading into the gate when it first shipped, and that concession had outlived its purpose while keeping the hole open.
+
+The embedded panel's gate, the one inside a double's web app, had no other signal at all: those two API cookies were the whole of it. It now reads the panel's own marker on its own origin, which the embedded api-client already wrote. That also removes a check worth describing, because it was a hole of a different kind: the gate compared the API's hostname to its own and stood aside when they differed, since an API-origin cookie never arrives across hosts. Every real deployment puts the API on another host, so the gate was doing nothing precisely where it mattered. A marker on this origin needs no such check.
+
+The gate spells the cookie name out rather than importing it, because the same gate is written into a triple's web app, which has no panel and so no library to import from. Both copies come from one Go function, so they cannot disagree.
+
+**Upgrading.** A standalone panel gets this from `grit upgrade`: its gate imports the cookie name from the library beside it, so the two move together whichever one you have edited. A double's `apps/web/proxy.ts` is yours and upgrade does not rewrite it, so an existing double keeps the old gate until you take the new one. Nothing breaks either way.
+
+
 ## v3.597.0 - December 5, 2026
 
 ### The customer side was still guessing

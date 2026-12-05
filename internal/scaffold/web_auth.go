@@ -193,7 +193,7 @@ func webAuthFiles(webRoot string, opts Options) []webAuthFile {
 		{filepath.Join(webRoot, "app", "(app)", "account", "profile", "page.tsx"), webAccountProfilePage()},
 
 		// Page protection helpers (the original v3.31.22 contents).
-		{filepath.Join(webRoot, "proxy.ts"), webProxyTS()},
+		{filepath.Join(webRoot, "proxy.ts"), webProxyTS(opts)},
 		{filepath.Join(webRoot, "components", "ProtectedWebRoute.tsx"), webProtectedRouteTSX()},
 
 		// REPLACEMENT -- the base scaffold ships a plain navbar; the auth-aware
@@ -225,7 +225,7 @@ func webAuthFiles(webRoot string, opts Options) []webAuthFile {
 // cookie still gets bounced — by the API itself when the page makes
 // its first authenticated call. The middleware just stops the
 // "blank page, then 401, then redirect" flicker.
-func webProxyTS() string {
+func webProxyTS(opts Options) string {
 	return `import { NextResponse, type NextRequest } from "next/server";
 import { afterSetupPath, afterSignInPath } from "@/lib/after-signup";
 import { WEB_SESSION_COOKIE } from "@/lib/web-session";
@@ -286,7 +286,7 @@ function matchesAny(pathname: string, patterns: string[]): boolean {
   return false;
 }
 
-` + adminGateTS + `
+` + adminGateTS(opts) + `
 export function proxy(request: NextRequest) {
   const gate = adminGate(request);
   if (gate) return gate;

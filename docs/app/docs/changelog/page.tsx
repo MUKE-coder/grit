@@ -91,6 +91,65 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.598.0 */}
+            <div className="mb-12" id="v3.598.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.598.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 5, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>The admin gates stop trusting the API&apos;s cookies</h3>
+
+                <p>
+                  v3.597.0 scoped the marker cookies the frontends write, and
+                  said plainly what it had not fixed: the gates also accepted{' '}
+                  <code>grit_signed_in</code> and <code>grit_access</code>, which
+                  the API sets on its own origin. Those name no project, and
+                  cookies ignore the port, so a browser that had signed in to a
+                  different Grit project on the same machine was still served
+                  this project&apos;s panel. This finishes it.
+                </p>
+                <p>
+                  The standalone panel&apos;s gate reads its own marker and
+                  nothing else. It accepted <code>grit_signed_in</code> as a
+                  concession to projects upgrading into the gate when it first
+                  shipped, and that concession had outlived its purpose while
+                  keeping the hole open.
+                </p>
+                <p>
+                  The embedded panel&apos;s gate, the one inside a double&apos;s
+                  web app, had no other signal at all: those two API cookies were
+                  the whole of it. It now reads the panel&apos;s own marker on
+                  its own origin, which the embedded api-client already wrote.
+                  That also removes a check worth describing, because it was a
+                  hole of a different kind: the gate compared the API&apos;s
+                  hostname to its own and stood aside when they differed, since
+                  an API-origin cookie never arrives across hosts. Every real
+                  deployment puts the API on another host, so the gate was doing
+                  nothing precisely where it mattered. A marker on this origin
+                  needs no such check.
+                </p>
+                <p>
+                  The gate spells the cookie name out rather than importing it,
+                  because the same gate is written into a triple&apos;s web app,
+                  which has no panel and so no library to import from. Both
+                  copies come from one Go function, so they cannot disagree.
+                </p>
+                <p>
+                  <strong>Upgrading.</strong> A standalone panel gets this from{' '}
+                  <code>grit upgrade</code>: its gate imports the cookie name
+                  from the library beside it, so the two move together whichever
+                  one you have edited. A double&apos;s{' '}
+                  <code>apps/web/proxy.ts</code> is yours and upgrade does not
+                  rewrite it, so an existing double keeps the old gate until you
+                  take the new one. Nothing breaks either way.
+                </p>
+              </div>
+            </div>
+
             {/* v3.597.0 */}
             <div className="mb-12" id="v3.597.0">
               <div className="flex items-center gap-3 mb-4">

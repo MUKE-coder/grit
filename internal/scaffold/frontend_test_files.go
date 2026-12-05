@@ -637,6 +637,10 @@ import { NextRequest } from "next/server";
 import { proxy } from "@/proxy";
 import { ADMIN_SESSION_COOKIE, API_SIGNED_IN_COOKIE } from "@/lib/admin-session";
 
+// Another Grit project's marker. Cookies ignore the port, so one of these
+// really does arrive here when two projects share a host in development.
+const FOREIGN_MARKER = "grit_someotherproject_admin_session";
+
 // request builds what Next hands the gate: a URL, and whichever cookies the
 // browser would be carrying.
 function request(pathname: string, cookies: string[] = []): NextRequest {
@@ -681,9 +685,16 @@ describe("the admin edge gate", () => {
     expect(redirectTo(proxy(request("/reset-password/abc123")))).toBeNull();
   });
 
-  it("lets a browser with either session marker through", () => {
-    for (const cookie of [ADMIN_SESSION_COOKIE, API_SIGNED_IN_COOKIE]) {
-      expect(redirectTo(proxy(request("/users", [cookie]))), cookie).toBeNull();
+  it("lets a browser that signed in to this panel through", () => {
+    expect(redirectTo(proxy(request("/users", [ADMIN_SESSION_COOKIE])))).toBeNull();
+  });
+
+  it("turns away a marker that belongs to another project", () => {
+    // The whole reason the marker carries the project. API_SIGNED_IN_COOKIE
+    // is set by the API on the API's origin and names no project, so before
+    // this the last project signed into on this machine opened this panel.
+    for (const cookie of [API_SIGNED_IN_COOKIE, FOREIGN_MARKER, "grit_admin_session"]) {
+      expect(redirectTo(proxy(request("/users", [cookie]))), cookie).toBe("/login");
     }
   });
 

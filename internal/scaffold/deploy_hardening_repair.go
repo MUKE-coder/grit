@@ -183,15 +183,35 @@ const (
 	signedInCookieSet = "\tc.SetCookie(\"grit_signed_in\", \"1\", refreshSeconds, \"/\", \"\", secure, true)\n"
 	signedInCookieClear = "\tc.SetCookie(\"grit_signed_in\", \"\", -1, \"/\", \"\", secure, true)\n"
 
-	adminGateTS = `// ── The admin panel ──────────────────────────────────────────────────────
+)
+
+// adminGateTS is the embedded admin panel's gate, which lives inside the host
+// web app's proxy because the panel has no root of its own to put one in.
+//
+// It reads the panel's own marker on THIS origin, written by the admin
+// api-client after any response that carries a session. It used to read the
+// API's grit_signed_in and grit_access, which were the wrong cookies twice
+// over. They are set on the API's origin, so the gate had to stand aside
+// whenever the API was on another host, which is every real deployment. And
+// they carry no project, so a browser that had signed in to a different Grit
+// project on this machine opened this panel: cookies ignore the port, and the
+// gate runs before any JavaScript that might have known better.
+//
+// The marker names the project and is always on this origin, so both problems
+// go with the cookies that caused them, and the hostname check that existed
+// only to work around the first one goes too.
+func adminGateTS(opts Options) string {
+	return `// ── The admin panel ──────────────────────────────────────────────────────
 //
 // The admin checks the session in the browser, so a visitor who never signed
-// in downloaded every admin page before being sent to the login. The API sets
-// grit_signed_in, a marker with no secret in it, beside its session cookies. A
-// browser only sends it here when the web app and the API share a host
-// (localhost in development, or one domain behind a proxy); on separate hosts
-// it never arrives, so this gate stands aside and the page's own check still
-// applies. The API authorises every request either way.
+// in downloaded every admin page before being sent to the login. This stops
+// that at the edge.
+//
+// The marker is not a credential and is not checked against anything. It
+// answers "has this browser signed in to the panel here?", which is all that
+// is needed to decide whether to send the page. Anyone can write it from the
+// console, and all that buys them is the HTML of a panel whose every request
+// the API refuses. The API authorises every request either way.
 const ADMIN_PUBLIC_PATHS = [
   "/admin/login",
   "/admin/sign-up",
@@ -201,34 +221,30 @@ const ADMIN_PUBLIC_PATHS = [
   "/admin/callback",
 ];
 
-function apiHostname(): string {
-  try {
-    return new URL(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080").hostname;
-  } catch {
-    return "";
-  }
-}
+// Spelled out rather than imported: this gate is also written into a triple's
+// web app, which has no admin panel and so no lib to import it from. Both
+// copies come from scaffold.SessionCookieName, so they cannot disagree.
+const ADMIN_SESSION_MARKER = "` + SessionCookieName(opts.ProjectName, "admin") + `";
 
 function adminGate(request: NextRequest): NextResponse | null {
-  const { pathname, hostname } = request.nextUrl;
+  const { pathname } = request.nextUrl;
   if (pathname !== "/admin" && !pathname.startsWith("/admin/")) return null;
   if (ADMIN_PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))) return null;
-  if (apiHostname() !== hostname) return null;
-  if (request.cookies.has("grit_signed_in") || request.cookies.has("grit_access")) return null;
+  if (request.cookies.has(ADMIN_SESSION_MARKER)) return null;
   const url = request.nextUrl.clone();
   url.pathname = "/admin/login";
   url.search = "";
   return NextResponse.redirect(url);
 }
 `
-)
+}
 
 // webAdminProxyTS is the web app's proxy when only the admin panel needs one.
 // grit add web-auth replaces it with webProxyTS, which carries the same gate.
-func webAdminProxyTS() string {
+func webAdminProxyTS(opts Options) string {
 	return `import { NextResponse, type NextRequest } from "next/server";
 
-` + adminGateTS + `
+` + adminGateTS(opts) + `
 export function proxy(request: NextRequest) {
   return adminGate(request) ?? NextResponse.next();
 }
@@ -259,7 +275,7 @@ func writeAdminEdgeGuard(root string, opts Options) error {
 			return nil
 		}
 	}
-	return writeFile(filepath.Join(web, "proxy.ts"), webAdminProxyTS())
+	return writeFile(filepath.Join(web, "proxy.ts"), webAdminProxyTS(opts))
 }
 
 var redisServiceHead = regexp.MustCompile(`(?m)^  redis:\r?\n    image: redis:[^\r\n]*\r?\n(?:    container_name: [^\r\n]*\r?\n)?    restart: unless-stopped\r?\n`)

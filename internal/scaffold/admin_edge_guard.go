@@ -13,20 +13,20 @@ package scaffold
 // deploy_hardening_repair.go) because the web app it lives inside has a
 // middleware to put it in. apps/admin had no middleware at all.
 //
-// The gate here reads two cookies, neither of which carries a secret:
+// The gate reads one cookie, which carries no secret:
 //
-//   grit_admin_session  set by the admin's own api-client on the admin origin
-//                       after any response that carries a session. Works
-//                       wherever the panel is hosted, including an admin on
-//                       its own domain and an API on another.
-//   grit_signed_in      set by the API beside its session cookies. Reaches the
-//                       admin only when the two share a host, which is the
-//                       development default and the single-domain deploy. It
-//                       is accepted so that a project upgrading into this
-//                       change does not bounce everybody who is already
-//                       signed in to the login page once.
+//   grit_<project>_admin_session  set by the admin's own api-client on the
+//                                 admin origin after any response that
+//                                 carries a session. Works wherever the panel
+//                                 is hosted, including an admin on its own
+//                                 domain and an API on another.
 //
-// Both are forgeable from devtools, and that is fine: this is not the
+// It used to accept the API's grit_signed_in as well, as a concession to
+// projects upgrading into this gate. That cookie is set on the API's origin
+// and names no project, and cookies ignore the port, so the concession meant
+// any other Grit project signed into on this machine opened this panel.
+//
+// The marker is forgeable from devtools, and that is fine: this is not the
 // authorisation boundary. It stops a stranger from downloading the panel. The
 // API checks the real session on every request, and that is the check that
 // decides anything.
@@ -123,7 +123,7 @@ export function hasAdminSession(): boolean {
 // function, where the list of them is short and in one place.
 func adminProxyTS() string {
 	return `import { NextResponse, type NextRequest } from "next/server";
-import { ADMIN_SESSION_COOKIE, API_SIGNED_IN_COOKIE } from "@/lib/admin-session";
+import { ADMIN_SESSION_COOKIE } from "@/lib/admin-session";
 
 // The pages a signed-out visitor is supposed to reach: the (auth) route
 // group. Everything else in the panel needs a session.
@@ -149,14 +149,17 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (isPublic(pathname)) return NextResponse.next();
 
-  // Neither cookie is a credential, and neither is checked against anything.
-  // They answer "has this browser signed in here?", which is enough to decide
-  // whether to send the panel. Whether the session is still valid is the API's
-  // answer, on every request, and the page asks it as soon as it mounts.
-  if (
-    request.cookies.has(ADMIN_SESSION_COOKIE) ||
-    request.cookies.has(API_SIGNED_IN_COOKIE)
-  ) {
+  // Not a credential and not checked against anything. It answers "has this
+  // browser signed in here?", which is enough to decide whether to send the
+  // panel. Whether the session is still valid is the API's answer, on every
+  // request, and the page asks it as soon as it mounts.
+  //
+  // The API's own grit_signed_in used to be accepted here too, so that a
+  // project upgrading into this gate did not bounce everybody once. That
+  // concession outlived its purpose and had a cost: the cookie is set on the
+  // API's origin with no project in its name, so another Grit project on this
+  // machine opened this panel.
+  if (request.cookies.has(ADMIN_SESSION_COOKIE)) {
     return NextResponse.next();
   }
 
