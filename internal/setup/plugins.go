@@ -20,6 +20,7 @@ func pluginContextAt(root string, o Options) (plugin.Context, error) {
 
 	ctx := plugin.Context{
 		Root:         root,
+		ProjectName:  filepath.Base(root),
 		Architecture: o.Architecture,
 		Frontend:     o.Frontend,
 		APIRoot:      scaffoldOpts.APIRoot(root),

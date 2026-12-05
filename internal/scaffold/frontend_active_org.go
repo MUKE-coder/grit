@@ -1,5 +1,42 @@
 package scaffold
 
+import "strings"
+
+// ActiveOrgStorageKey is the localStorage key a project remembers its active
+// organization under.
+//
+// Scoped to the project, because the browser scopes storage by origin and
+// every Grit project in development is served from the same one. Two projects
+// on localhost:3000 used to share a single "grit.active_org", so the id left
+// behind by the last one was sent as X-Organization-ID by the next one, which
+// answered 404 to every request including /api/auth/me. v3.595.0 made the
+// client heal from that; this stops it happening at all. The two are
+// complementary: scoping stops the collision, healing covers an organization
+// that was deleted or a membership revoked, which no amount of scoping helps.
+//
+// Anything deriving this key must call this function. A second copy of the
+// string is a pair that has to agree, and such a pair goes wrong silently.
+func ActiveOrgStorageKey(project string) string {
+	return "grit." + storageScope(project) + ".active_org"
+}
+
+// storageScope reduces a project name to the characters a storage key can
+// safely carry. ValidateProjectName already allows only these, so this is for
+// a project whose directory was renamed by hand after it was generated.
+func storageScope(project string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(project) {
+		usable := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-'
+		if usable {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "app"
+	}
+	return b.String()
+}
+
 // activeOrgTS emits lib/active-org.ts, the one place a client remembers which
 // organization the reader is working in.
 //
@@ -13,7 +50,7 @@ package scaffold
 //
 // With no organization set, getActiveOrg returns null and the client sends no
 // header, which is exactly what a single-tenant project wants.
-func activeOrgTS() string {
+func activeOrgTS(opts Options) string {
 	return `/**
  * Which organization the reader is working in.
  *
@@ -25,9 +62,14 @@ func activeOrgTS() string {
  * Per browser, not per account: it is a view preference, and the API verifies
  * membership on every request regardless of what arrives in the header. A
  * forged id gets a 404, not another tenant's data.
+ *
+ * The key carries the project name because the browser scopes storage by
+ * origin, and every project in development shares localhost:3000. Without it
+ * the last project to run leaves an organization id the next one sends on
+ * every request, and gets a 404 on all of them.
  */
 
-const KEY = "grit.active_org";
+const KEY = "` + ActiveOrgStorageKey(opts.ProjectName) + `";
 
 /**
  * Every listener, so a change reaches the switcher, the query cache and

@@ -1,5 +1,7 @@
 package plugin
 
+import "github.com/MUKE-coder/grit/v3/internal/scaffold"
+
 // The organization switcher (grit#141).
 //
 // The plugin resolved the active organization from X-Organization-ID and
@@ -57,19 +59,43 @@ export interface Organization {
  * GET /organizations reads memberships and looks the organizations up by id,
  * so it can only ever return too few, never another tenant's.
  */
+type OrganizationList = { organizations: Organization[]; resolved: string | null };
+
+async function fetchMyOrganizations(): Promise<OrganizationList> {
+  // "/api/..." and not "/organizations": the client's versionedPath rewrite
+  // only touches a path that starts with /api/, so a bare path goes to the
+  // host root and 404s. It puts the version in from there.
+  const { data } = await apiClient.get("/api/organizations");
+  return { organizations: data.data ?? [], resolved: data.active ?? null };
+}
+
+// The list changes when somebody is added to an organization, which is rare
+// and never while they are looking at this dropdown.
+const ORGANIZATION_STALE_TIME = 5 * 60 * 1000;
+
 export function useMyOrganizations() {
-  return useQuery<Organization[]>({
+  return useQuery({
     queryKey: ["organizations", "mine"],
-    queryFn: async () => {
-      // "/api/..." and not "/organizations": the client's versionedPath
-      // rewrite only touches a path that starts with /api/, so a bare path
-      // goes to the host root and 404s. It puts the version in from there.
-      const { data } = await apiClient.get("/api/organizations");
-      return data.data ?? [];
-    },
-    // The list changes when somebody is added to an organization, which is
-    // rare and never while they are looking at this dropdown.
-    staleTime: 5 * 60 * 1000,
+    queryFn: fetchMyOrganizations,
+    select: (list: OrganizationList) => list.organizations,
+    staleTime: ORGANIZATION_STALE_TIME,
+  });
+}
+
+/**
+ * Which organization the API scoped that request to.
+ *
+ * The server works this out from the membership rows, preferring the one this
+ * person used most recently, so it is the answer any request that names no
+ * organization will get. The same query key and fetcher as the list above, so
+ * this is a second view of one request rather than a second request.
+ */
+export function useResolvedOrganization() {
+  return useQuery({
+    queryKey: ["organizations", "mine"],
+    queryFn: fetchMyOrganizations,
+    select: (list: OrganizationList) => list.resolved,
+    staleTime: ORGANIZATION_STALE_TIME,
   });
 }
 
@@ -114,21 +140,25 @@ export function useActiveOrg() {
  */
 export function useOrganizationChoice() {
   const { data: organizations = [], isLoading } = useMyOrganizations();
+  const { data: resolved } = useResolvedOrganization();
   const { activeID, switchTo } = useActiveOrg();
 
   useEffect(() => {
     if (isLoading || organizations.length === 0) return;
     if (!activeID || !organizations.some((o) => o.id === activeID)) {
-      // A first organization is the natural active choice. Persisting it makes
-      // later requests explicit and avoids a client that displays one tenant
-      // while its API requests have no tenant selected.
       if (!activeID) {
-        switchTo(organizations[0].id);
+        // Adopt the organization the API already resolved, rather than the
+        // first in the list. The two disagree the moment somebody belongs to
+        // two organizations, and then the switcher names one tenant while
+        // every request is scoped to another.
+        const known =
+          resolved && organizations.some((o) => o.id === resolved) ? resolved : null;
+        switchTo(known ?? organizations[0].id);
         return;
       }
       switchTo(null);
     }
-  }, [isLoading, organizations, activeID, switchTo]);
+  }, [isLoading, organizations, resolved, activeID, switchTo]);
 
   const active = organizations.find((o) => o.id === activeID) ?? null;
   return { organizations, active, activeID, switchTo, isLoading };
@@ -1101,7 +1131,7 @@ export function OrganizationSwitcher() {
 `, orgPath)
 }
 
-func mtTanStackActiveOrg() string {
+func mtTanStackActiveOrg(ctx Context) string {
 	return `import { api } from "@/lib/api";
 
 // Which organization this browser is working in, and the interceptor that
@@ -1109,7 +1139,11 @@ func mtTanStackActiveOrg() string {
 // Next app does), so the plugin supplies the one the switcher needs. The
 // interceptor is registered on import and the switcher is mounted at the root,
 // so every request made through the shared client carries the choice.
-const KEY = "grit.active_org";
+//
+// The key is scoped to the project by scaffold.ActiveOrgStorageKey, the same
+// function the Next app's module uses. Deriving it twice from one function is
+// the point: a second hardcoded copy is a pair that has to agree.
+const KEY = "` + scaffold.ActiveOrgStorageKey(ctx.ProjectName) + `";
 
 type Listener = (id: string | null) => void;
 const listeners = new Set<Listener>();

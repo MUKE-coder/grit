@@ -341,7 +341,7 @@ func adminFileMap(root string, opts Options) map[string]string {
 
 		// Lib
 		filepath.Join(adminRoot, "lib", "api-core.ts"):    apiCoreTS(opts),
-		filepath.Join(adminRoot, "lib", "active-org.ts"):  activeOrgTS(),
+		filepath.Join(adminRoot, "lib", "active-org.ts"):  activeOrgTS(opts),
 		filepath.Join(adminRoot, "lib", "detail-href.ts"): adminDetailHrefTS(opts),
 		filepath.Join(adminRoot, "lib", "api-client.ts"):  adminAPIClient(),
 		// The session marker and the edge gate that reads it (review 2.15).

@@ -56,7 +56,8 @@ Requires the roles system (Grit v3.66.0+).`,
 			"Run migrations:  cd apps/api && go run cmd/migrate/main.go",
 			"Add `tenant.Owned` to every model that belongs to an organization",
 			"Until you do, a model is shared: scoping only applies to models that have OrgID",
-			"Clients send the active org as X-Organization-ID; the admin gets a switcher, which appears once somebody belongs to two",
+			"The API resolves the active organization itself: the only membership, or the one last worked in. A client sends X-Organization-ID only to override that",
+			"The admin gets a switcher, which appears once somebody belongs to two organizations",
 			"Invitation emails use the project's configured mail service; set GRIT_WEB_URL if the web app is on another origin",
 			"Invitation expiry defaults to 7 days; GRIT_ORG_INVITATION_TTL accepts a duration from 1h to 720h",
 			"Organization logos use the project's configured storage driver; the profile screen uploads through the API",
@@ -110,12 +111,13 @@ func multitenantFiles(ctx Context) map[string]string {
 	}
 
 	files := map[string]string{
-		p("internal/models/organization.go"):   mtOrganizationModel(ctx),
-		p("internal/models/organization_invitation.go"): mtInvitationModel(ctx),
-		p("internal/tenant/tenant.go"):         mtTenantPackage(ctx),
-		p("internal/tenant/tenant_test.go"):    mtTenantTests(ctx),
-		p("internal/middleware/tenant.go"):     mtMiddleware(ctx),
-		p("internal/handlers/organization.go"): mtHandler(ctx),
+		p("internal/models/organization.go"):              mtOrganizationModel(ctx),
+		p("internal/models/organization_invitation.go"):   mtInvitationModel(ctx),
+		p("internal/tenant/tenant.go"):                    mtTenantPackage(ctx),
+		p("internal/tenant/tenant_test.go"):               mtTenantTests(ctx),
+		p("internal/middleware/tenant.go"):                mtMiddleware(ctx),
+		p("internal/middleware/tenant_resolve_test.go"):   mtMiddlewareTests(ctx),
+		p("internal/handlers/organization.go"):            mtHandler(ctx),
 		p("internal/handlers/organization_invitation.go"): mtInvitationHandler(ctx),
 		// Without this, grit seed leaves a tenant project with no organization
 		// in it, and every customer-facing screen answers 400.
@@ -179,7 +181,7 @@ func multitenantFiles(ctx Context) map[string]string {
 			// half ships with the plugin here.
 			files["apps/web/src/hooks/use-organizations.ts"] = mtTanStackWebOrganizationHook()
 			files["apps/web/src/components/OrganizationSwitcher.tsx"] = mtWebOrganizationSwitcher(mtDefaultOrganizationPath)
-			files["apps/web/src/lib/active-org.ts"] = mtTanStackActiveOrg()
+			files["apps/web/src/lib/active-org.ts"] = mtTanStackActiveOrg(ctx)
 			files["apps/web/src/lib/organization-client.ts"] = mtOrganizationClient("api", "(import.meta.env.VITE_ADMIN_URL || \"http://localhost:3001\") + \"/login\"")
 			files["apps/web/src/pages/invitation-accept.tsx"] = mtWebInvitationPage(mtDefaultOrganizationPath)
 			files["apps/web/src/pages/organization.tsx"] = mtWebOrganizationPage()
@@ -412,23 +414,23 @@ func multitenantInjections(ctx Context) []Injection {
 				// organisation you are working in is something you do inside the
 				// product; on the landing page it is a control with nothing to act
 				// on, and it asked the API for a list before anybody had signed in.
-				Injection{File:"apps/web/app/(app)/layout.tsx", Marker:"// grit:app-imports", Optional:true, Code:`import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";`},
-				Injection{File:"apps/web/app/(app)/layout.tsx", Marker:"{/* grit:app-header */}", Optional:true, Code:`              <OrganizationSwitcher />`},
+				Injection{File: "apps/web/app/(app)/layout.tsx", Marker: "// grit:app-imports", Optional: true, Code: `import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";`},
+				Injection{File: "apps/web/app/(app)/layout.tsx", Marker: "{/* grit:app-header */}", Optional: true, Code: `              <OrganizationSwitcher />`},
 			)
 		}
 	}
 	if (ctx.Architecture == "double" || ctx.Architecture == "triple" || ctx.Architecture == "full") && ctx.Frontend == "tanstack" {
 		injections = append(injections,
-			Injection{File:"apps/web/src/routes/__root.tsx", Marker:"// grit:web-org-imports", Optional:true, Code:`import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";`},
-			Injection{File:"apps/web/src/routes/__root.tsx", Marker:"{/* grit:web-org-switcher */}", Optional:true, Code:`      <OrganizationSwitcher />`},
+			Injection{File: "apps/web/src/routes/__root.tsx", Marker: "// grit:web-org-imports", Optional: true, Code: `import { OrganizationSwitcher } from "@/components/OrganizationSwitcher";`},
+			Injection{File: "apps/web/src/routes/__root.tsx", Marker: "{/* grit:web-org-switcher */}", Optional: true, Code: `      <OrganizationSwitcher />`},
 		)
 	}
 	if ctx.Root != "" {
 		if _, err := os.Stat(filepath.Join(ctx.Root, "apps", "expo", "app", "_layout.tsx")); err == nil {
 			injections = append(injections,
-				Injection{File:"apps/expo/app/_layout.tsx", Marker:"// grit:mobile-imports", Optional:true, Code:`import { OrganizationSwitcher } from "@/components/organization-switcher";`},
-				Injection{File:"apps/expo/app/_layout.tsx", Marker:"{/* grit:mobile-tenant-switcher */}", Optional:true, Code:`      {isAuthenticated ? <OrganizationSwitcher /> : null}`},
-				Injection{File:"apps/expo/lib/api.ts", Marker:"// grit:mobile-active-organization", Optional:true, Code:`    const activeOrganizationID = await SecureStore.getItemAsync("active_org_id");
+				Injection{File: "apps/expo/app/_layout.tsx", Marker: "// grit:mobile-imports", Optional: true, Code: `import { OrganizationSwitcher } from "@/components/organization-switcher";`},
+				Injection{File: "apps/expo/app/_layout.tsx", Marker: "{/* grit:mobile-tenant-switcher */}", Optional: true, Code: `      {isAuthenticated ? <OrganizationSwitcher /> : null}`},
+				Injection{File: "apps/expo/lib/api.ts", Marker: "// grit:mobile-active-organization", Optional: true, Code: `    const activeOrganizationID = await SecureStore.getItemAsync("active_org_id");
     if (activeOrganizationID) headers["X-Organization-ID"] = activeOrganizationID;`},
 			)
 		}
@@ -470,9 +472,9 @@ func multitenantInjections(ctx Context) []Injection {
 	// Organization setup becomes the first thing a new account does. One
 	// injected line rather than a replacement file: see webAfterSignupTS.
 	injections = append(injections, Injection{
-		File:     "apps/web/lib/after-signup.ts",
-		Marker:   "// grit:signup-steps",
-		Code:     "  \"/onboarding/organization\",",
+		File:   "apps/web/lib/after-signup.ts",
+		Marker: "// grit:signup-steps",
+		Code:   "  \"/onboarding/organization\",",
 		// A project with no customer-facing web app has no such file.
 		Optional: true,
 	})
@@ -571,6 +573,16 @@ type OrganizationMember struct {
 	RoleID         string ~gorm:"size:36;index" json:"role_id"~
 	Role           string ~gorm:"size:24;not null;default:member" json:"role"~
 
+	// When this person last worked in this organization, so the server can
+	// answer "which organization" for somebody who belongs to several and
+	// named none. Before it existed that request resolved to no organization
+	// at all, which is why every client had to remember a choice and send it
+	// on every request. A remembered choice is the thing that goes stale.
+	//
+	// Nullable on purpose: nil means never used, which is not the same as
+	// used at the zero time, and the resolver treats the two differently.
+	LastUsedAt *time.Time ~gorm:"index" json:"last_used_at,omitempty"~
+
 	// No DeletedAt: soft-delete tombstones collide with the composite primary
 	// key when someone is re-invited, which surfaces as a unique-constraint
 	// error on an operation that should be idempotent.
@@ -627,7 +639,7 @@ var ErrNoOrganization error = noOrganizationError{}
 type noOrganizationError struct{}
 
 func (noOrganizationError) Error() string {
-	return "no active organization: send it as X-Organization-ID, or join one"
+	return "no active organization: the account is a member of none, or this context was built without one"
 }
 
 // ErrorCode makes this a respond.Coded error.

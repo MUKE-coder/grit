@@ -187,8 +187,8 @@ export const errorCodeAreas: ErrorCodeArea[] = [
         code: 'NO_ORGANIZATION',
         status: 400,
         category: 'request',
-        meaning: 'The row belongs to an organization and the request has no active one: the caller belongs to none, or to several and named neither.',
-        client: 'Send the active organization as X-Organization-ID. If the caller belongs to no organization, they cannot read this at all: put them in one, or send them somewhere that does not need one.',
+        meaning: 'The row belongs to an organization and the request has no active one. The server resolves one from the caller\'s memberships, so in practice this means there are none.',
+        client: 'Put the caller in an organization, or send them somewhere that does not need one. X-Organization-ID overrides which organization is active and is not what obtains one, so adding it fixes nothing here.',
       },
       {
         code: 'ORGANIZATION_SCOPE_STALE',

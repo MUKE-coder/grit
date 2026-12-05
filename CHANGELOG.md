@@ -23,6 +23,29 @@ Also worth knowing:
 ---
 
 
+## v3.596.0 - December 5, 2026
+
+### Nothing has to remember which organisation you are in
+
+v3.595.0 fixed the bug where a saved organisation id went stale and answered 404 to every request an app made. It fixed it by teaching the client to forget and retry, which works, and leaves the thing that caused it in place: a long lived piece of state in the browser that the server depends on being correct.
+
+The reason it existed was one missing case in the middleware. A request that named no organisation resolved to the caller's only one, and if they belonged to several it resolved to none at all. So every client had to hold a choice and send it on every request, and a held choice is the thing that goes stale. The resolver now has a third step: the organisation they were last working in, recorded on the membership row. A client that has stored nothing gets an organisation, so `X-Organization-ID` is an override for a deliberate choice rather than a requirement, and in the ordinary case there is nothing to go stale.
+
+The switcher adopts whatever the API resolved instead of guessing the first organisation in the list. The two disagreed the moment somebody belonged to two, and then the menu named one tenant while every request was scoped to another.
+
+### Reading an organisation is not switching to it
+
+Found by running the resolver rather than reading it, which is the only reason it is in this release and not a later one. Opening `/organizations/:id`, which is how you look at an organisation's own settings, recorded that organisation as the one you were working in. Every unnamed request after it then landed there. Recording the choice is now gated on a deliberate one, and the generated project ships the test that found it, in `internal/middleware/tenant_resolve_test.go`: nine cases over which organisation a request gets and why. These rules are invisible from the code that calls them, and a wrong answer is a 404 on every endpoint rather than an error anybody can read.
+
+### Two projects on localhost no longer share one organisation
+
+The browser keys storage by origin, and every Grit project in development is served from the same one. The active organisation was stored under `grit.active_org`, so the id left behind by the last project you ran was sent by the next one, which is how a brand new project could be broken before it had been used. The key is scoped to the project now, as `grit.<project>.active_org`. It was also hardcoded twice, in the framework and again in the module the multitenant plugin writes for a `--single` project, so the two could have drifted apart at any time. Both derive from one function, and a test fails on a third copy.
+
+### Upgrading an existing project
+
+This needs `grit plugin update multitenant` and then `grit migrate`, in that order. The plugin update rewrites the middleware and the membership model, and the model gains a `last_used_at` column that only the migration creates. The resolver reads that column, so an updated project that has not migrated queries a column the database does not have.
+
+
 ## v3.595.0 - December 4, 2026
 
 ### The tier somebody picks is the tier they get

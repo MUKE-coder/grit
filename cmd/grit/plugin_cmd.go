@@ -103,6 +103,7 @@ func pluginContext() (plugin.Context, error) {
 func pluginContextAt(root string) (plugin.Context, error) {
 	ctx := plugin.Context{
 		Root:         root,
+		ProjectName:  filepath.Base(root),
 		Architecture: "triple",
 		Frontend:     "next",
 	}
@@ -739,6 +740,7 @@ func installMultitenantAt(root string) error {
 		len(record.Files), len(record.Injections))
 	fmt.Println("    Models are shared until you say otherwise: add tenant.Owned to")
 	fmt.Println("    the ones that belong to an organization, or generate them with")
-	fmt.Println("    --tenant-owned. Clients send the active org as X-Organization-ID.")
+	fmt.Println("    --tenant-owned. The API resolves the active organization itself;")
+	fmt.Println("    a client sends X-Organization-ID only to work in another one.")
 	return nil
 }

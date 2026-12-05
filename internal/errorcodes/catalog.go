@@ -218,8 +218,8 @@ var catalog = []Entry{
 
 	// ── Organizations (the multitenant plugin) ─────────────────────────────────
 	{"NO_ORGANIZATION", http.StatusBadRequest, CategoryRequest, "tenancy",
-		"The row belongs to an organization and the request has no active one: the caller belongs to none, or to several and named neither.",
-		"Send the active organization as X-Organization-ID. If the caller belongs to no organization, they cannot read this at all: put them in one, or send them somewhere that does not need one."},
+		"The row belongs to an organization and the request has no active one. The server resolves one from the caller's memberships, so in practice this means there are none.",
+		"Put the caller in an organization, or send them somewhere that does not need one. X-Organization-ID overrides which organization is active and is not what obtains one, so adding it fixes nothing here."},
 	{"ORGANIZATION_SCOPE_STALE", http.StatusNotFound, CategoryNotFound, "tenancy",
 		"The X-Organization-ID the client sent names an organization this account cannot use: deleted, or a membership that has been revoked. 404 rather than 403 on purpose, so tenant ids cannot be enumerated.",
 		"Forget the saved organization and retry once without the header. This answer comes from middleware, so every scoped endpoint gives it until the client stops sending that id: a project sharing a browser origin with an older one is the usual cause."},

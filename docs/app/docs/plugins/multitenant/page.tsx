@@ -37,9 +37,9 @@ const STEPS: PluginStep[] = [
     then: 'The new org_id column starts empty on existing rows, and an empty org_id matches no organisation. Rows that predate this are invisible to every scoped query until you give them one, so backfill before anybody looks.',
   },
   {
-    title: 'Tell the API which organisation is active',
+    title: 'Work in a different organisation',
     run: 'curl -H "X-Organization-ID: org_123" localhost:8080/api/v1/deals',
-    then: 'The admin and web clients send this header automatically once an organisation is selected. Without it a scoped query fails closed with NO_ORGANIZATION rather than returning everything.',
+    then: 'The API resolves an organisation on its own, so this header is only needed to override which one. A caller who belongs to none fails closed with NO_ORGANIZATION rather than being answered with everything.',
   },
   {
     title: 'Run a scheduled job for every organisation',
@@ -151,9 +151,18 @@ db.WithContext(ctx).Create(&Invoice{Amount: 100})`} />
 
             <h2>How the active organization is chosen</h2>
             <p>
-              From the <code>X-Organization-ID</code> header, or automatically when the user
-              belongs to exactly one. <strong>No subdomains</strong>: they force DNS
-              and TLS decisions on every deployment and make local development awkward.
+              The server decides, in this order: the <code>X-Organization-ID</code> header when
+              the request carries one, the user&apos;s only organization, then the one they were
+              working in most recently. A client that has stored nothing still gets an
+              organization, which is why the header is an override rather than a requirement.
+            </p>
+            <p>
+              Opening one organization&apos;s own record does not change which one is active for
+              the requests after it. Reading an organization is not switching to it.
+            </p>
+            <p>
+              <strong>No subdomains</strong>: they force DNS and TLS decisions on every
+              deployment and make local development awkward.
             </p>
             <CodeBlock language="bash" code={`curl https://api.example.com/api/invoices \\
   -H "Authorization: Bearer ..." \\
@@ -183,7 +192,7 @@ db.WithContext(ctx).Create(&Invoice{Amount: 100})`} />
               code={`{
   "error": {
     "code": "NO_ORGANIZATION",
-    "message": "no active organization: send it as X-Organization-ID, or join one"
+    "message": "no active organization: the account is a member of none, or this context was built without one"
   }
 }`}
             />
@@ -246,8 +255,9 @@ curl -X POST https://api.example.com/api/v1/organizations/01H.../members \\
 
             <h2>Choosing the active organization</h2>
             <p>
-              Clients send it as <code>X-Organization-ID</code>. A user who belongs to exactly
-              one organization has it activated automatically and never sends the header at all.
+              A client sends <code>X-Organization-ID</code> only for a choice somebody
+              deliberately made. Every other request names none and the server resolves it, so a
+              user who has never chosen never sends the header at all.
             </p>
             <p>
               A user who belongs to two gets a switcher in the web and Expo mobile clients, and in the admin panel where a platform screen needs to know which organization it is acting on.

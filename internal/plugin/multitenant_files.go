@@ -7,8 +7,10 @@ func mtMiddleware(ctx Context) string {
 	src := `package middleware
 
 import (
+	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -29,12 +31,25 @@ import (
 // file and goes away when grit plugin remove multitenant deletes it.
 func init() { AllowRequestHeader("X-Organization-ID") }
 
+// lastUsedDebounce is how stale the last-used stamp may get before a request
+// refreshes it. Writing on every request would turn every read into a read and
+// a write. A minute is far below the rate anybody switches organizations at,
+// and far above the rate one page's parallel requests arrive at.
+const lastUsedDebounce = time.Minute
+
 // Tenant resolves the caller's active organization and puts it on the request
 // context, where the GORM scoping callbacks pick it up.
 //
 // Resolution order:
 //  1. the X-Organization-ID header (explicit; what SPA clients send)
 //  2. the user's only organization, if they belong to exactly one
+//  3. the one they were working in most recently
+//
+// Step 3 is why a client no longer has to remember anything. Without it a
+// member of several organizations who named none resolved to no organization,
+// so every client held a choice in browser storage and sent it on every
+// request. That stored choice is what went stale, and a stale one answered 404
+// to everything the app did, /auth/me included.
 //
 // No subdomain resolution: it forces DNS and TLS decisions on every deployment
 // and makes local development awkward.
@@ -127,6 +142,8 @@ func Tenant(db *gorm.DB) gin.HandlerFunc {
 			}
 		case len(memberships) == 1:
 			active = memberships[0].OrganizationID
+		case len(memberships) > 1:
+			active = lastUsedOrganization(memberships)
 		}
 
 		if active != "" {
@@ -142,8 +159,83 @@ func Tenant(db *gorm.DB) gin.HandlerFunc {
 				}
 			}
 			c.Request = c.Request.WithContext(tenant.WithOrg(c.Request.Context(), active))
+			// fromHeader, not "resolved an organization", is the right signal
+			// for what counts as working in one. An id taken from a route
+			// such as /organizations/:id means somebody opened that
+			// organization's settings, which should not silently move where
+			// their next unnamed request lands.
+			stampLastUsed(db, uid, active, memberships, fromHeader)
 		}
 		c.Next()
+	}
+}
+
+// lastUsedOrganization picks the organization this person was working in most
+// recently.
+//
+// Deterministic when nothing has been stamped yet: the oldest membership wins,
+// rather than whichever row the database happened to return first. A fallback
+// that varies between two identical requests is worse than a wrong one,
+// because it looks like the data moved.
+func lastUsedOrganization(memberships []models.OrganizationMember) string {
+	best := memberships[0]
+	for _, candidate := range memberships[1:] {
+		if moreRecentlyUsed(candidate, best) {
+			best = candidate
+		}
+	}
+	return best.OrganizationID
+}
+
+// moreRecentlyUsed reports whether candidate should win over best. Never used
+// loses to ever used, and two never-used memberships fall back to the older.
+func moreRecentlyUsed(candidate, best models.OrganizationMember) bool {
+	if candidate.LastUsedAt == nil && best.LastUsedAt == nil {
+		return candidate.CreatedAt.Before(best.CreatedAt)
+	}
+	if candidate.LastUsedAt == nil {
+		return false
+	}
+	if best.LastUsedAt == nil {
+		return true
+	}
+	return candidate.LastUsedAt.After(*best.LastUsedAt)
+}
+
+// stampLastUsed records which organization this request was for, so the next
+// request that names none lands in the same place.
+//
+// Only a deliberate choice is written. Resolving by fallback must not write at
+// all: an id taken from a route such as /organizations/:id scopes the request
+// it arrived on and nothing after it, so recording it would make reading one
+// organization's settings silently switch the next unnamed request to it.
+//
+// Nor is there anything to gain. A member of one organization resolves to it
+// without a stamp, and a member of several who has never chosen resolves to the
+// same one every time, so the only thing a stamp can add is a choice somebody
+// actually made.
+//
+// Best effort by design: losing this write costs the next unnamed request a
+// fallback to a different organization, not correctness. The scoping itself
+// comes from the membership check above, which has already passed.
+func stampLastUsed(db *gorm.DB, userID, orgID string, memberships []models.OrganizationMember, explicit bool) {
+	if !explicit {
+		return
+	}
+	for _, membership := range memberships {
+		if membership.OrganizationID != orgID {
+			continue
+		}
+		if membership.LastUsedAt != nil && time.Since(*membership.LastUsedAt) < lastUsedDebounce {
+			return
+		}
+		now := time.Now()
+		if err := tenant.Unscoped(db).Model(&models.OrganizationMember{}).
+			Where("user_id = ? AND organization_id = ?", userID, orgID).
+			Update("last_used_at", &now).Error; err != nil {
+			log.Printf("tenant: could not record the active organization for user %s: %v", userID, err)
+		}
+		return
 	}
 }
 
@@ -205,7 +297,7 @@ func RequireOrganization() gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{
 				"error": gin.H{
 					"code":    "NO_ORGANIZATION",
-					"message": "Select an organization first (send the X-Organization-ID header)",
+					"message": "No organization is active: this account is a member of none",
 				},
 			})
 			c.Abort()
@@ -2165,6 +2257,277 @@ func TestRaw_IsNotScoped(t *testing.T) {
 		t.Fatalf("raw count is %d, want 3. Raw SQL is deliberately unscoped: "+
 			"write the org filter yourself, or go through the model.", n)
 	}
+}
+`
+	return strings.ReplaceAll(strings.ReplaceAll(src, "~", "`"), "{{MODULE}}", ctx.Module)
+}
+
+// mtMiddlewareTests emits the test for how the active organization is
+// resolved, which is the part of this plugin a client depends on and cannot
+// see.
+//
+// It exists because the resolution rules are not visible from the code that
+// calls them. A request carries no organization most of the time, and which
+// one it gets decided by the membership rows, the route it arrived on, and
+// what the account last chose. Each of those is one line in the middleware and
+// an hour of debugging when it is wrong, since a wrong answer is a 404 on
+// every endpoint rather than an error anybody can read.
+//
+// Gating the stamp on a deliberate choice was found by running exactly these
+// cases: before it, opening /organizations/:id recorded that organization as
+// the working one, so reading another organization's settings moved where the
+// next unnamed request landed.
+func mtMiddlewareTests(ctx Context) string {
+	src := `package middleware
+
+// Which organization a request is scoped to, and why.
+//
+// Clients send X-Organization-ID only when somebody has deliberately chosen an
+// organization. Every other request names none and the server works it out, so
+// these cases are the contract the whole front end rests on.
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"{{MODULE}}/internal/models"
+)
+
+const (
+	tenantTestAlpha = "org-alpha"
+	tenantTestBeta  = "org-beta"
+	tenantTestUser  = "user-ada"
+)
+
+// tenantTestDB holds exactly one connection: every connection to ":memory:"
+// gets its own empty database, so a second one finds no memberships and the
+// middleware answers for a reason that has nothing to do with the test.
+func tenantTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	require.NoError(t, db.AutoMigrate(&models.Organization{}, &models.OrganizationMember{}))
+	return db
+}
+
+// tenantTestTwoOrgs gives the user a membership in each, alpha the older.
+func tenantTestTwoOrgs(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	for _, org := range []models.Organization{
+		{ID: tenantTestAlpha, Name: "Alpha", Slug: "alpha", Active: true},
+		{ID: tenantTestBeta, Name: "Beta", Slug: "beta", Active: true},
+	} {
+		require.NoError(t, db.Create(&org).Error)
+	}
+	// Explicit times: two inserts in the same millisecond would leave the
+	// tiebreak below testing nothing.
+	older := time.Now().Add(-2 * time.Hour)
+	newer := time.Now().Add(-1 * time.Hour)
+	for _, member := range []models.OrganizationMember{
+		{UserID: tenantTestUser, OrganizationID: tenantTestAlpha, Role: "admin", CreatedAt: older},
+		{UserID: tenantTestUser, OrganizationID: tenantTestBeta, Role: "member", CreatedAt: newer},
+	} {
+		require.NoError(t, db.Create(&member).Error)
+	}
+}
+
+// tenantTestRouter is the middleware with the three route shapes it treats
+// differently, each reporting the organization it was scoped to.
+func tenantTestRouter(db *gorm.DB) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("user_id", tenantTestUser)
+		c.Next()
+	})
+	router.Use(Tenant(db))
+
+	report := func(c *gin.Context) {
+		active, _ := c.Get("org_id")
+		scoped, _ := active.(string)
+		c.JSON(http.StatusOK, gin.H{"org": scoped})
+	}
+	router.GET("/api/probe", report)
+	router.GET("/api/auth/me", report)
+	router.GET("/api/organizations/:id", report)
+	return router
+}
+
+// tenantTestScope returns the status, and on success the organization the
+// middleware resolved, otherwise the error code it answered with.
+func tenantTestScope(t *testing.T, router *gin.Engine, path, header string) (int, string) {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodGet, path, nil)
+	if header != "" {
+		request.Header.Set("X-Organization-ID", header)
+	}
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	var body struct {
+		Org   string ~json:"org"~
+		Error struct {
+			Code string ~json:"code"~
+		} ~json:"error"~
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
+	if recorder.Code != http.StatusOK {
+		return recorder.Code, body.Error.Code
+	}
+	return recorder.Code, body.Org
+}
+
+func tenantTestLastUsed(t *testing.T, db *gorm.DB, orgID string) *time.Time {
+	t.Helper()
+	var member models.OrganizationMember
+	require.NoError(t, db.Where("user_id = ? AND organization_id = ?", tenantTestUser, orgID).
+		First(&member).Error)
+	return member.LastUsedAt
+}
+
+// A client that has stored nothing still gets an organization.
+func TestNamingNoOrganizationStillResolvesOne(t *testing.T) {
+	db := tenantTestDB(t)
+	tenantTestTwoOrgs(t, db)
+	router := tenantTestRouter(db)
+
+	status, org := tenantTestScope(t, router, "/api/probe", "")
+
+	require.Equal(t, http.StatusOK, status)
+	require.NotEmpty(t, org, "a member of two organizations who named none was scoped to nothing")
+	require.Equal(t, tenantTestAlpha, org, "the older membership wins before anything has been chosen")
+}
+
+// A fallback that moves between two identical requests looks like the data
+// moved, which is harder to diagnose than picking the wrong one.
+func TestTheHeaderlessAnswerIsTheSameEveryTime(t *testing.T) {
+	db := tenantTestDB(t)
+	tenantTestTwoOrgs(t, db)
+	router := tenantTestRouter(db)
+
+	_, first := tenantTestScope(t, router, "/api/probe", "")
+	for attempt := 0; attempt < 4; attempt++ {
+		_, again := tenantTestScope(t, router, "/api/probe", "")
+		require.Equal(t, first, again, "the headerless answer changed between identical requests")
+	}
+}
+
+func TestAnExplicitChoiceSticksForLaterHeaderlessRequests(t *testing.T) {
+	db := tenantTestDB(t)
+	tenantTestTwoOrgs(t, db)
+	router := tenantTestRouter(db)
+
+	_, picked := tenantTestScope(t, router, "/api/probe", tenantTestBeta)
+	require.Equal(t, tenantTestBeta, picked)
+	require.NotNil(t, tenantTestLastUsed(t, db, tenantTestBeta), "an explicit choice was not recorded")
+
+	_, afterwards := tenantTestScope(t, router, "/api/probe", "")
+	require.Equal(t, tenantTestBeta, afterwards, "the choice did not survive into the next request")
+}
+
+// Opening another organization's settings is reading it, not switching to it.
+func TestAnOrganizationRouteDoesNotMoveTheWorkingOrganization(t *testing.T) {
+	db := tenantTestDB(t)
+	tenantTestTwoOrgs(t, db)
+	router := tenantTestRouter(db)
+
+	_, picked := tenantTestScope(t, router, "/api/probe", tenantTestAlpha)
+	require.Equal(t, tenantTestAlpha, picked)
+
+	status, viewed := tenantTestScope(t, router, "/api/organizations/"+tenantTestBeta, "")
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, tenantTestBeta, viewed, "the route id should scope the request that named it")
+
+	_, afterwards := tenantTestScope(t, router, "/api/probe", "")
+	require.Equal(t, tenantTestAlpha, afterwards, "reading one organization moved where the next request lands")
+	require.Nil(t, tenantTestLastUsed(t, db, tenantTestBeta), "a route id was recorded as a deliberate switch")
+}
+
+// Writing on every request would turn every read into a read and a write.
+func TestStampingTheWorkingOrganizationIsDebounced(t *testing.T) {
+	db := tenantTestDB(t)
+	tenantTestTwoOrgs(t, db)
+	router := tenantTestRouter(db)
+
+	tenantTestScope(t, router, "/api/probe", tenantTestBeta)
+	first := tenantTestLastUsed(t, db, tenantTestBeta)
+	require.NotNil(t, first)
+
+	tenantTestScope(t, router, "/api/probe", tenantTestBeta)
+	second := tenantTestLastUsed(t, db, tenantTestBeta)
+	require.NotNil(t, second)
+	require.True(t, first.Equal(*second), "the same choice sent twice was written twice")
+}
+
+// The two 404s mean opposite things and the client acts differently on each:
+// a stale header is forgotten and the request replayed, a missing record is
+// shown as missing.
+func TestAStaleHeaderIsNamedAsStale(t *testing.T) {
+	db := tenantTestDB(t)
+	tenantTestTwoOrgs(t, db)
+	router := tenantTestRouter(db)
+
+	status, code := tenantTestScope(t, router, "/api/probe", "org-from-another-project")
+	require.Equal(t, http.StatusNotFound, status)
+	require.Equal(t, "ORGANIZATION_SCOPE_STALE", code)
+
+	status, code = tenantTestScope(t, router, "/api/organizations/org-does-not-exist", "")
+	require.Equal(t, http.StatusNotFound, status)
+	require.Equal(t, "NOT_FOUND", code, "an organization named in a route is a missing record, not a stale client")
+}
+
+// Every route guard in every client probes /auth/me. Letting a saved
+// organization decide whether it answers reported the reader as signed out
+// everywhere at once.
+func TestWhoYouAreIsNotOrganizationScoped(t *testing.T) {
+	db := tenantTestDB(t)
+	tenantTestTwoOrgs(t, db)
+	router := tenantTestRouter(db)
+
+	status, _ := tenantTestScope(t, router, "/api/auth/me", "org-from-another-project")
+	require.Equal(t, http.StatusOK, status, "a stale header made /auth/me report the reader as signed out")
+}
+
+func TestARevokedMembershipFallsBackInsteadOfFailing(t *testing.T) {
+	db := tenantTestDB(t)
+	tenantTestTwoOrgs(t, db)
+	router := tenantTestRouter(db)
+
+	tenantTestScope(t, router, "/api/probe", tenantTestBeta)
+	require.NoError(t, db.Where("user_id = ? AND organization_id = ?", tenantTestUser, tenantTestBeta).
+		Delete(&models.OrganizationMember{}).Error)
+
+	status, org := tenantTestScope(t, router, "/api/probe", "")
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, tenantTestAlpha, org, "losing the last-used organization should fall back, not fail")
+}
+
+// A suspended organization is not somewhere to land.
+func TestASuspendedOrganizationIsNotResolved(t *testing.T) {
+	db := tenantTestDB(t)
+	tenantTestTwoOrgs(t, db)
+	router := tenantTestRouter(db)
+
+	require.NoError(t, db.Model(&models.Organization{}).Where("id = ?", tenantTestAlpha).
+		Update("active", false).Error)
+
+	status, org := tenantTestScope(t, router, "/api/probe", "")
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, tenantTestBeta, org, "a suspended organization was still resolved")
 }
 `
 	return strings.ReplaceAll(strings.ReplaceAll(src, "~", "`"), "{{MODULE}}", ctx.Module)

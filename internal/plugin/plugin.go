@@ -37,6 +37,11 @@ type Context struct {
 	Architecture string
 	// Frontend is next | tanstack.
 	Frontend string
+	// ProjectName is the project's own name, used to scope anything the
+	// browser keys by origin rather than by project: two Grit projects on
+	// localhost:3000 share one localStorage. Taken from the directory the
+	// project root is, which is what `grit new` named it.
+	ProjectName string
 }
 
 // Injection inserts a snippet at a marker comment in an existing file.
