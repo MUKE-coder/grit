@@ -23,6 +23,23 @@ Also worth knowing:
 ---
 
 
+## v3.605.0 - December 8, 2026
+
+### What an agent could be granted, as a list
+
+`GET /api/v1/mcp/catalogue`, for administrators, answers the question the previous release left to curl: what are all the tools, which ones change things, and what exactly does granting one mean.
+
+It returns them grouped by resource, reads before writes, each with the endpoint string that grants it:{" "} `GET /api/v1/students/:id`. Tick the tools, send the endpoints, and the key is narrowed to them. It also returns the one endpoint every agent key needs,{" "} `POST /api/v1/mcp`, without which the key cannot reach the server at all and every tool it was granted is unreachable. That is easy to leave out, and leaving it out fails in a way that looks like the grant was wrong.
+
+`tools/list` and this are built from the same slice, so a tool cannot be offered in the permission screen and then not exist, which is the usual failure of a permission list maintained by hand.
+
+### And a red build, which was the check working
+
+v3.604.0 added three settings to `.env` and to the environment reference, and filed them under a section the reference page did not declare. A test exists for exactly that pair and it failed the release.
+
+Worth recording why it reached CI: the test is called{" "} `TestTheSectionsAgree`, and the local run before the release was filtered to `-run TestEnv`, which does not match it. The guard was right, ran, and was not invited.
+
+
 ## v3.604.0 - December 8, 2026
 
 ### Your app is an MCP server

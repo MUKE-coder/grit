@@ -91,6 +91,60 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.605.0 */}
+            <div className="mb-12" id="v3.605.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.605.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 8, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>What an agent could be granted, as a list</h3>
+
+                <p>
+                  <code>GET /api/v1/mcp/catalogue</code>, for administrators,
+                  answers the question the previous release left to curl: what
+                  are all the tools, which ones change things, and what exactly
+                  does granting one mean.
+                </p>
+                <p>
+                  It returns them grouped by resource, reads before writes, each
+                  with the endpoint string that grants it:{" "}
+                  <code>GET /api/v1/students/:id</code>. Tick the tools, send the
+                  endpoints, and the key is narrowed to them. It also returns the
+                  one endpoint every agent key needs,{" "}
+                  <code>POST /api/v1/mcp</code>, without which the key cannot
+                  reach the server at all and every tool it was granted is
+                  unreachable. That is easy to leave out, and leaving it out
+                  fails in a way that looks like the grant was wrong.
+                </p>
+                <p>
+                  <code>tools/list</code> and this are built from the same slice,
+                  so a tool cannot be offered in the permission screen and then
+                  not exist, which is the usual failure of a permission list
+                  maintained by hand.
+                </p>
+
+                <h3>And a red build, which was the check working</h3>
+
+                <p>
+                  v3.604.0 added three settings to <code>.env</code> and to the
+                  environment reference, and filed them under a section the
+                  reference page did not declare. A test exists for exactly
+                  that pair and it failed the release.
+                </p>
+                <p>
+                  Worth recording why it reached CI: the test is called{" "}
+                  <code>TestTheSectionsAgree</code>, and the local run before
+                  the release was filtered to <code>-run TestEnv</code>, which
+                  does not match it. The guard was right, ran, and was not
+                  invited.
+                </p>
+              </div>
+            </div>
+
             {/* v3.604.0 */}
             <div className="mb-12" id="v3.604.0">
               <div className="flex items-center gap-3 mb-4">

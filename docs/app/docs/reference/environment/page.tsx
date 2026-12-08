@@ -194,6 +194,11 @@ const SECTIONS: EnvSection[] = [
     blurb: "The performance dashboard at /pulse. It refuses to mount in production with its default password, which is why the value here is generated at scaffold time.",
   },
   {
+    id: "mcp",
+    name: "The running app as an MCP server",
+    blurb: "Off by default. On, the API serves an MCP endpoint so an agent such as Claude Code or Cursor can read this system as whoever holds the credential. Every tool answers by making a request back through the router, so permissions, tenant scope and the activity log apply without the MCP package restating any of them. Writes are a separate switch.",
+  },
+  {
     id: "sentinel",
     name: "Sentinel",
     blurb: "The WAF, the rate limits and the threat log, at /sentinel. Same as Pulse: it refuses to mount in production with default credentials, and the secret key needs at least 32 bytes of entropy.",
@@ -1328,19 +1333,19 @@ const SETTINGS: EnvSetting[] = [
   },
   {
     key: "MCP_ENABLED",
-    section: "MCP",
+    section: "The running app as an MCP server",
     value: "false",
     doc: "Whether the API serves an MCP endpoint at POST /api/v1/mcp, so an agent such as Claude Code or Cursor can read this system's own data. Off by default: exposing your records to an agent is a decision rather than something to discover. Every tool answers by making a request back through the router as the caller, so permissions, tenant scope and the activity log apply without the MCP package restating any of them.",
   },
   {
     key: "MCP_WRITE_ENABLED",
-    section: "MCP",
+    section: "The running app as an MCP server",
     value: "false",
     doc: "Whether the create, update and delete tools are offered. A second decision on purpose: reading your data through an agent and letting one change it are different risks. With this off, the write tools are not listed and are refused by name if asked for.",
   },
   {
     key: "MCP_INSTRUCTIONS",
-    section: "MCP",
+    section: "The running app as an MCP server",
     value: "",
     doc: "One paragraph handed to an agent when it connects, saying what this system is for and how your team uses it. This is the difference between an agent that guesses at your domain and one that was told. For longer, per-topic instructions write .grit/skills/<name>.md, which the get_skill tool serves.",
   },

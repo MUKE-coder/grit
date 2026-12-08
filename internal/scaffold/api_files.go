@@ -145,6 +145,7 @@ func writeAPIFiles(root string, opts Options) error {
 		filepath.Join(apiRoot, "internal", "mcp", "resources.go"): apiMCPResourcesGo(),
 		filepath.Join(apiRoot, "internal", "mcp", "describe.go"):  apiMCPDescribeGo(),
 		filepath.Join(apiRoot, "internal", "mcp", "skills.go"):    apiMCPSkillsGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "catalogue.go"): apiMCPCatalogueGo(),
 		filepath.Join(apiRoot, "internal", "routes", "apidocs.go"):   apiDocsRoutesGo(),
 		filepath.Join(apiRoot, ".air.toml"):                          airConfig(opts),
 		// Test files — give the generated API a working test suite out of the box
@@ -8985,6 +8986,15 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 
 	mountAuthRoutes(v1, authHandler, ssoHandler, totpHandler, passkeyHandler, cfg.Modules.SSO)
 
+	// The MCP server, built once and mounted in two places: the endpoint an
+	// agent talks to, on the protected group, and the catalogue the permission
+	// screen reads, on the admin one. Declared here because those two groups
+	// are built hundreds of lines apart and both need it.
+	var mcpServer *mcp.Server
+	if cfg.MCPEnabled {
+		mcpServer = mcp.New(r, cfg.AppName, APIVersion, cfg.MCPInstructions, cfg.MCPWriteEnabled)
+	}
+
 	protected := v1.Group("")
 	// Accepts an API key or the usual JWT. With no key header this delegates straight to
 	// middleware.Auth, and with one it sets the same context values, so every downstream handler
@@ -9001,8 +9011,7 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		// request back through r, carrying these same headers, which is why no
 		// permission rule is restated inside the mcp package: there is no second
 		// path to keep in step with this one.
-		if cfg.MCPEnabled {
-			mcpServer := mcp.New(r, cfg.AppName, APIVersion, cfg.MCPInstructions, cfg.MCPWriteEnabled)
+		if mcpServer != nil {
 			protected.POST("/mcp", mcpServer.Handle)
 		}
 		protected.GET("/auth/me", authHandler.Me)
@@ -9273,6 +9282,13 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		// applies depends on which setting is being changed and a route can only know one.
 		admin.PUT("/settings", settingsHandler.Update)
 		admin.DELETE("/settings/:key", settingsHandler.Reset)
+
+		// What an agent could be granted, for the screen that hands one a key.
+		// Admin only: it lists every tool in the system, including the ones
+		// this caller could not use and the writes the server has switched off.
+		if mcpServer != nil {
+			admin.GET("/mcp/catalogue", mcpServer.Catalogue)
+		}
 
 		// grit:routes:admin
 	}
