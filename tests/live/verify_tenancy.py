@@ -163,8 +163,19 @@ def main():
           status == 200 and len(body.get("data") or []) == 1, (status, body.get("data")))
 
     # ── the header is not trusted ─────────────────────────────────────────────
+    # Both of the next two are 404, because a 403 confirms the organization
+    # exists and lets tenant ids be enumerated. They carry different codes
+    # because they mean opposite things to a client: a header the client saved
+    # has gone stale and should be forgotten, while an id in a route is a
+    # record that is not there. Both sides are checked, because testing one of
+    # a pair is how this file came to assert the pre-v3.595.0 contract and sat
+    # red for four days.
     status, body = call("GET", "/api/v1/deals", bob, headers={"X-Organization-ID": org_a})
-    check("Tenancy: naming an organization you are not in is 404",
+    check("Tenancy: a header naming an organization you are not in is ORGANIZATION_SCOPE_STALE",
+          status == 404 and code(body) == "ORGANIZATION_SCOPE_STALE", (status, code(body)))
+
+    status, body = call("GET", "/api/v1/organizations/%s/members" % org_a, bob)
+    check("Tenancy: a route naming one is an ordinary NOT_FOUND",
           status == 404 and code(body) == "NOT_FOUND", (status, code(body)))
 
     status, body = call("GET", "/api/v1/deals/%s" % deal_a, bob,
@@ -181,11 +192,24 @@ def main():
     check("Tenancy: and the same on a write",
           status == 400 and code(body) == "NO_ORGANIZATION", (status, code(body)))
 
+    # Carol is in both: A first, then B. Naming neither stopped being an error
+    # in v3.595.0, because making the client remember a choice is what left
+    # stale ids bricking whole apps. The server picks, and the promise is that
+    # it picks the same one every time: the most recently used membership, or
+    # the oldest when nothing has been used yet. Asserting only the 200 would
+    # not notice the server choosing differently on each request, which is the
+    # failure that looks like the data moved.
     call("POST", "/api/v1/organizations/%s/members" % org_b, bob, {"user_id": carol_id})
     carol = login(carol_email)
     status, body = call("GET", "/api/v1/deals", carol)
-    check("Tenancy: belonging to two and naming neither is NO_ORGANIZATION too",
-          status == 400 and code(body) == "NO_ORGANIZATION", (status, code(body)))
+    titles = sorted((row.get("title") or "") for row in (body.get("data") or []))
+    check("Tenancy: belonging to two and naming neither resolves the oldest membership",
+          status == 200 and titles == ["A deal " + RUN], (status, titles))
+
+    status, body = call("GET", "/api/v1/deals", carol)
+    again = sorted((row.get("title") or "") for row in (body.get("data") or []))
+    check("Tenancy: and the same request twice resolves the same organization",
+          status == 200 and again == titles, (titles, again))
 
     # ── a platform ADMIN is exempt from ownership, not from tenancy ───────────
     psql("update users set role = 'ADMIN' where id = '%s'" % admin_id)
