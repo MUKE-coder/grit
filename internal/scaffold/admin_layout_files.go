@@ -148,6 +148,7 @@ func adminIconMap() string {
   Gauge,
   Copy,
   KeyRound,
+  Bot,
   Fingerprint,
   Unlock,
   FileSpreadsheet,
@@ -184,6 +185,7 @@ func adminIconMap() string {
 } from "lucide-react";
 
 export const iconMap: Record<string, LucideIcon> = {
+  Bot,
   Users,
   UserCheck,
   FileText,
@@ -374,6 +376,7 @@ export {
   Copy,
   // v3.123 — API keys page + System Hub tile
   KeyRound,
+  Bot,
   Unlock,
   // v3.331 — the passkey button on the sign-in page
   Fingerprint,

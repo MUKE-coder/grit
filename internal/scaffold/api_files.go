@@ -8993,6 +8993,24 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	var mcpServer *mcp.Server
 	if cfg.MCPEnabled {
 		mcpServer = mcp.New(r, cfg.AppName, APIVersion, cfg.MCPInstructions, cfg.MCPWriteEnabled)
+
+		// The two resources the scaffold writes itself. A generated resource
+		// registers from its own routes file, which is what makes removing it
+		// free, but these two have no such file: they are mounted inline here.
+		// Without this a project that has not generated anything yet offers an
+		// agent no resources at all, which reads as the server being broken.
+		mcp.RegisterResource(mcp.Resource{
+			Name:        "users",
+			Path:        "/api/" + APIVersion + "/users",
+			Description: "The people with accounts here, and their roles.",
+			Sample:      func() interface{} { return &models.User{} },
+		})
+		mcp.RegisterResource(mcp.Resource{
+			Name:        "blogs",
+			Path:        "/api/" + APIVersion + "/blogs",
+			Description: "Blog posts, published and draft.",
+			Sample:      func() interface{} { return &models.Blog{} },
+		})
 	}
 
 	protected := v1.Group("")

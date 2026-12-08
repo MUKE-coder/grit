@@ -91,6 +91,93 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.606.0 */}
+            <div className="mb-12" id="v3.606.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.606.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 8, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Connecting an agent is a screen</h3>
+
+                <p>
+                  System, AI and agents. It shows the server address, lists what
+                  is connected, and connecting a new one is a name, a preset,
+                  and a list of tools with checkboxes. The key is shown once
+                  with the client configuration already written around it.
+                </p>
+                <p>
+                  Everything underneath already shipped: the MCP server, the
+                  tool catalogue, API keys, and the middleware enforcing an
+                  endpoint allowlist. What was missing was the only part a
+                  person touches. Granting an agent three tools meant composing
+                  an endpoint array by hand and posting it with curl, so in
+                  practice every key would have been granted everything.
+                </p>
+
+                <h3>One checkbox is one grant</h3>
+
+                <p>
+                  The obvious design is one checkbox per tool, and it is wrong
+                  here. Several tools share a route:{" "}
+                  <code>describe_blogs</code> and <code>list_blogs</code> are
+                  both <code>GET /api/v1/blogs</code>, because describing a
+                  resource you may read is reading it. One checkbox per tool
+                  therefore ticked and unticked its neighbour, which reads as a
+                  bug rather than as two names for one permission.
+                </p>
+                <p>
+                  So a row is an endpoint, and it names the tools it turns on.
+                  That also fixed a count that said four where the preset said
+                  six, because it was counting endpoints. The replacement then
+                  said nine, because it swept in the three tools that cannot be
+                  withheld. It counts what the ticks control now, which is what
+                  the presets count, and the three that are always available
+                  say so on their own row.
+                </p>
+
+                <h3>What a fresh project offers an agent</h3>
+
+                <p>
+                  A generated resource registers itself from its own routes
+                  file, which is what makes removing it free. The two the
+                  scaffold writes by hand, users and blogs, have no such file,
+                  so a project that had not generated anything yet offered an
+                  agent nothing at all and read as a broken server. They
+                  register from the router now, and registration is idempotent
+                  by name, because a test binary calls the router setup more
+                  than once and a registry that grew each time would hand an
+                  agent the same resource five times.
+                </p>
+
+                <h3>Three things only looking at it would have found</h3>
+
+                <p>
+                  The connected-agent summary listed the tools a key was{" "}
+                  <em>not</em> given. The filter skipped the held endpoints and
+                  kept the rest, which is a single inverted condition that type
+                  checking cannot see and that reads perfectly well in a diff.
+                </p>
+                <p>
+                  The server address was guessed from the browser{"'"}s own
+                  origin by swapping the port, which is right on a laptop and
+                  wrong everywhere else. It reads the same{" "}
+                  <code>NEXT_PUBLIC_API_URL</code> as every other request now.
+                </p>
+                <p>
+                  And the command palette resolves an icon by name through a
+                  map, falling back to a document icon rather than failing. So
+                  adding an entry to the palette is not enough: the icon has to
+                  be added to the map, to the import it is mapped from, and to
+                  the re-export, which are three places in one file and nothing
+                  warns you about the two you miss.
+                </p>
+              </div>
+            </div>
+
             {/* v3.605.0 */}
             <div className="mb-12" id="v3.605.0">
               <div className="flex items-center gap-3 mb-4">

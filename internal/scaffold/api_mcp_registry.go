@@ -34,9 +34,19 @@ type Resource struct {
 var resources []Resource
 
 // RegisterResource is called from a generated resource's own routes file, in
-// its init. Nothing calls it by hand: a resource that is in the registry but
-// has no file would survive its own removal.
+// its init, and from Setup for the ones the scaffold writes by hand.
+//
+// Idempotent by name, because Setup is called more than once in a test binary
+// and a registry that grew on each call would hand an agent the same resource
+// five times. Last registration wins, so a project may override one of the
+// built-in entries by registering its own with the same name.
 func RegisterResource(entry Resource) {
+	for i, existing := range resources {
+		if existing.Name == entry.Name {
+			resources[i] = entry
+			return
+		}
+	}
 	resources = append(resources, entry)
 }
 

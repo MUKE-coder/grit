@@ -53,6 +53,7 @@ const STATIC_ITEMS: ReadonlyArray<Omit<Item, "icon"> & { iconKey: string }> = [
   { id: "operations", label: "Operations", group: "Pages", href: "/system/performance", iconKey: "TrendingUp" },
   { id: "security", label: "Security", group: "Pages", href: "/system/security", iconKey: "ShieldCheck" },
   { id: "api-keys", label: "API keys", group: "Pages", href: "/system/api-keys", iconKey: "KeyRound" },
+  { id: "ai-agents", label: "AI and agents", group: "Pages", href: "/system/ai-agents", iconKey: "Bot" },
   { id: "audit", label: "Audit log", group: "Pages", href: "/system/audit", iconKey: "Shield" },
   { id: "threats", label: "Upload threats", group: "Pages", href: "/system/threats", iconKey: "Shield" },
   { id: "backups", label: "Backups", group: "Pages", href: "/system/backups", iconKey: "HardDrive" },

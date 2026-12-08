@@ -34,7 +34,7 @@ import { useSystemHealth, stateOf } from "@/hooks/use-system-health";
 import {
   Activity, Bell, Calendar, Database, FileText, Mail,
   MessageSquare, Shield, ShieldCheck, TrendingUp, Upload, Link as LinkIcon, Search,
-  UserCheck, Settings, LayoutGrid, KeyRound, Workflow, Server, Trash2,
+  UserCheck, Settings, LayoutGrid, KeyRound, Workflow, Server, Trash2, Bot,
 } from "@/lib/icons";
 
 // Every operational surface is grouped under one of these tabs. The whole
@@ -86,6 +86,7 @@ const TILES: SystemTile[] = [
   { href: "/system/roles",          category: "Security & Access", title: "Roles & permissions", description: "Define what each role can see and do, and assign roles to users.",           icon: <ShieldCheck className="h-5 w-5" /> },
   { href: "/system/access-reviews", category: "Security & Access", title: "Access Reviews",      description: "Point-in-time snapshots of who holds which role — for audits and attestations.", icon: <UserCheck className="h-5 w-5" /> },
   { href: "/system/gdpr",           category: "Security & Access", title: "GDPR",                description: "Export or erase a user's data, with a tamper-evident deletion journal.",     icon: <Shield className="h-5 w-5" /> },
+  { href: "/system/ai-agents",      category: "Security & Access", title: "AI and agents",       description: "Let Claude Code, Cursor or any MCP client read this system, with only the tools you tick.", icon: <Bot className="h-5 w-5" /> },
   { href: "/system/api-keys",       category: "Security & Access", title: "API keys",            description: "Long-lived credentials for scripts and integrations, instead of a login.", icon: <KeyRound className="h-5 w-5" /> },
   { href: "/system/audit",          category: "Security & Access", title: "Audit log",           description: "Every authenticated write, hash-chained so a changed row can be detected.", icon: <ShieldCheck className="h-5 w-5" /> },
   { href: "/system/threats",        category: "Security & Access", title: "Upload threats",      description: "Files the scanner refused: renamed executables, polyglots, web shells, known malware.", icon: <Shield className="h-5 w-5" /> },
