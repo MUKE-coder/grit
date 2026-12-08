@@ -644,6 +644,14 @@ func APIKeyOrAuth(db *gorm.DB, jwtAuth gin.HandlerFunc) gin.HandlerFunc {
 		if len(key.Scopes) > 0 {
 			c.Set("api_key_scopes", []string(key.Scopes))
 		}
+		// The route allowlist, for anything that wants to show a caller what this
+		// key may reach rather than let them find out by being refused. The MCP
+		// endpoint uses it to list only the tools this key was granted. It is a
+		// courtesy and not a control: AllowsEndpoint above is the control, and it
+		// has already run by the time anything reads this.
+		if len(key.Endpoints) > 0 {
+			c.Set("api_key_endpoints", []string(key.Endpoints))
+		}
 		c.Next()
 	}
 }
@@ -694,6 +702,14 @@ func RequireAPIKey(db *gorm.DB, limiter *cache.Cache) gin.HandlerFunc {
 		c.Set("api_key_id", key.ID)
 		c.Set("api_key_kind", key.Kind)
 		c.Set("auth_via", "api_key")
+		// The route allowlist, for anything that wants to show a caller what this
+		// key may reach rather than let them find out by being refused. The MCP
+		// endpoint uses it to list only the tools this key was granted. It is a
+		// courtesy and not a control: AllowsEndpoint above is the control, and it
+		// has already run by the time anything reads this.
+		if len(key.Endpoints) > 0 {
+			c.Set("api_key_endpoints", []string(key.Endpoints))
+		}
 		c.Next()
 	}
 }

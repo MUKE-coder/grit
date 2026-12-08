@@ -218,6 +218,11 @@ OAUTH_FRONTEND_URL=http://localhost:3001
 CSRF_COOKIE_DOMAIN=
 OAUTH_NATIVE_REDIRECTS=`+opts.ProjectName+`://callback
 
+# ─── The running app as an MCP server ────────────────────────
+MCP_ENABLED=false
+MCP_WRITE_ENABLED=false
+MCP_INSTRUCTIONS=
+
 # ─── Sign-in protection ───────────────────────────────────────────────
 LOGIN_MAX_ATTEMPTS=10
 LOGIN_LOCKOUT_MINUTES=15

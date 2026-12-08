@@ -91,6 +91,115 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.604.0 */}
+            <div className="mb-12" id="v3.604.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.604.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 8, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Your app is an MCP server</h3>
+
+                <p>
+                  Point Claude Code, Cursor or anything else that speaks MCP at
+                  a running Grit app and ask it about your data. Set{" "}
+                  <code>MCP_ENABLED=true</code> and the API serves a server at{" "}
+                  <code>POST /api/v1/mcp</code>, with six tools per resource and
+                  three of its own.
+                </p>
+                <p>
+                  This is not <code>grit mcp serve</code>, which is the CLI&apos;s
+                  and reads your checkout so an agent can find its way around
+                  your code. This is the opposite end: the deployed application,
+                  handing an agent its own rows, as whoever holds the
+                  credential.
+                </p>
+
+                <h3>The tools do not touch the database</h3>
+
+                <p>
+                  Every tool builds an ordinary HTTP request and runs it back
+                  through the same router that serves the public API, carrying
+                  the caller&apos;s own headers.
+                </p>
+                <p>
+                  That is the whole design, and it is worth saying why, because
+                  the obvious implementation is to query the database and that
+                  is how an MCP endpoint becomes the hole in an otherwise
+                  careful permission system. A tool that reaches for the
+                  database has to re-implement authentication, role checks, row
+                  policies, tenant scope, the confidential-resource rules, the
+                  activity log and the rate limit, and then keep
+                  re-implementing them every time one of those changes. One
+                  will be missed.
+                </p>
+                <p>
+                  Dispatching through the router cannot miss any of them,
+                  because there is no second path to keep in step. A publishable
+                  key still cannot reach a protected route. A member of one
+                  organisation still cannot read another&apos;s rows. A resource
+                  generated <code>--confidential</code> is still invisible. Every
+                  write still lands in the activity log, attributed to the right
+                  person. None of that is code in the MCP package.
+                </p>
+
+                <h3>An agent gets the tools you tick, and nothing else</h3>
+
+                <p>
+                  An API key already carried an endpoint allowlist, and the
+                  middleware already enforced it on every request. A tool is one
+                  method and one route, so that allowlist is exactly a list of
+                  tools, and a key narrowed to{" "}
+                  <code>GET /api/v1/students</code> is a key that can list
+                  students and do nothing else.
+                </p>
+                <p>
+                  So an agent connecting with a narrowed key is shown only what
+                  it may use. In a project with two resources, a key granted
+                  students read-only sees six tools out of fifteen: no writes,
+                  no invoices, and not the invoice schema either, because the
+                  shape of a table is information about the business and there
+                  is no reading of that grant under which it was included.
+                </p>
+                <p>
+                  The filtering is a courtesy, not the control. An agent that
+                  calls an ungranted tool by name is told so plainly, and if it
+                  somehow got past that, the middleware refuses the dispatched
+                  request exactly as it refuses the same request over the
+                  network. Both layers were verified separately.
+                </p>
+                <p>
+                  Writes are off until <code>MCP_WRITE_ENABLED=true</code>, as a
+                  second decision: reading your data through an agent and
+                  letting one change it are different risks.
+                </p>
+
+                <h3>And it can read your own instructions</h3>
+
+                <p>
+                  <code>get_skill</code> serves whatever is in{" "}
+                  <code>.grit/skills/</code>. The data tells an agent which rows
+                  exist; nothing in the data tells it that a reversal must keep
+                  the original, or which of two statuses is the one finance
+                  cares about. Somebody writes that down once, and every agent
+                  that connects is told.
+                </p>
+                <p>
+                  <code>MCP_INSTRUCTIONS</code> is the same idea at the
+                  connection level: one paragraph saying what this system is for
+                  and how the team uses it, handed over on connect.
+                </p>
+                <p>
+                  A resource registers itself from its own routes file, so
+                  generating one adds its tools and removing it takes them away,
+                  with no list anywhere to keep in step.
+                </p>
+              </div>
+            </div>
+
             {/* v3.603.0 */}
             <div className="mb-12" id="v3.603.0">
               <div className="flex items-center gap-3 mb-4">

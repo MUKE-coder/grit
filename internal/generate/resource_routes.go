@@ -72,7 +72,15 @@ func (g *Generator) resourceRoutesSource(names Names) (string, error) {
 	// so it is the one shape on a staff project that names no guard.
 	staffGate := staffGroup && !(g.Definition.AppendOnly && g.scopedRows())
 
-	imports := []string{fmt.Sprintf("%q", g.Module+"/internal/handlers")}
+	// mcp and models are always imported, because the init below registers this
+	// resource with the running app's MCP server. Registering from here rather
+	// than from a central list is what makes removal free: this file is the
+	// resource, and deleting it unregisters it with nothing else to edit.
+	imports := []string{
+		fmt.Sprintf("%q", g.Module+"/internal/handlers"),
+		fmt.Sprintf("%q", g.Module+"/internal/mcp"),
+		fmt.Sprintf("%q", g.Module+"/internal/models"),
+	}
 	if len(g.Roles) > 0 || staffGate {
 		imports = append(imports, fmt.Sprintf("%q", g.Module+"/internal/middleware"))
 	}
@@ -97,6 +105,17 @@ func (g *Generator) resourceRoutesSource(names Names) (string, error) {
 		fmt.Fprintf(&b, "// takes a JWT or an API key, and m.Admin also requires the ADMIN role.\n")
 	}
 	fmt.Fprintf(&b, "func init() {\n")
+
+	// What an agent connected over MCP can see of this resource. The path is
+	// the protected list route, which is the one the tools call, so whether
+	// this caller may actually read any of it is decided there and not here.
+	fmt.Fprintf(&b, "\tmcp.RegisterResource(mcp.Resource{\n")
+	fmt.Fprintf(&b, "\t\tName:        %q,\n", names.PluralSnake)
+	fmt.Fprintf(&b, "\t\tPath:        \"/api/\" + APIVersion + %q,\n", "/"+names.PluralKebab)
+	fmt.Fprintf(&b, "\t\tDescription: %q,\n", mcpDescription(names))
+	fmt.Fprintf(&b, "\t\tSample:      func() interface{} { return &models.%s{} },\n", names.Pascal)
+	fmt.Fprintf(&b, "\t})\n\n")
+
 	fmt.Fprintf(&b, "\tRegisterRoutes(func(m *Mount) {\n")
 
 	// Handler construction.
@@ -266,3 +285,14 @@ func (g *Generator) projectHasStaffGroup() bool {
 }
 
 var staffField = regexp.MustCompile(`Staff\s+\*gin\.RouterGroup`)
+
+// mcpDescription is the one line an agent reads in list_resources.
+//
+// Deliberately plain and deliberately about the data rather than the code: an
+// agent choosing between twenty resources is reading these to decide which one
+// holds what it was asked about, and "the blog_posts resource" tells it
+// nothing it could not guess from the name.
+func mcpDescription(names Names) string {
+	return "Records in the " + names.PluralSnake + " table. One row is a " +
+		names.Lower + "."
+}

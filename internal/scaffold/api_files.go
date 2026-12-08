@@ -136,6 +136,15 @@ func writeAPIFiles(root string, opts Options) error {
 		filepath.Join(apiRoot, "internal", "services", "ticket.go"):  ticketServiceGo(),
 		filepath.Join(apiRoot, "internal", "routes", "routes.go"):    apiRoutesGo(),
 		filepath.Join(apiRoot, "internal", "routes", "resources.go"): apiRoutesRegistryGo(),
+		// The running app's MCP server: an agent reads this system's own data,
+		// as whoever holds the credential. Every tool answers by calling the
+		// real route, so there is no permission rule here to keep in step.
+		filepath.Join(apiRoot, "internal", "mcp", "server.go"):    apiMCPServerGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "call.go"):      apiMCPCallGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "tools.go"):     apiMCPToolsGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "resources.go"): apiMCPResourcesGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "describe.go"):  apiMCPDescribeGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "skills.go"):    apiMCPSkillsGo(),
 		filepath.Join(apiRoot, "internal", "routes", "apidocs.go"):   apiDocsRoutesGo(),
 		filepath.Join(apiRoot, ".air.toml"):                          airConfig(opts),
 		// Test files — give the generated API a working test suite out of the box
@@ -1060,6 +1069,11 @@ type Config struct {
 	LoginLockoutWindow       time.Duration
 
 	// Security (Sentinel)
+	// The running app's MCP endpoint. Off by default: exposing your data to an
+	// agent is a decision, not a default. Writes are a second decision.
+	MCPEnabled      bool
+	MCPWriteEnabled bool
+	MCPInstructions string
 	SentinelEnabled        bool
 	SentinelUsername       string
 	SentinelPassword       string
@@ -1209,6 +1223,9 @@ func Load() (*Config, error) {
 		LoginMaxAttempts:   getEnvInt("LOGIN_MAX_ATTEMPTS", 10),
 		LoginLockoutWindow: getEnvDuration("LOGIN_LOCKOUT_MINUTES", 15, time.Minute),
 
+		MCPEnabled:             getEnv("MCP_ENABLED", "false") == "true",
+		MCPWriteEnabled:        getEnv("MCP_WRITE_ENABLED", "false") == "true",
+		MCPInstructions:        getEnv("MCP_INSTRUCTIONS", ""),
 		SentinelEnabled:        getEnv("SENTINEL_ENABLED", "true") == "true",
 		SentinelUsername:       getEnv("SENTINEL_USERNAME", "admin"),
 		SentinelPassword:       getEnv("SENTINEL_PASSWORD", "sentinel"),
@@ -8296,6 +8313,7 @@ import (
 	"` + "{{MODULE}}" + `/internal/events"
 	"` + "{{MODULE}}" + `/internal/health"
 	"` + "{{MODULE}}" + `/internal/llms"
+	"` + "{{MODULE}}" + `/internal/mcp"
 	"` + "{{MODULE}}" + `/internal/saga"
 	"` + "{{MODULE}}" + `/internal/sagas"
 	"` + "{{MODULE}}" + `/internal/paginate"
@@ -8978,6 +8996,15 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	// authenticated user.
 	// grit:middleware:protected
 	{
+		// The MCP endpoint, on the protected group so a credential has already
+		// been checked by the time a tool runs. Every tool answers by making a
+		// request back through r, carrying these same headers, which is why no
+		// permission rule is restated inside the mcp package: there is no second
+		// path to keep in step with this one.
+		if cfg.MCPEnabled {
+			mcpServer := mcp.New(r, cfg.AppName, APIVersion, cfg.MCPInstructions, cfg.MCPWriteEnabled)
+			protected.POST("/mcp", mcpServer.Handle)
+		}
 		protected.GET("/auth/me", authHandler.Me)
 		// The caller's own permissions, for the frontend's can() helper and nav gating. Any
 		// authenticated user may read their own.

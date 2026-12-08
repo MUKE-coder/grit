@@ -23,6 +23,41 @@ Also worth knowing:
 ---
 
 
+## v3.604.0 - December 8, 2026
+
+### Your app is an MCP server
+
+Point Claude Code, Cursor or anything else that speaks MCP at a running Grit app and ask it about your data. Set{" "} `MCP_ENABLED=true` and the API serves a server at{" "} `POST /api/v1/mcp`, with six tools per resource and three of its own.
+
+This is not `grit mcp serve`, which is the CLI's and reads your checkout so an agent can find its way around your code. This is the opposite end: the deployed application, handing an agent its own rows, as whoever holds the credential.
+
+### The tools do not touch the database
+
+Every tool builds an ordinary HTTP request and runs it back through the same router that serves the public API, carrying the caller's own headers.
+
+That is the whole design, and it is worth saying why, because the obvious implementation is to query the database and that is how an MCP endpoint becomes the hole in an otherwise careful permission system. A tool that reaches for the database has to re-implement authentication, role checks, row policies, tenant scope, the confidential-resource rules, the activity log and the rate limit, and then keep re-implementing them every time one of those changes. One will be missed.
+
+Dispatching through the router cannot miss any of them, because there is no second path to keep in step. A publishable key still cannot reach a protected route. A member of one organisation still cannot read another's rows. A resource generated `--confidential` is still invisible. Every write still lands in the activity log, attributed to the right person. None of that is code in the MCP package.
+
+### An agent gets the tools you tick, and nothing else
+
+An API key already carried an endpoint allowlist, and the middleware already enforced it on every request. A tool is one method and one route, so that allowlist is exactly a list of tools, and a key narrowed to{" "} `GET /api/v1/students` is a key that can list students and do nothing else.
+
+So an agent connecting with a narrowed key is shown only what it may use. In a project with two resources, a key granted students read-only sees six tools out of fifteen: no writes, no invoices, and not the invoice schema either, because the shape of a table is information about the business and there is no reading of that grant under which it was included.
+
+The filtering is a courtesy, not the control. An agent that calls an ungranted tool by name is told so plainly, and if it somehow got past that, the middleware refuses the dispatched request exactly as it refuses the same request over the network. Both layers were verified separately.
+
+Writes are off until `MCP_WRITE_ENABLED=true`, as a second decision: reading your data through an agent and letting one change it are different risks.
+
+### And it can read your own instructions
+
+`get_skill` serves whatever is in{" "} `.grit/skills/`. The data tells an agent which rows exist; nothing in the data tells it that a reversal must keep the original, or which of two statuses is the one finance cares about. Somebody writes that down once, and every agent that connects is told.
+
+`MCP_INSTRUCTIONS` is the same idea at the connection level: one paragraph saying what this system is for and how the team uses it, handed over on connect.
+
+A resource registers itself from its own routes file, so generating one adds its tools and removing it takes them away, with no list anywhere to keep in step.
+
+
 ## v3.603.0 - December 8, 2026
 
 ### Every project gets a visual contract, and something that measures it

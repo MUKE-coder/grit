@@ -1,0 +1,457 @@
+package scaffold
+
+// apiMCPToolsGo emits internal/mcp/tools.go.
+//
+// Five tools per resource plus three that stand alone, rather than a handful
+// of generic ones that take a resource name. That is the more expensive shape
+// in tool count and it is the right one, for a reason that only shows up once
+// somebody tries to hand an agent limited access.
+//
+// "This agent may read clients but not create them" is a sentence about a
+// tool. With generic tools it becomes a sentence about an argument to a tool,
+// which no MCP client can express and no permission UI can tick. Naming the
+// operation and the resource together is what makes the grant a checkbox.
+//
+// The cost, a long tool list, is paid by the grant rather than by the design:
+// a key that was given eleven tools advertises eleven, whatever the project
+// holds. A project with forty resources and an agent allowed to read two of
+// them sends two tools' worth of schema, not two hundred.
+//
+// Names are snake_case and verb first, because the model reads the name before
+// it reads the description and a bad name produces a bad choice.
+func apiMCPToolsGo() string {
+	return `package mcp
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+// tool is one thing an agent can do.
+//
+// Method and Pattern are the gin route this tool reaches, written as the route
+// pattern rather than a concrete path: "/api/v1/students/:id", not
+// "/api/v1/students/01a2". That is what c.FullPath() returns inside the
+// middleware, so it is what an API key's endpoint allowlist is matched
+// against, so it is what a grant has to be written in.
+//
+// Meta tools leave both empty. They reach no route, so no grant can narrow
+// them and none needs to.
+type tool struct {
+	Name        string
+	Description string
+	Method      string
+	Pattern     string
+	Writes      bool
+	Schema      map[string]interface{}
+
+	// Resource is the registry entry this tool belongs to, for grouping in a
+	// permission UI. Empty on the meta tools.
+	Resource string
+
+	run func(*Server, *gin.Context, map[string]interface{}) map[string]interface{}
+}
+
+func objectSchema(props map[string]interface{}, required ...string) map[string]interface{} {
+	schema := map[string]interface{}{"type": "object", "properties": props}
+	if len(required) > 0 {
+		schema["required"] = required
+	}
+	return schema
+}
+
+func stringProp(description string) map[string]interface{} {
+	return map[string]interface{}{"type": "string", "description": description}
+}
+
+func intProp(description string) map[string]interface{} {
+	return map[string]interface{}{"type": "integer", "description": description}
+}
+
+// allTools is every tool this application could offer, before any grant is
+// applied. Built fresh on each call because the registry is fixed at start-up
+// and this is not a hot path.
+func (s *Server) allTools() []tool {
+	tools := []tool{
+		{
+			Name: "whoami",
+			Description: "Who this session is acting as: the signed-in person, their role, and the " +
+				"organisation their requests are scoped to. Call it first when anything depends " +
+				"on permissions, because every other tool answers as this person and returns " +
+				"only what they are allowed to see.",
+			Schema: objectSchema(map[string]interface{}{}),
+			run: func(s *Server, c *gin.Context, _ map[string]interface{}) map[string]interface{} {
+				return s.proxy(c, http.MethodGet, "/api/" + apiVersion + "/auth/me", nil, nil)
+			},
+		},
+		{
+			Name: "list_resources",
+			Description: "The kinds of record this application holds, with a line on each. Useful " +
+				"when a question does not obviously map to one of the tools you have.",
+			Schema: objectSchema(map[string]interface{}{}),
+			run: func(s *Server, _ *gin.Context, _ map[string]interface{}) map[string]interface{} {
+				return s.listResources()
+			},
+		},
+		{
+			Name: "get_skill",
+			Description: "This project's own written instructions for an agent working on it: its " +
+				"domain rules, its conventions, the things a newcomer gets wrong. Call with no " +
+				"name to list them. These are written by the team that runs this system and are " +
+				"more specific than anything you can infer from the data.",
+			Schema: objectSchema(map[string]interface{}{
+				"name": stringProp("A skill name from the list. Omit to list what exists."),
+			}),
+			run: func(s *Server, _ *gin.Context, args map[string]interface{}) map[string]interface{} {
+				return s.getSkill(args)
+			},
+		},
+	}
+
+	for _, entry := range Registered() {
+		tools = append(tools, resourceTools(entry)...)
+	}
+	return tools
+}
+
+// resourceTools is the five a generated resource gets.
+//
+// The one named thing worth noticing: delete says what kind of delete it is.
+// An agent told only "delete" has to assume the worst and will reasonably
+// refuse to use it on anything that matters.
+func resourceTools(entry Resource) []tool {
+	base := entry.Path
+	detail := entry.Path + "/:id"
+	singular := strings.TrimSuffix(entry.Name, "s")
+	if singular == entry.Name {
+		singular = entry.Name + "_record"
+	}
+
+	return []tool{
+		{
+			Name:     "list_" + entry.Name,
+			Resource: entry.Name,
+			Description: entry.Description + " Returns one page: data is the rows, meta carries " +
+				"total, page, page_size and pages. Only rows this person may see are returned, " +
+				"so a total smaller than expected is usually a permission or an organisation " +
+				"scope rather than missing data.",
+			Method:  http.MethodGet,
+			Pattern: base,
+			Schema: objectSchema(map[string]interface{}{
+				"page":       intProp("1-based page number. Defaults to 1."),
+				"page_size":  intProp("Rows per page. The server caps this, so asking for more does not get more."),
+				"search":     stringProp("Free-text search across this resource's searchable fields."),
+				"sort_by":    stringProp("A field to sort on. Must be one the resource allows."),
+				"sort_order": stringProp("asc or desc."),
+				"filters": map[string]interface{}{
+					"type": "object",
+					"description": "Exact-match filters, as field name to value. A field the resource " +
+						"does not allow filtering on is ignored rather than refused.",
+				},
+			}),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				return s.listRecords(c, entry, args)
+			},
+		},
+		{
+			Name:        "get_" + singular,
+			Resource:    entry.Name,
+			Description: "One record from " + entry.Name + ", by id, with the related records the API includes.",
+			Method:      http.MethodGet,
+			Pattern:     detail,
+			Schema: objectSchema(map[string]interface{}{
+				"id": stringProp("The record's id."),
+			}, "id"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				id, bad := requireID(args)
+				if bad != nil {
+					return bad
+				}
+				return s.proxy(c, http.MethodGet, entry.Path+"/"+url.PathEscape(id), nil, nil)
+			},
+		},
+		{
+			Name:     "create_" + singular,
+			Resource: entry.Name,
+			Description: "Add a record to " + entry.Name + ". Pass the field values as data, using the " +
+				"JSON names from describe_" + entry.Name + ". Returns the created record, including " +
+				"its id and anything the server filled in.",
+			Method:  http.MethodPost,
+			Pattern: base,
+			Writes:  true,
+			Schema: objectSchema(map[string]interface{}{
+				"data": map[string]interface{}{"type": "object", "description": "Field values, by JSON name."},
+			}, "data"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				body, err := json.Marshal(args["data"])
+				if err != nil {
+					return text("data is not valid JSON: "+err.Error(), true)
+				}
+				return s.proxy(c, http.MethodPost, entry.Path, nil, body)
+			},
+		},
+		{
+			Name:     "update_" + singular,
+			Resource: entry.Name,
+			Description: "Change a record in " + entry.Name + ". Send only the fields that change: " +
+				"anything left out is left alone.",
+			Method:  http.MethodPut,
+			Pattern: detail,
+			Writes:  true,
+			Schema: objectSchema(map[string]interface{}{
+				"id":   stringProp("The record's id."),
+				"data": map[string]interface{}{"type": "object", "description": "The fields to change, by JSON name."},
+			}, "id", "data"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				id, bad := requireID(args)
+				if bad != nil {
+					return bad
+				}
+				body, err := json.Marshal(args["data"])
+				if err != nil {
+					return text("data is not valid JSON: "+err.Error(), true)
+				}
+				return s.proxy(c, http.MethodPut, entry.Path+"/"+url.PathEscape(id), nil, body)
+			},
+		},
+		{
+			Name:     "delete_" + singular,
+			Resource: entry.Name,
+			Description: "Remove a record from " + entry.Name + ". This is the same soft delete the " +
+				"application performs, so the row is hidden rather than destroyed and an " +
+				"operator can restore it.",
+			Method:  http.MethodDelete,
+			Pattern: detail,
+			Writes:  true,
+			Schema: objectSchema(map[string]interface{}{
+				"id": stringProp("The record's id."),
+			}, "id"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				id, bad := requireID(args)
+				if bad != nil {
+					return bad
+				}
+				return s.proxy(c, http.MethodDelete, entry.Path+"/"+url.PathEscape(id), nil, nil)
+			},
+		},
+		{
+			Name:     "describe_" + entry.Name,
+			Resource: entry.Name,
+			Description: "The fields of " + entry.Name + ": name, type, and whether the server fills it " +
+				"in. Read this before writing, because a field that is not listed does not " +
+				"exist and a write containing one is rejected whole.",
+			// Gated on the list route although it reaches no route itself. A key
+			// that may not read a resource should not be handed its field names
+			// either: the shape of a table is information about the business, and
+			// there is no reading of a grant under which it was included.
+			Method:  http.MethodGet,
+			Pattern: base,
+			Schema:  objectSchema(map[string]interface{}{}),
+			run: func(s *Server, _ *gin.Context, _ map[string]interface{}) map[string]interface{} {
+				return s.describeResource(entry)
+			},
+		},
+	}
+}
+
+func requireID(args map[string]interface{}) (string, map[string]interface{}) {
+	id, _ := args["id"].(string)
+	if strings.TrimSpace(id) == "" {
+		return "", text("id is required.", true)
+	}
+	return id, nil
+}
+
+// available is the tool list this caller may actually use.
+//
+// Two filters, and the second is the interesting one.
+//
+// Writes are off unless the server was started with them on. That is a
+// deployment decision: reading your data through an agent and letting one
+// change it are different risks and should be different choices.
+//
+// Then the key's own endpoint allowlist. An API key may be created narrowed to
+// particular routes, and that allowlist is already enforced by the middleware
+// on every request, this server's internal ones included. Filtering here does
+// not add a rule: it means an agent is not shown eleven tools of which nine
+// will refuse it. The filter is the courtesy; the middleware is the control.
+func (s *Server) available(c *gin.Context) []tool {
+	granted, narrowed := grantedEndpoints(c)
+
+	var out []tool
+	for _, candidate := range s.allTools() {
+		if candidate.Writes && !s.writes {
+			continue
+		}
+		if narrowed && candidate.Pattern != "" && !endpointAllowed(granted, candidate.Method, candidate.Pattern) {
+			continue
+		}
+		out = append(out, candidate)
+	}
+	return out
+}
+
+// grantedEndpoints reads the allowlist the middleware put on the context.
+//
+// Absent means the caller is not using a narrowed key, which is the ordinary
+// case for a person signed in with a session, and nothing is filtered.
+func grantedEndpoints(c *gin.Context) ([]string, bool) {
+	raw, ok := c.Get("api_key_endpoints")
+	if !ok {
+		return nil, false
+	}
+	list, ok := raw.([]string)
+	if !ok || len(list) == 0 {
+		return nil, false
+	}
+	return list, true
+}
+
+// endpointAllowed mirrors the model's own matcher: an exact "METHOD /path", or
+// a pattern ending in * matching a prefix.
+func endpointAllowed(patterns []string, method, path string) bool {
+	want := strings.ToUpper(method) + " " + path
+	for _, pattern := range patterns {
+		pattern = strings.TrimSpace(pattern)
+		if strings.HasSuffix(pattern, "*") {
+			if strings.HasPrefix(want, strings.TrimSuffix(pattern, "*")) {
+				return true
+			}
+			continue
+		}
+		if want == pattern {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) toolList(c *gin.Context) []map[string]interface{} {
+	tools := s.available(c)
+	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
+
+	out := make([]map[string]interface{}, 0, len(tools))
+	for _, entry := range tools {
+		out = append(out, map[string]interface{}{
+			"name":        entry.Name,
+			"description": entry.Description,
+			"inputSchema": entry.Schema,
+		})
+	}
+	return out
+}
+
+func (s *Server) callTool(c *gin.Context, params map[string]interface{}) map[string]interface{} {
+	name, _ := params["name"].(string)
+	args := map[string]interface{}{}
+	if raw, ok := params["arguments"].(map[string]interface{}); ok {
+		args = raw
+	}
+
+	for _, candidate := range s.available(c) {
+		if candidate.Name == name {
+			return candidate.run(s, c, args)
+		}
+	}
+
+	// Say which of the three it is. An agent told only "no such tool" retries
+	// the same call; one told the tool exists but writes are off, or that this
+	// key was not given it, stops and says so to the person.
+	for _, candidate := range s.allTools() {
+		if candidate.Name != name {
+			continue
+		}
+		if candidate.Writes && !s.writes {
+			return text("The tool "+name+" exists but this server is read-only. Writing through "+
+				"MCP stays off until an operator turns it on, which is deliberate: reading your "+
+				"data through an agent is a different decision from letting one change it.", true)
+		}
+		return text("The tool "+name+" exists but this key was not given it. Whoever created the "+
+			"key chose which tools it may use, and this is not one of them.", true)
+	}
+	return text("No tool is called "+name+". Call tools/list to see what this key may use.", true)
+}
+
+// proxy runs one internal request and turns it into a tool result.
+//
+// A non-2xx comes back as an error result carrying the API's own envelope,
+// unchanged. That is deliberate: the agent should see FORBIDDEN or
+// VALIDATION_ERROR and the field that caused it, because that is the part it
+// can act on. Replacing it with a friendlier sentence throws that away.
+func (s *Server) proxy(c *gin.Context, method, path string, query url.Values, body []byte) map[string]interface{} {
+	status, out := s.dispatch(c, method, path, query, body)
+	if status < 200 || status > 299 {
+		return text(fmt.Sprintf("The API answered %d.\n\n%s", status, out), true)
+	}
+	return text(out, false)
+}
+
+func (s *Server) listResources() map[string]interface{} {
+	entries := Registered()
+	if len(entries) == 0 {
+		return text("This application has no generated resources yet.", false)
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+
+	var b strings.Builder
+	b.WriteString("Records this application holds:\n\n")
+	for _, entry := range entries {
+		fmt.Fprintf(&b, "- %s: %s\n", entry.Name, entry.Description)
+	}
+	return text(b.String(), false)
+}
+
+func (s *Server) describeResource(entry Resource) map[string]interface{} {
+	described, err := describe(entry)
+	if err != nil {
+		return text("Could not read the shape of "+entry.Name+": "+err.Error(), true)
+	}
+	encoded, err := json.MarshalIndent(described, "", "  ")
+	if err != nil {
+		return text("Could not encode the shape of "+entry.Name+": "+err.Error(), true)
+	}
+	return text(string(encoded), false)
+}
+
+func (s *Server) listRecords(c *gin.Context, entry Resource, args map[string]interface{}) map[string]interface{} {
+	query := url.Values{}
+	if page, ok := numeric(args["page"]); ok {
+		query.Set("page", strconv.Itoa(page))
+	}
+	if size, ok := numeric(args["page_size"]); ok {
+		query.Set("page_size", strconv.Itoa(size))
+	}
+	for _, key := range []string{"search", "sort_by", "sort_order"} {
+		if value, ok := args[key].(string); ok && value != "" {
+			query.Set(key, value)
+		}
+	}
+	if filters, ok := args["filters"].(map[string]interface{}); ok {
+		for field, value := range filters {
+			query.Set(field, fmt.Sprintf("%v", value))
+		}
+	}
+	return s.proxy(c, http.MethodGet, entry.Path, query, nil)
+}
+
+func numeric(value interface{}) (int, bool) {
+	switch typed := value.(type) {
+	case float64:
+		return int(typed), true
+	case int:
+		return typed, true
+	case string:
+		parsed, err := strconv.Atoi(typed)
+		return parsed, err == nil
+	}
+	return 0, false
+}
+`
+}
