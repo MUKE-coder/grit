@@ -77,8 +77,27 @@ export function StatTile({ label, value, hint, icon: Icon, tone = "neutral", hre
 }
 
 /** Four tiles while the data loads, the size the tiles will be. */
+// The same tile with its content not here yet.
+//
+// It mirrors the real one's shape: a label bar, the icon's square, the figure,
+// the hint. An empty pulsing rectangle was what this used to be, and beside
+// three filled tiles it reads as a card that failed rather than a card that is
+// loading. The height is the real tile's height, so nothing moves when the
+// answer arrives.
 export function StatTileSkeleton() {
-  return <div className="h-[8.25rem] animate-pulse rounded-xl border border-border bg-bg-secondary" />;
+  return (
+    <div
+      aria-hidden="true"
+      className="h-[8.25rem] animate-pulse rounded-xl border border-border bg-background p-5"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <span className="h-4 w-16 rounded bg-bg-tertiary" />
+        <span className="h-8 w-8 rounded-lg bg-bg-tertiary" />
+      </div>
+      <div className="mt-4 h-7 w-28 rounded bg-bg-tertiary" />
+      <div className="mt-2 h-4 w-36 rounded bg-bg-tertiary" />
+    </div>
+  );
 }
 `
 }

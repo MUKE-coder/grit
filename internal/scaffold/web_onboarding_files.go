@@ -124,6 +124,7 @@ func webDashboardPage() string {
 
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, MailWarning, UserCircle } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useMe } from "@/hooks/use-auth";
 import { StatTile, StatTileSkeleton } from "@/components/dashboard/stat-tile";
 import { Panel } from "@/components/dashboard/panel";
@@ -132,7 +133,7 @@ import { Panel } from "@/components/dashboard/panel";
 // The signed-in landing page.
 
 export default function DashboardPage() {
-  const { data: user, isLoading } = useMe();
+  const { data: user, isLoading, isError, refetch, isRefetching } = useMe();
 
   if (isLoading) {
     return (
@@ -144,6 +145,51 @@ export default function DashboardPage() {
           <StatTileSkeleton />
         </div>
         <div className="h-56 animate-pulse rounded-xl bg-bg-secondary" />
+      </div>
+    );
+  }
+
+  // A failed request is not a fact about the account.
+  //
+  // useMe returns null for a 401, which the route guard handles, and throws
+  // for everything else: a 500, a timeout, a dropped connection. Without this
+  // branch the page fell through with user undefined and rendered "Email: Not
+  // confirmed" and "Profile: Unfinished", which are two false statements about
+  // somebody's account presented as facts, each with a link inviting them to
+  // go and fix something that was never broken.
+  if (isError) {
+    return (
+      <div className="space-y-8">
+        <header>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Welcome</h1>
+        </header>
+        <Panel title="We could not load your account">
+          <div className="flex flex-col items-start gap-4">
+            <p className="flex items-start gap-2.5 text-sm leading-relaxed text-text-secondary">
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                aria-hidden="true"
+              />
+              <span>
+                Your details did not come back from the server, so nothing on this
+                screen is up to date. You are still signed in.
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              disabled={isRefetching}
+              aria-busy={isRefetching}
+              className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-fg transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed"
+            >
+              <RefreshCw
+                className={"h-3.5 w-3.5" + (isRefetching ? " animate-spin" : "")}
+                aria-hidden="true"
+              />
+              {isRefetching ? "Trying again" : "Try again"}
+            </button>
+          </div>
+        </Panel>
       </div>
     );
   }

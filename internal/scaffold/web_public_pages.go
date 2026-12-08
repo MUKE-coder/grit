@@ -85,6 +85,7 @@ export const getPublishedBlog = cache(async (slug: string): Promise<Blog | null>
 func webLandingPage(opts Options, hasBlog bool) string {
 	src := `import { ArrowRight, Database, LayoutDashboard, Zap } from "lucide-react";
 import Link from "next/link";
+import { HeroPreview } from "@/components/marketing/hero-preview";
 ` + landingSignupImport(opts) + `// grit:home:blog-import
 import { getPublishedBlogs } from "@/lib/blog-api";
 import { DevLinks } from "@/components/dev-links";
@@ -104,19 +105,35 @@ export default async function HomePage() {
 
   return (
     <div className="flex flex-col">
-      {/* Hero */}
-      <section className="flex items-center justify-center">
-        <div className="mx-auto max-w-2xl px-6 py-24 text-center">
-          <h1 className="text-5xl font-bold tracking-tight sm:text-6xl lg:text-7xl">
-            ` + landingHeadline(opts) + `
-          </h1>
+      {/* Hero.
+          The headline block is held to max-w-2xl so the measure stays
+          readable, and the product sits below it at the page's full width.
+          py-20 rather than py-24 because there is something under the
+          buttons now: the old spacing was holding up an empty screen. */}
+      {/* overflow-x-clip, not hidden: the preview's glow is deliberately
+          wider than its frame, and at 375px that bled 24px past the viewport
+          and gave the whole page a horizontal scrollbar. clip contains it
+          without making this section a scroll container. */}
+      <section className="overflow-x-clip">
+        <div className="mx-auto max-w-5xl px-6 pb-20 pt-20 sm:pt-24">
+          <div className="mx-auto max-w-2xl text-center">
+            <h1 className="text-5xl font-bold tracking-tight sm:text-6xl">
+              ` + landingHeadline(opts) + `
+            </h1>
 
-          <p className="mt-6 text-lg text-text-secondary leading-relaxed max-w-lg mx-auto">
-            ` + landingSubhead(opts) + `
-          </p>
+            <p className="mt-6 text-lg text-text-secondary leading-relaxed max-w-lg mx-auto">
+              ` + landingSubhead(opts) + `
+            </p>
 
-          <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-` + landingHeroCTAs(opts) + `          </div>
+            <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
+` + landingHeroCTAs(opts) + `            </div>
+          </div>
+
+          {/* The product itself. Its own components, its own tokens, and
+              nothing in it that the dashboard does not really show. */}
+          <div className="mt-16 sm:mt-20">
+            <HeroPreview />
+          </div>
         </div>
       </section>
 

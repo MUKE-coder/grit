@@ -23,6 +23,33 @@ Also worth knowing:
 ---
 
 
+## v3.602.0 - December 8, 2026
+
+### A server outage was signing customers out
+
+Stop the API and open the signed-in area. Until this release you got a spinner that never resolved, and then a bounce to the sign-in page where you could not sign in either, because the API that would have to answer was the one that was down. The edge gate still held the session marker, so it sent you back, and the two gates volleyed between{" "} `/login` and `/dashboard`.
+
+`ProtectedWebRoute` treated a failed request and a signed-out visitor as the same thing. They are not.{" "} `useMe` returns null for a 401, which genuinely means signed out, and throws for a 500, a timeout or a dropped connection, which means the server could not be reached. Only the first is a reason to send somebody to the sign-in page. The second now says so on the page, keeps them signed in, and offers the one thing that can help, which is trying again.
+
+The dashboard had the same gap one layer down, and it was worse there because it did not fail visibly. With no error branch the page fell through with no user and rendered &ldquo;Email: Not confirmed&rdquo; and &ldquo;Profile: Unfinished&rdquo;: two false statements about somebody's account, presented as facts, each with a link inviting them to go and fix something that was never broken.
+
+### The landing page now shows the product
+
+The hero was a headline, a paragraph and three buttons on an empty field. At 1440x900 that was around 560 pixels of page with nothing in it, and a visitor reached the first section border without having seen the product at all.
+
+There was no good way to put a picture there. The scaffold cannot photograph an app that does not exist until somebody generates it, and shipping a screenshot of Grit's own demo would put somebody else's product on a client's front page. A drawing of a product is worse: a div with grey rectangles in it, presented as the app, is a claim about a screen nobody has built.
+
+So the hero renders the real dashboard's real chrome, in the project's own tokens, showing the three readings that dashboard genuinely shows on the first day: whether the email is confirmed, whether the profile is filled in, and how far through setup the account is. No revenue figure, no user count, no chart of activity nobody has yet, because each of those is a number the business would have to stand behind. It is labelled a preview, inside the frame, and it is a plain component you can delete the day you have a real screen worth showing instead.
+
+### Three smaller things, all found by looking at it
+
+The billing tile spent two round trips as a pulsing empty box before it could say &ldquo;No plan yet&rdquo;. An account with no subscription is the most ordinary state there is, and the API reports it as a 404, which React Query was retrying because `retry: 1` retried everything. A 404 is an answer. A 5xx or a dropped connection still gets its retry.
+
+That tile looked broken rather than loading, and the skeleton was why: it was an empty pulsing rectangle. Beside three filled tiles an empty one reads as a card that failed. It now mirrors the shape of the tile it stands in for, at the same height, so nothing moves when the answer arrives.
+
+And two em dashes were sitting in rendered copy, on the landing page and in a form hint, in a framework whose own design standard bans them.
+
+
 ## v3.601.0 - December 8, 2026
 
 ### A page size of minus five returned the whole table

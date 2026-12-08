@@ -48,6 +48,10 @@ func webFileMap(root string, opts Options) map[string]string {
 		// The public site. A route group, so the URLs are unchanged: / and /blog.
 		filepath.Join(webRoot, "app", "(marketing)", "layout.tsx"):    webMarketingLayout(),
 		filepath.Join(webRoot, "app", "(marketing)", "page.tsx"):      webLandingPage(opts, !blogRemoved(root, opts)),
+		// The hero's picture of the product. Framework-owned and written
+		// here as well as refreshed on upgrade, because the landing page
+		// imports it and a landing page refreshed without it does not build.
+		filepath.Join(webRoot, "components", "marketing", "hero-preview.tsx"): webHeroPreview(opts),
 		filepath.Join(webRoot, "app", "error.tsx"):                    webErrorPage(),
 		filepath.Join(webRoot, "app", "not-found.tsx"):                webNotFoundPage(),
 		filepath.Join(webRoot, "components", "not-found-view.tsx"):    webNotFoundView(),
@@ -471,6 +475,7 @@ func webGlobalCSS() string {
     border-color: var(--border);
   }
 }
+` + webHeroPreviewCSS + `
 
 /* v3.28.1 — theme-aware CSS variables. Web mirrors admin's variable
  * system so a single THEME=<name> in .env paints both surfaces. */
@@ -986,7 +991,7 @@ export function DevLinks() {
             Developer links
           </h2>
           <p className="mt-1 text-sm text-text-secondary">
-            All the dashboards and consoles your project ships with — wired to your local ports. Hidden in production.
+            All the dashboards and consoles your project ships with, wired to your local ports. Hidden in production.
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1053,7 +1058,20 @@ function makeQueryClient() {
     defaultOptions: {
       queries: {
         staleTime: 60 * 1000,
-        retry: 1,
+        // A 404 or a 403 is an answer, not a failure worth asking again.
+        //
+        // retry: 1 asked twice for everything, so the most ordinary state on the
+        // dashboard, an account with no subscription, which the API reports as a 404,
+        // spent two round trips as a pulsing skeleton before the tile could say "No
+        // plan yet". A 5xx or a dropped connection is still worth one retry: that is
+        // the case where asking again can genuinely answer differently.
+        retry: (failureCount: number, error: unknown) => {
+          const status = (error as { response?: { status?: number } })?.response?.status;
+          if (typeof status === "number" && status >= 400 && status < 500) {
+            return false;
+          }
+          return failureCount < 1;
+        },
       },
     },
   });
@@ -1101,7 +1119,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
         defaultOptions: {
           queries: {
             staleTime: 60 * 1000,
-            retry: 1,
+            // A 404 or a 403 is an answer, not a failure worth asking again.
+            //
+            // retry: 1 asked twice for everything, so the most ordinary state on the
+            // dashboard, an account with no subscription, which the API reports as a 404,
+            // spent two round trips as a pulsing skeleton before the tile could say "No
+            // plan yet". A 5xx or a dropped connection is still worth one retry: that is
+            // the case where asking again can genuinely answer differently.
+            retry: (failureCount: number, error: unknown) => {
+              const status = (error as { response?: { status?: number } })?.response?.status;
+              if (typeof status === "number" && status >= 400 && status < 500) {
+                return false;
+              }
+              return failureCount < 1;
+            },
           },
         },
       })
@@ -2594,7 +2625,7 @@ export function PublicForm({ token, info }: PublicFormProps) {
           inputType="password"
           value={password}
           onChange={(v) => setPassword(String(v))}
-          hint="This form is password-protected — ask whoever shared the link."
+          hint="This form is password-protected. Ask whoever shared the link."
         />
       )}
 

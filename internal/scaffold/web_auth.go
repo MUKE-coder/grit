@@ -365,6 +365,7 @@ func webProtectedRouteTSX() string {
 
 import { useEffect, type ReactNode } from "react";
 import { useRouter, usePathname } from "next/navigation";
+import { RefreshCw, WifiOff } from "lucide-react";
 import { useMe } from "@/hooks/use-auth";
 
 interface ProtectedWebRouteProps {
@@ -386,17 +387,27 @@ export function ProtectedWebRoute({
   loginPath = "/login",
   fallback,
 }: ProtectedWebRouteProps) {
-  const { data: user, isLoading, isError } = useMe();
+  const { data: user, isLoading, isError, refetch, isRefetching } = useMe();
   const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
     if (isLoading) return;
-    if (isError || user === null) {
+    // Only a known-signed-out visitor is sent to the sign-in page.
+    //
+    // isError used to redirect here too, which meant any server outage signed
+    // the customer out: useMe returns null for a 401 and throws for a 500, a
+    // timeout or a dropped connection, so an API that was merely unreachable
+    // bounced them to /login. They could not sign in there either, because the
+    // same API was down, and the edge gate still held their session marker and
+    // sent them back, so the two gates volleyed between /login and /dashboard.
+    // An outage is not a sign-out. It is reported below instead.
+    if (user === null) {
       const next = encodeURIComponent(pathname ?? "/");
       router.replace(loginPath + "?next=" + next);
       return;
     }
+    if (isError) return;
     if (roles) {
       const allowed = Array.isArray(roles) ? roles : [roles];
       // user.role is the source of truth — falls back to a friendlier
@@ -408,6 +419,41 @@ export function ProtectedWebRoute({
       }
     }
   }, [isLoading, isError, user, roles, router, pathname, loginPath]);
+
+  // The server could not be reached, which is not the same as being signed
+  // out. Say so, and offer the one thing that can help, rather than spinning
+  // forever or bouncing to a sign-in page that cannot work either.
+  if (isError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center px-6">
+        <div className="w-full max-w-sm rounded-2xl border border-border bg-background p-7 text-center">
+          <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-warning/10">
+            <WifiOff className="h-5 w-5 text-warning" aria-hidden="true" />
+          </span>
+          <h1 className="mt-4 text-base font-semibold text-foreground">
+            We cannot reach the server
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-text-secondary">
+            You are still signed in. This is a problem at our end, not with your
+            account.
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isRefetching}
+            aria-busy={isRefetching}
+            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-accent-fg transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed"
+          >
+            <RefreshCw
+              className={"h-4 w-4" + (isRefetching ? " animate-spin" : "")}
+              aria-hidden="true"
+            />
+            {isRefetching ? "Trying again" : "Try again"}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading || !user) {
     return (

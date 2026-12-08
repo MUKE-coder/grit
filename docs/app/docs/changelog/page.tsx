@@ -91,6 +91,103 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.602.0 */}
+            <div className="mb-12" id="v3.602.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.602.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 8, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A server outage was signing customers out</h3>
+
+                <p>
+                  Stop the API and open the signed-in area. Until this release
+                  you got a spinner that never resolved, and then a bounce to
+                  the sign-in page where you could not sign in either, because
+                  the API that would have to answer was the one that was down.
+                  The edge gate still held the session marker, so it sent you
+                  back, and the two gates volleyed between{" "}
+                  <code>/login</code> and <code>/dashboard</code>.
+                </p>
+                <p>
+                  <code>ProtectedWebRoute</code> treated a failed request and a
+                  signed-out visitor as the same thing. They are not.{" "}
+                  <code>useMe</code> returns null for a 401, which genuinely
+                  means signed out, and throws for a 500, a timeout or a
+                  dropped connection, which means the server could not be
+                  reached. Only the first is a reason to send somebody to the
+                  sign-in page. The second now says so on the page, keeps them
+                  signed in, and offers the one thing that can help, which is
+                  trying again.
+                </p>
+                <p>
+                  The dashboard had the same gap one layer down, and it was
+                  worse there because it did not fail visibly. With no error
+                  branch the page fell through with no user and rendered
+                  &ldquo;Email: Not confirmed&rdquo; and &ldquo;Profile:
+                  Unfinished&rdquo;: two false statements about somebody&apos;s
+                  account, presented as facts, each with a link inviting them to
+                  go and fix something that was never broken.
+                </p>
+
+                <h3>The landing page now shows the product</h3>
+
+                <p>
+                  The hero was a headline, a paragraph and three buttons on an
+                  empty field. At 1440x900 that was around 560 pixels of page
+                  with nothing in it, and a visitor reached the first section
+                  border without having seen the product at all.
+                </p>
+                <p>
+                  There was no good way to put a picture there. The scaffold
+                  cannot photograph an app that does not exist until somebody
+                  generates it, and shipping a screenshot of Grit&apos;s own
+                  demo would put somebody else&apos;s product on a client&apos;s
+                  front page. A drawing of a product is worse: a div with grey
+                  rectangles in it, presented as the app, is a claim about a
+                  screen nobody has built.
+                </p>
+                <p>
+                  So the hero renders the real dashboard&apos;s real chrome, in
+                  the project&apos;s own tokens, showing the three readings that
+                  dashboard genuinely shows on the first day: whether the email
+                  is confirmed, whether the profile is filled in, and how far
+                  through setup the account is. No revenue figure, no user
+                  count, no chart of activity nobody has yet, because each of
+                  those is a number the business would have to stand behind. It
+                  is labelled a preview, inside the frame, and it is a plain
+                  component you can delete the day you have a real screen worth
+                  showing instead.
+                </p>
+
+                <h3>Three smaller things, all found by looking at it</h3>
+
+                <p>
+                  The billing tile spent two round trips as a pulsing empty box
+                  before it could say &ldquo;No plan yet&rdquo;. An account with
+                  no subscription is the most ordinary state there is, and the
+                  API reports it as a 404, which React Query was retrying
+                  because <code>retry: 1</code> retried everything. A 404 is an
+                  answer. A 5xx or a dropped connection still gets its retry.
+                </p>
+                <p>
+                  That tile looked broken rather than loading, and the skeleton
+                  was why: it was an empty pulsing rectangle. Beside three
+                  filled tiles an empty one reads as a card that failed. It now
+                  mirrors the shape of the tile it stands in for, at the same
+                  height, so nothing moves when the answer arrives.
+                </p>
+                <p>
+                  And two em dashes were sitting in rendered copy, on the
+                  landing page and in a form hint, in a framework whose own
+                  design standard bans them.
+                </p>
+              </div>
+            </div>
+
             {/* v3.601.0 */}
             <div className="mb-12" id="v3.601.0">
               <div className="flex items-center gap-3 mb-4">
