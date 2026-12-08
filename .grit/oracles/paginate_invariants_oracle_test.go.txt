@@ -1,0 +1,360 @@
+// This oracle owns the promise that List applies the pagination invariants it
+// documents, whoever calls it. It owns paginate.go#List, the normalisation at
+// the top of it, and the Meta it returns.
+//
+//	List(q, Params{Page: 1, PageSize: -5}, cfg)
+//	// -> at most DefaultPageSize rows, Meta.PageSize == DefaultPageSize
+//
+// The hook: the clamping lives in Bind, which parses an HTTP query string, and
+// List's own doc comment says List enforces it. Every caller in a scaffolded
+// project goes through Bind, so the two have never disagreed where anybody
+// could see. The moment a handler, a job or an export builds Params itself,
+// which the exported fields and the With method both invite, there is no
+// clamp: a negative PageSize becomes a negative LIMIT, which means no limit,
+// and the whole table comes back in one response.
+//
+// The laws:
+//
+//  1. For every Params a caller can construct, List answers as though
+//     page >= 1 and 1 <= page_size <= MaxPageSize. Checked by comparing
+//     against List called with the already-clamped Params, which is the same
+//     question asked without a model of what the right page is.
+//     Authority: paginate.go:506-508, the doc comment on List: "Invariants
+//     enforced: page >= 1, 1 <= page_size <= MaxPageSize". The clamp itself
+//     is at paginate.go:340-345, inside Bind.
+//  2. For every Params a caller can construct, the Meta that comes back
+//     reports the clamped page and page size, not the ones it was handed. A
+//     client that echoes meta.page into its own paging state otherwise
+//     carries the bad value forward for the rest of the session.
+//     Authority: paginate.go:252-254, "Meta is the pagination envelope", and
+//     API_DESIGN.md's meta contract, which has no reading under which
+//     "page_size": -5 is a page size.
+//
+// How the oracle knows: the model is the clamp, four lines, written from the
+// doc comment rather than copied from Bind, so it does not reproduce the
+// machinery it judges (ORC-002). The driver calls the real List twice, once
+// with the raw Params and once with the clamped ones, and the check compares
+// the ids and the Meta at that one checkpoint. The histories draw pages and
+// page sizes either side of every boundary the doc comment names, and the
+// four declared states are asserted reached rather than hoped for (ORC-015).
+//
+// Limits. It says nothing about which rows belong on a given page: that is the
+// partition law's job. It says nothing about cursor mode, where page and
+// page_size mean something else and Meta.Mode says so. And it does not claim
+// the behaviour is reachable over HTTP in a scaffolded project today: Bind
+// clamps, and every generated caller goes through Bind. The finding is that
+// the guarantee is documented one layer above where it is implemented.
+package paginate
+
+import (
+	"fmt"
+	"sort"
+	"testing"
+	"time"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+	"pgregory.net/rapid"
+)
+
+// oracleT is what this oracle needs from a test handle: a way to fail, and a
+// way to close the database. oracleT is narrower than *rapid.T and has no
+// Cleanup, so the interface is declared here rather than borrowed. Both
+// *testing.T and *rapid.T satisfy it, which is what lets the fixed half and
+// the random half share one driver and one check.
+type oracleT interface {
+	Fatalf(format string, args ...interface{})
+	Errorf(format string, args ...interface{})
+	Cleanup(func())
+}
+
+type oracleRow struct {
+	ID        string `gorm:"primarykey;size:36"`
+	Name      string
+	Rank      int
+	CreatedAt time.Time
+}
+
+var oracleConfig = Config{
+	Sortable:    map[string]bool{"id": true, "name": true, "rank": true, "created_at": true},
+	DefaultSort: "created_at",
+}
+
+// oracleDB seeds rows with heavy ties in every sortable column, because a
+// clamp that silently changed the page would otherwise be invisible on data
+// where every row sorts uniquely.
+func oracleDB(t oracleT, rows int) *gorm.DB {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	handle, err := db.DB()
+	if err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	// One connection. Every connection to ":memory:" gets its own empty
+	// database, so a second would see no rows at all.
+	handle.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = handle.Close() })
+	if err := db.AutoMigrate(&oracleRow{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	batch := make([]oracleRow, 0, rows)
+	for i := 0; i < rows; i++ {
+		batch = append(batch, oracleRow{
+			ID:        fmt.Sprintf("id-%06d", i),
+			Name:      fmt.Sprintf("name-%02d", i%4),
+			Rank:      i % 3,
+			CreatedAt: base.Add(time.Duration(i%7) * time.Hour),
+		})
+	}
+	if rows > 0 {
+		if err := db.CreateInBatches(batch, 200).Error; err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	return db
+}
+
+// clamped is the model: the invariants as List's doc comment states them,
+// written from that sentence and not from Bind.
+//
+//	page >= 1, 1 <= page_size <= MaxPageSize
+//
+// Out of range falls back to the documented default, which is what Bind does
+// and what a caller reading the comment would expect.
+func clamped(p Params) Params {
+	out := p
+	if out.Page < 1 {
+		out.Page = DefaultPage
+	}
+	if out.PageSize < 1 || out.PageSize > MaxPageSize {
+		out.PageSize = DefaultPageSize
+	}
+	return out
+}
+
+// oracleState names which invariant a drawn Params breaks, so the histories
+// can be shown to reach each one (ORC-015).
+func oracleState(p Params) string {
+	switch {
+	case p.Page < 1 && (p.PageSize < 1 || p.PageSize > MaxPageSize):
+		return "both out of range"
+	case p.Page < 1:
+		return "page out of range"
+	case p.PageSize < 1:
+		return "page size too small"
+	case p.PageSize > MaxPageSize:
+		return "page size too large"
+	}
+	return "in range"
+}
+
+func oracleIDs(res Result[oracleRow]) []string {
+	ids := make([]string, 0, len(res.Data))
+	for _, row := range res.Data {
+		ids = append(ids, row.ID)
+	}
+	return ids
+}
+
+// run is the driver: it calls the real List, and nothing else.
+func run(t oracleT, db *gorm.DB, p Params) Result[oracleRow] {
+	res, err := List[oracleRow](db.Model(&oracleRow{}), p, oracleConfig)
+	if err != nil {
+		t.Fatalf("List(%+v): %v", p, err)
+	}
+	return res
+}
+
+// checkInvariants is laws 1 and 2's check, and the only place either is
+// reported violated.
+func checkInvariants(t oracleT, raw Params, got, want Result[oracleRow], state string) {
+	gotIDs, wantIDs := oracleIDs(got), oracleIDs(want)
+
+	if len(gotIDs) > clamped(raw).PageSize {
+		t.Fatalf("law 1: page=%d page_size=%d (%s) returned %d rows; the page size is capped at %d, so no caller can ask for more",
+			raw.Page, raw.PageSize, state, len(gotIDs), clamped(raw).PageSize)
+	}
+
+	same := len(gotIDs) == len(wantIDs)
+	if same {
+		for i := range gotIDs {
+			if gotIDs[i] != wantIDs[i] {
+				same = false
+				break
+			}
+		}
+	}
+	if !same {
+		t.Fatalf("law 1: page=%d page_size=%d (%s) returned %d rows, and the same call with the invariants applied returned %d; the two have to be the same page",
+			raw.Page, raw.PageSize, state, len(gotIDs), len(wantIDs))
+	}
+
+	if got.Meta.Page != clamped(raw).Page {
+		t.Fatalf("law 2: page=%d (%s) came back as meta.page=%d; a client that carries meta.page forward would page from there for the rest of the session",
+			raw.Page, state, got.Meta.Page)
+	}
+	if got.Meta.PageSize != clamped(raw).PageSize {
+		t.Fatalf("law 2: page_size=%d (%s) came back as meta.page_size=%d, which is not a page size",
+			raw.PageSize, state, got.Meta.PageSize)
+	}
+}
+
+// Law 1 and law 2, as a campaign.
+//
+// The fixed half runs every time, because each of the interesting values is
+// one integer out of the whole range and a seed is not a reliable way to reach
+// it. The random half is what finds the case nobody listed.
+func TestListAppliesTheInvariantsItDocuments(t *testing.T) {
+	fixed := []Params{
+		{Page: 0, PageSize: 10},
+		{Page: -1, PageSize: 10},
+		{Page: -99, PageSize: 10},
+		{Page: 1, PageSize: 0},
+		{Page: 1, PageSize: -1},
+		{Page: 1, PageSize: -5},
+		{Page: 1, PageSize: MaxPageSize},
+		{Page: 1, PageSize: MaxPageSize + 1},
+		{Page: 1, PageSize: 100000},
+		{Page: 0, PageSize: 0},
+		{Page: 1, PageSize: 10},
+	}
+	db := oracleDB(t, 60)
+	for _, raw := range fixed {
+		got := run(t, db, raw)
+		want := run(t, db, clamped(raw))
+		checkInvariants(t, raw, got, want, oracleState(raw))
+	}
+
+	// Declared reach, counted outside rapid.Check because the closure runs
+	// once per generated case and a counter inside it resets every time.
+	reached := map[string]bool{}
+	rapid.Check(t, func(t *rapid.T) {
+		rows := rapid.SampledFrom([]int{0, 1, 13, 60}).Draw(t, "rows")
+		raw := Params{
+			Page:      rapid.IntRange(-4, 8).Draw(t, "page"),
+			PageSize:  rapid.IntRange(-8, MaxPageSize+40).Draw(t, "page_size"),
+			SortBy:    rapid.SampledFrom([]string{"", "name", "rank", "created_at", "id"}).Draw(t, "sort_by"),
+			SortOrder: rapid.SampledFrom([]string{"", "asc", "desc"}).Draw(t, "sort_order"),
+		}
+		state := oracleState(raw)
+		reached[state] = true
+
+		db := oracleDB(t, rows)
+		got := run(t, db, raw)
+		want := run(t, db, clamped(raw))
+		checkInvariants(t, raw, got, want, state)
+	})
+
+	for _, state := range []string{"in range", "page out of range", "page size too small", "page size too large", "both out of range"} {
+		if !reached[state] {
+			t.Errorf("the histories never reached %q, so the law is not established for it", state)
+		}
+	}
+}
+
+// Calibration (ORC-006): the check rejects a deliberately wrong answer.
+//
+// Without this, a check that compared nothing would pass every run and the
+// laws above would be a green light wired to nothing. The wrong answer here is
+// the behaviour the finding describes: no clamp at all, so the raw Params go
+// straight through.
+func TestTheInvariantCheckRejectsAnUnclampedAnswer(t *testing.T) {
+	db := oracleDB(t, 60)
+	raw := Params{Page: 1, PageSize: -5}
+
+	unclamped := Result[oracleRow]{}
+	unclamped.Meta.Page = raw.Page
+	unclamped.Meta.PageSize = raw.PageSize
+	for i := 0; i < 60; i++ {
+		unclamped.Data = append(unclamped.Data, oracleRow{ID: fmt.Sprintf("id-%06d", i)})
+	}
+	want := run(t, db, clamped(raw))
+
+	spy := &oracleSpy{}
+	func() {
+		// The spy panics out of Fatalf, the way Fatalf ends a test, so the
+		// check stops at its first complaint rather than running on with a
+		// value it has already rejected.
+		defer func() {
+			if r := recover(); r != nil {
+				if _, ok := r.(oracleStop); !ok {
+					panic(r)
+				}
+			}
+		}()
+		checkInvariants(spy, raw, unclamped, want, oracleState(raw))
+	}()
+	if !spy.failed {
+		t.Fatal("the check accepted an answer with no clamp applied, so it would accept the bug this oracle exists to catch")
+	}
+	t.Logf("calibrated: the check rejected the unclamped answer with %q", spy.msg)
+}
+
+// oracleSpy stands in for a test handle so a calibration can observe a
+// failure without failing the run.
+type oracleSpy struct {
+	failed bool
+	msg    string
+}
+
+func (s *oracleSpy) Fatalf(format string, args ...interface{}) {
+	s.failed = true
+	s.msg = fmt.Sprintf(format, args...)
+	panic(oracleStop{})
+}
+
+func (s *oracleSpy) Errorf(format string, args ...interface{}) {
+	s.failed = true
+	s.msg = fmt.Sprintf(format, args...)
+}
+
+func (s *oracleSpy) Cleanup(func()) {}
+
+type oracleStop struct{}
+
+// A second formulation of law 1 (ORC-011), asked a different way: the rows a
+// caller can get out of List, for any Params, are a subset of the rows the
+// clamped call returns. Stated over the set rather than the sequence, so it
+// holds even if the two disagreed about order for some reason the first
+// formulation would have blamed on the clamp.
+func TestNoParamsReachMoreRowsThanTheCapAllows(t *testing.T) {
+	db := oracleDB(t, 60)
+	for _, raw := range []Params{
+		{Page: 1, PageSize: -5},
+		{Page: 1, PageSize: 0},
+		{Page: 1, PageSize: 100000},
+		{Page: -3, PageSize: 10},
+	} {
+		got := oracleIDs(run(t, db, raw))
+		if len(got) > MaxPageSize {
+			t.Errorf("page=%d page_size=%d returned %d rows, past the %d cap",
+				raw.Page, raw.PageSize, len(got), MaxPageSize)
+			continue
+		}
+		allowed := map[string]bool{}
+		for _, id := range oracleIDs(run(t, db, clamped(raw))) {
+			allowed[id] = true
+		}
+		var strays []string
+		for _, id := range got {
+			if !allowed[id] {
+				strays = append(strays, id)
+			}
+		}
+		sort.Strings(strays)
+		if len(strays) > 0 {
+			shown := strays
+			if len(shown) > 3 {
+				shown = shown[:3]
+			}
+			t.Errorf("page=%d page_size=%d returned %d rows the clamped call does not, starting %v",
+				raw.Page, raw.PageSize, len(strays), shown)
+		}
+	}
+}

@@ -5,6 +5,11 @@ it is a bug, a failing law that proves it. `grit-oracle` does not fix what it
 finds: the owner column says who does, and nothing here is closed by anybody
 else, because nobody else holds the law.
 
+Two sessions so far. Session 1 is the resource generator's naming; session 2 is
+list pagination, found by running the method against a freshly generated
+project rather than against this repository, and recorded here because the
+project it ran in was a throwaway and the templates it found faults in are not.
+
 Session 1, 2026-12-08. Spot: resource naming, `internal/generate`. Chosen
 because `git log --grep fix` puts `internal/generate/templates.go` and
 `generator.go` in the top ten most-fixed files, and because the plural decides
@@ -281,3 +286,105 @@ against a `--dry-run` before trusting a verdict. And do not edit the repository
 while a run is gathering coverage: gremlins compares the module before and
 after, decides the tests are writing into it, and drops to one mutant at a
 time.
+
+---
+
+# Session 2, 2026-12-08: list pagination
+
+Run against a generated project (`grit new ... --api`, one resource) rather
+than against this repository, because that is where the scaffolded runtime can
+actually be executed. The faults are in the templates, so they are recorded
+here. Both shipped in v3.601.0.
+
+| ID | Finding | Kind | Severity | Owner | Status |
+|---|---|---|---|---|---|
+| OF-007 | `Bind` has no test at all, and both its page-size boundaries are silent off-by-ones | untested behaviour | medium | `api_paginate_test_file.go` | fixed, calibrated, v3.601.0 |
+| OF-006 | `List` does not apply the pagination invariants its own doc comment claims | inconsistency | medium | `api_files.go` | fixed, oracle green, v3.601.0 |
+
+## OF-006: `List` does not apply the invariants it documents
+
+- **Kind:** inconsistency. Two sources disagree about one guarantee.
+- **Authority:** `internal/scaffold/api_files.go:3574`, the doc comment on
+  `List`: "Invariants enforced: page >= 1, 1 <= page_size <= MaxPageSize". The
+  clamp was in `Bind` only; `List` began at `api_files.go:3725` and normalised
+  `sort_by` and `sort_order` but never `Page` or `PageSize`.
+- **Smallest case:** `List(q, Params{Page: 1, PageSize: -5}, cfg)` on 60 rows
+  returns all 60 and reports `"page_size": -5`. A negative `LIMIT` means no
+  limit, so the cap was absent rather than exceeded.
+- **The probe, on 60 rows:** 6 of 9 inputs in the class, 2 of those 6 return
+  the whole table. `page=0` and `page=-3` reach the database as a negative
+  `OFFSET`, which SQLite reads as zero and another engine may reject, so the
+  same call is a first page on one database and an error on another.
+- **Reachability, stated plainly:** not reachable over HTTP in a scaffolded
+  project. `Bind` clamps and every generated caller goes through it, which is
+  why it survived. It becomes reachable at the first hand-written handler,
+  job, export or seeder that builds `Params` itself, which the exported fields
+  and the `With` method both invite.
+- **Why the tests missed it:** each side was tested and the pair was not. The
+  clamp is tested where it lives, against `Bind`, with an HTTP request;
+  `paginate_test.go` drives `List` through well-formed `Params` throughout.
+- **Fix:** the clamp moved into `List`, the layer every path crosses, cursor
+  mode included. `Bind` keeps its copy because it answers before a `Params`
+  exists. Verified first that the five generated batch constants above
+  `MaxPageSize` do not reach `List`: they use raw GORM, and the autoban sweep
+  sends `page_size` to Sentinel over HTTP.
+- **RED, then GREEN:** red on unchanged code at `law 2: page=0 came back as
+  meta.page=0` and at two inputs returning 40 rows the clamped call does not;
+  green in a freshly generated project with all five declared states reached.
+  Removing the clamp again fails both the oracle and the shipped test.
+
+## OF-007: the function that did the clamping had no test
+
+- **Kind:** untested behaviour, found by the gap check.
+- **Class:** `Bind` is the only enforcement point for every HTTP request a
+  generated project serves, and `api_paginate_test_file.go` shipped no test
+  for it. Mutating `pageSize < 1` to `<= 1`, and `pageSize > MaxPageSize` to
+  `>=`, changed nothing any test noticed.
+- **Why it matters:** both are off-by-one mistakes a reader could make on that
+  line, and both are silent. `?page_size=1` becomes a twenty-row page, and
+  `?page_size=100`, the documented maximum, becomes a twenty-row page. The
+  caller asking for the maximum notices last, because twenty rows still look
+  like a page.
+- **Why the boundary values are the point:** testing 0 and 101 leaves both
+  mutations alive. 1 and `MaxPageSize` are the only inputs that separate the
+  two versions, and they are exactly the pair nobody writes by hand.
+- **Fix and calibration:** `TestBindClampsPageAndPageSizeAtTheBoundaries`,
+  twelve cases. Both mutants were then reapplied by hand and both now fail,
+  with `?page_size=1 gave page_size 20, want 1` and `?page_size=100 gave
+  page_size 20, want 100`.
+
+## What probed clean, and the gap check
+
+Four properties held and are recorded so nobody re-checks them. Pagination is
+a partition: 32 of 32 configurations, 50 and 1,200 rows, four sort columns,
+page sizes 1 to 100, with only four distinct names so the sort column is
+almost all ties, each row returned exactly once. The deep-page deferred join
+agrees with a plain offset either side of `deepPageOffset`, 9 of 9. Cursor
+mode agrees with offset mode, 120 of 120, same order. A nullable sort column
+still partitions, 6 of 6, both directions. `?skip_total=1` over-estimates
+`has_more` on an exactly-full last page and that is not a finding: the
+template states the trade-off in advance.
+
+One probe failed and the probe was wrong, not the code: cursor mode needs
+`Config.CursorMode`, which I had not set. Recorded because the method says the
+model is the first suspect on a red run, and this is the second time in two
+sessions it was.
+
+The gap check ran 137 mutants over the generated `paginate.go`: 79 killed, 42
+survived, 56 not covered, 16 not viable, 65% efficacy. **That number is the
+whole package and needs splitting.** All six mutants on the code the laws own
+were killed. Three survivors sat on `Bind`, two of which became OF-007. The
+third, `page < 1` becoming `page <= 1`, is undecidable because `DefaultPage`
+is 1, so both versions are the same function; confirmed by applying it and
+running the package green. Nothing to delete there, unlike the `-ss` case in
+session 1, because the comparison is load-bearing for page 0. The remaining 39
+survivors are in the search-clause builder, cursor encoding, insights
+bucketing and the date filters, outside both laws, and are not claimed as
+findings: a survivor is a question, not a bug.
+
+**An open decision.** The guards that ship are plain table tests, because
+adding `pgregory.net/rapid` to every scaffolded `go.mod` is a dependency
+decision and not one to take by writing an import. The rapid oracle for these
+laws exists and was the thing that found OF-006, but it lives only in the
+throwaway project. If property-based oracles are to be a part of what a Grit
+project ships, that needs deciding on purpose.
