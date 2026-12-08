@@ -12,10 +12,12 @@ func apiPaginateTestGo() string {
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -609,6 +611,122 @@ func TestDeepPageDefersWithTheCountCacheInstalled(t *testing.T) {
 			t.Fatalf("run %d took a plain OFFSET rather than the deferred join, "+
 				"so a deep page is slow on every view after the first: %q", i, walk)
 		}
+	}
+}
+
+// List applies the invariants its doc comment claims, and not only when the
+// Params came from Bind.
+//
+// Bind clamps page and page size out of the query string, and that used to be
+// the only copy, while List's comment claimed them as its own. Nothing
+// generated noticed, because everything generated goes through Bind. Anything
+// hand-written that builds Params itself got no clamp: a negative PageSize is
+// a negative LIMIT, which means no limit, so the whole table came back in one
+// response, and a page below 1 reached the database as a negative OFFSET.
+//
+// Asserted through List rather than through Bind, because Bind was never the
+// side that was wrong.
+func TestListClampsPageAndPageSizeWhateverTheCaller(t *testing.T) {
+	db := newDB(t)
+	seed(t, db, 60)
+	cfg := Config{Sortable: map[string]bool{"id": true}, DefaultSort: "id"}
+
+	cases := []struct {
+		name     string
+		in       Params
+		wantPage int
+		wantSize int
+	}{
+		{"a good page is left alone", Params{Page: 2, PageSize: 10}, 2, 10},
+		{"page zero", Params{Page: 0, PageSize: 10}, DefaultPage, 10},
+		{"a negative page", Params{Page: -3, PageSize: 10}, DefaultPage, 10},
+		{"page size zero", Params{Page: 1, PageSize: 0}, 1, DefaultPageSize},
+		{"a negative page size", Params{Page: 1, PageSize: -5}, 1, DefaultPageSize},
+		{"the cap itself is allowed", Params{Page: 1, PageSize: MaxPageSize}, 1, MaxPageSize},
+		{"one past the cap", Params{Page: 1, PageSize: MaxPageSize + 1}, 1, DefaultPageSize},
+		{"far past the cap", Params{Page: 1, PageSize: 100000}, 1, DefaultPageSize},
+		{"both wrong at once", Params{Page: 0, PageSize: -1}, DefaultPage, DefaultPageSize},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := List[widget](db.Model(&widget{}), tc.in, cfg)
+			if err != nil {
+				t.Fatalf("list: %v", err)
+			}
+			if res.Meta.Page != tc.wantPage {
+				t.Errorf("page %d came back as meta.page %d, want %d; a client that carries meta.page forward would page from there for the rest of the session",
+					tc.in.Page, res.Meta.Page, tc.wantPage)
+			}
+			if res.Meta.PageSize != tc.wantSize {
+				t.Errorf("page_size %d came back as meta.page_size %d, want %d",
+					tc.in.PageSize, res.Meta.PageSize, tc.wantSize)
+			}
+			if len(res.Data) > tc.wantSize {
+				t.Errorf("page_size %d returned %d rows, past the %d it is capped to; a negative or huge page size is the whole table in one response",
+					tc.in.PageSize, len(res.Data), tc.wantSize)
+			}
+		})
+	}
+}
+
+// bindQuery runs Bind over a query string, the way a request would.
+func bindQuery(t *testing.T, query string) Params {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("GET", "/?"+query, nil)
+	return Bind(c)
+}
+
+// Bind clamps page and page size, at the boundaries and not only past them.
+//
+// Bind had no test at all until v3.601.0, which a gap check found: mutating
+// its "page_size < 1" to "page_size <= 1" and its "page_size > MaxPageSize" to
+// ">= MaxPageSize" changed nothing any test noticed. Both are off-by-one
+// mistakes a reader could make, and both are silent: the first turns
+// ?page_size=1 into a twenty-row page, and the second turns ?page_size=100,
+// the documented maximum, into a twenty-row page. A caller asking for the
+// maximum is exactly the caller who would notice last, because twenty rows
+// still look like a page.
+//
+// The boundary values are the point. Testing 0 and 101 alone leaves both
+// mutations alive, because 1 and MaxPageSize are the only inputs that tell
+// the two versions apart.
+func TestBindClampsPageAndPageSizeAtTheBoundaries(t *testing.T) {
+	cases := []struct {
+		query    string
+		wantPage int
+		wantSize int
+	}{
+		{"", DefaultPage, DefaultPageSize},
+		{"page=2&page_size=10", 2, 10},
+		{"page_size=1", DefaultPage, 1},
+		{"page_size=0", DefaultPage, DefaultPageSize},
+		{"page_size=-1", DefaultPage, DefaultPageSize},
+		{fmt.Sprintf("page_size=%d", MaxPageSize), DefaultPage, MaxPageSize},
+		{fmt.Sprintf("page_size=%d", MaxPageSize-1), DefaultPage, MaxPageSize - 1},
+		{fmt.Sprintf("page_size=%d", MaxPageSize+1), DefaultPage, DefaultPageSize},
+		{"page=1", 1, DefaultPageSize},
+		{"page=0", DefaultPage, DefaultPageSize},
+		{"page=-7", DefaultPage, DefaultPageSize},
+		{"page=abc&page_size=xyz", DefaultPage, DefaultPageSize},
+	}
+
+	for _, tc := range cases {
+		name := tc.query
+		if name == "" {
+			name = "no query at all"
+		}
+		t.Run(name, func(t *testing.T) {
+			got := bindQuery(t, tc.query)
+			if got.Page != tc.wantPage {
+				t.Errorf("?%s gave page %d, want %d", tc.query, got.Page, tc.wantPage)
+			}
+			if got.PageSize != tc.wantSize {
+				t.Errorf("?%s gave page_size %d, want %d", tc.query, got.PageSize, tc.wantSize)
+			}
+		})
 	}
 }
 `

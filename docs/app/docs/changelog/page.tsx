@@ -91,6 +91,91 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.601.0 */}
+            <div className="mb-12" id="v3.601.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.601.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 8, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A page size of minus five returned the whole table</h3>
+
+                <p>
+                  <code>paginate.List</code> carries a doc comment that says
+                  &ldquo;Invariants enforced: page &gt;= 1, 1 &lt;= page_size
+                  &lt;= MaxPageSize&rdquo;. It did not enforce them. The
+                  clamping lived one layer up, in <code>Bind</code>, which only
+                  ever sees an HTTP query string.
+                </p>
+                <p>
+                  Everything the generator writes goes through{' '}
+                  <code>Bind</code>, so the two could not disagree anywhere a
+                  generated project would notice, and that is why this survived.
+                  It disagreed for anything hand-written. A handler, a job, an
+                  export or a seeder that builds <code>Params</code> itself,
+                  which the exported fields and the <code>With</code> method
+                  both invite, got no clamp at all. A negative{' '}
+                  <code>PageSize</code> is a negative <code>LIMIT</code>, which
+                  means no limit, so the cap was not exceeded but absent and the
+                  whole table came back in one response. A page below 1 reached
+                  the database as a negative <code>OFFSET</code>, which SQLite
+                  reads as zero and another engine is entitled to reject, so the
+                  same call was a first page on one database and an error on
+                  another. And the envelope echoed the value back, so a client
+                  that carries <code>meta.page</code> into its own paging state
+                  paged from <code>-3</code> for the rest of the session, with{' '}
+                  <code>&quot;pages&quot;: 0</code> sitting beside{' '}
+                  <code>&quot;total&quot;: 60</code>.
+                </p>
+                <p>
+                  The clamp is now in <code>List</code>, which is the layer every
+                  path crosses, cursor mode included. <code>Bind</code> keeps
+                  its own copy, because it has to answer before a{' '}
+                  <code>Params</code> exists. Nothing that was working gets
+                  smaller: the five batch sizes in a generated project that sit
+                  above the cap all use raw GORM rather than this function, and
+                  that was checked before the clamp went in rather than after.
+                </p>
+
+                <h3>And the function that did the clamping had no test</h3>
+
+                <p>
+                  <code>Bind</code> is the only enforcement point for every HTTP
+                  request in the project and shipped with no test of its own.
+                  Changing <code>page_size &lt; 1</code> to{' '}
+                  <code>&lt;= 1</code>, or <code>page_size &gt; MaxPageSize</code>{' '}
+                  to <code>&gt;=</code>, broke nothing that any test noticed.
+                  Both are off-by-one mistakes a reader could make while editing
+                  that line, and both are silent: the first turns{' '}
+                  <code>?page_size=1</code> into a twenty-row page, and the
+                  second turns <code>?page_size=100</code>, the documented
+                  maximum, into a twenty-row page. Asking for the maximum is the
+                  request that notices last, because twenty rows still look like
+                  a page.
+                </p>
+                <p>
+                  The boundary values are the whole point. Testing 0 and 101
+                  leaves both mistakes undetected, because 1 and the cap itself
+                  are the only inputs that tell the two versions apart, and they
+                  are exactly the pair nobody writes by hand. Both are covered
+                  now, along with ten other cases, in the{' '}
+                  <code>paginate_test.go</code> every project gets.
+                </p>
+                <p>
+                  Both were found by running Grit&apos;s own oracle method
+                  against a freshly generated project: state what a function
+                  promises, check it against an independent model over generated
+                  inputs, then mutate the code and see what no test noticed. Four
+                  other pagination properties were probed and held, including the
+                  one that matters most, that walking every page returns each row
+                  exactly once with a sort column that is almost all ties.
+                </p>
+              </div>
+            </div>
+
             {/* v3.600.0 */}
             <div className="mb-12" id="v3.600.0">
               <div className="flex items-center gap-3 mb-4">

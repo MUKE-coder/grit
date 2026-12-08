@@ -23,6 +23,25 @@ Also worth knowing:
 ---
 
 
+## v3.601.0 - December 8, 2026
+
+### A page size of minus five returned the whole table
+
+`paginate.List` carries a doc comment that says &ldquo;Invariants enforced: page >= 1, 1 <= page_size <= MaxPageSize&rdquo;. It did not enforce them. The clamping lived one layer up, in `Bind`, which only ever sees an HTTP query string.
+
+Everything the generator writes goes through `Bind`, so the two could not disagree anywhere a generated project would notice, and that is why this survived. It disagreed for anything hand-written. A handler, a job, an export or a seeder that builds `Params` itself, which the exported fields and the `With` method both invite, got no clamp at all. A negative `PageSize` is a negative `LIMIT`, which means no limit, so the cap was not exceeded but absent and the whole table came back in one response. A page below 1 reached the database as a negative `OFFSET`, which SQLite reads as zero and another engine is entitled to reject, so the same call was a first page on one database and an error on another. And the envelope echoed the value back, so a client that carries `meta.page` into its own paging state paged from `-3` for the rest of the session, with `"pages": 0` sitting beside `"total": 60`.
+
+The clamp is now in `List`, which is the layer every path crosses, cursor mode included. `Bind` keeps its own copy, because it has to answer before a `Params` exists. Nothing that was working gets smaller: the five batch sizes in a generated project that sit above the cap all use raw GORM rather than this function, and that was checked before the clamp went in rather than after.
+
+### And the function that did the clamping had no test
+
+`Bind` is the only enforcement point for every HTTP request in the project and shipped with no test of its own. Changing `page_size < 1` to `<= 1`, or `page_size > MaxPageSize` to `>=`, broke nothing that any test noticed. Both are off-by-one mistakes a reader could make while editing that line, and both are silent: the first turns `?page_size=1` into a twenty-row page, and the second turns `?page_size=100`, the documented maximum, into a twenty-row page. Asking for the maximum is the request that notices last, because twenty rows still look like a page.
+
+The boundary values are the whole point. Testing 0 and 101 leaves both mistakes undetected, because 1 and the cap itself are the only inputs that tell the two versions apart, and they are exactly the pair nobody writes by hand. Both are covered now, along with ten other cases, in the `paginate_test.go` every project gets.
+
+Both were found by running Grit's own oracle method against a freshly generated project: state what a function promises, check it against an independent model over generated inputs, then mutate the code and see what no test noticed. Four other pagination properties were probed and held, including the one that matters most, that walking every page returns each row exactly once with a sort column that is almost all ties.
+
+
 ## v3.600.0 - December 8, 2026
 
 ### A four-day red build, which was the test and not the code

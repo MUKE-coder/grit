@@ -3723,6 +3723,35 @@ func fetchPage[T any](query *gorm.DB, dest *[]T, offset, limit int, sortBy, sort
 }
 
 func List[T any](query *gorm.DB, p Params, cfg Config) (Result[T], error) {
+	// Normalize page and page size.
+	//
+	// Bind does this too, from the query string, and until v3.601.0 that was
+	// the only copy. The doc comment above claims these invariants as List's
+	// own while the enforcement lived one layer up, in the only caller that
+	// parses HTTP, so the two could not disagree anywhere a generated project
+	// would notice: every generated caller goes through Bind.
+	//
+	// It disagreed for anything hand-written. A handler, a job, an export or a
+	// seeder that builds Params itself, which the exported fields and the With
+	// method both invite, got no clamp. A negative PageSize is a negative
+	// LIMIT, which means no limit, so the whole table came back in one
+	// response and the cap MaxPageSize exists to hold was not exceeded but
+	// absent. A Page below 1 reached the database as a negative OFFSET, which
+	// SQLite reads as zero and another engine is entitled to reject, so the
+	// same call was a first page here and an error there. And Meta echoed the
+	// value back, so a client carrying meta.page into its own paging state
+	// paged from -3 for the rest of the session.
+	//
+	// This is the layer every path crosses, including the cursor one, so this
+	// is where it belongs. Bind keeps its own copy because it has to answer
+	// before a Params exists.
+	if p.Page < 1 {
+		p.Page = DefaultPage
+	}
+	if p.PageSize < 1 || p.PageSize > MaxPageSize {
+		p.PageSize = DefaultPageSize
+	}
+
 	// Normalize sort_by against the whitelist.
 	sortBy := p.SortBy
 	if sortBy == "" || !cfg.Sortable[sortBy] {
