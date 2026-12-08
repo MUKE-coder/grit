@@ -23,6 +23,31 @@ Also worth knowing:
 ---
 
 
+## v3.607.0 - December 8, 2026
+
+### Ask your own application a question
+
+`POST /api/v1/ai/ask`. Somebody types a question in their own words, the model calls this application{"'"}s tools, and the answer comes back with the tool output beside it so a client can draw the table or the figure rather than trusting a sentence.
+
+It shares the MCP tool layer rather than growing one of its own, which is the whole reason the assistant is a short file. Same tools, same dispatch through the router, same permissions. An outside agent and a colleague typing a question are two callers of one thing, and as two things they would drift: a tool added for the assistant would be invisible to agents, a permission fixed for agents would still be wrong here.
+
+Its switches are its own. `ASSISTANT_ENABLED` and{" "} `ASSISTANT_WRITES` sit beside the MCP pair rather than reusing them, because letting your own team ask is a different decision from letting an outside agent connect, and letting either one change something is a third.
+
+### The rule the system prompt is there to enforce
+
+Never state a figure, a name, a date or a status that did not come from a tool in this conversation. Not an estimate, not a recollection, not an example.
+
+That is not a stylistic preference. A model asked how many orders are overdue will produce a number whether or not it knows one, and a plausible wrong number in a business tool is worse than a refusal, because nobody checks it. The loop is capped at six steps for the same reason in a different currency: an agent with no cap bills you while it goes in circles, and an answer cut short says so rather than passing itself off as complete.
+
+### Tested without a model
+
+Tool calling is new in `internal/ai`, which until now sent a prompt and read a string. A conversation that calls tools needs two shapes a plain message cannot express: an assistant turn that asked for a tool instead of answering, and the result of running one, matched back by its call id.
+
+Getting that wrong is the commonest way this breaks, and it breaks quietly, so the loop was verified against a stand-in gateway that asks for a tool on its first turn and answers on its second. What the application sent was then read back: a first call carrying system and user with nine tools offered, a second carrying system, user, assistant and tool, with the result matched to the id the model asked with and four kilobytes of real rows in it. Nine tools rather than fifteen, because writes were off.
+
+The live model round trip is the one thing not verified here, for want of a gateway key.
+
+
 ## v3.606.0 - December 8, 2026
 
 ### Connecting an agent is a screen

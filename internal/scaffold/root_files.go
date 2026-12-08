@@ -222,6 +222,8 @@ OAUTH_NATIVE_REDIRECTS=`+opts.ProjectName+`://callback
 MCP_ENABLED=false
 MCP_WRITE_ENABLED=false
 MCP_INSTRUCTIONS=
+ASSISTANT_ENABLED=false
+ASSISTANT_WRITES=false
 
 # ─── Sign-in protection ───────────────────────────────────────────────
 LOGIN_MAX_ATTEMPTS=10

@@ -1344,6 +1344,18 @@ const SETTINGS: EnvSetting[] = [
     doc: "Whether the create, update and delete tools are offered. A second decision on purpose: reading your data through an agent and letting one change it are different risks. With this off, the write tools are not listed and are refused by name if asked for.",
   },
   {
+    key: "ASSISTANT_ENABLED",
+    section: "The running app as an MCP server",
+    value: "false",
+    doc: "Whether the people who already use this application can ask it questions in their own words, at POST /api/v1/ai/ask. It shares the MCP tool layer, so it reaches exactly what the person asking reaches, and it needs AI_GATEWAY_API_KEY set. Separate from MCP_ENABLED because letting your own team ask is a different decision from letting an outside agent connect.",
+  },
+  {
+    key: "ASSISTANT_WRITES",
+    section: "The running app as an MCP server",
+    value: "false",
+    doc: "Whether the assistant may change anything, as opposed to reading. Separate from MCP_WRITE_ENABLED, so an outside agent and your own team can be trusted differently.",
+  },
+  {
     key: "MCP_INSTRUCTIONS",
     section: "The running app as an MCP server",
     value: "",

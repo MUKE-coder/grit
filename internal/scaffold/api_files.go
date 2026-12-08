@@ -146,6 +146,12 @@ func writeAPIFiles(root string, opts Options) error {
 		filepath.Join(apiRoot, "internal", "mcp", "describe.go"):  apiMCPDescribeGo(),
 		filepath.Join(apiRoot, "internal", "mcp", "skills.go"):    apiMCPSkillsGo(),
 		filepath.Join(apiRoot, "internal", "mcp", "catalogue.go"): apiMCPCatalogueGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "exports.go"):   apiMCPExportsGo(),
+		// The in-app assistant, which shares the MCP tool layer rather than
+		// growing one of its own.
+		filepath.Join(apiRoot, "internal", "ai", "tools.go"):                 apiAIToolsGo(),
+		filepath.Join(apiRoot, "internal", "assistant", "assistant.go"):      apiAssistantGo(module),
+		filepath.Join(apiRoot, "internal", "handlers", "assistant.go"):       apiAssistantHandlerGo(module),
 		filepath.Join(apiRoot, "internal", "routes", "apidocs.go"):   apiDocsRoutesGo(),
 		filepath.Join(apiRoot, ".air.toml"):                          airConfig(opts),
 		// Test files — give the generated API a working test suite out of the box
@@ -1075,6 +1081,11 @@ type Config struct {
 	MCPEnabled      bool
 	MCPWriteEnabled bool
 	MCPInstructions string
+	// The in-app assistant. Separate from the MCP switches: letting the
+	// people who already use this app ask it questions is a different
+	// decision from letting an outside agent connect.
+	AssistantEnabled bool
+	AssistantWrites  bool
 	SentinelEnabled        bool
 	SentinelUsername       string
 	SentinelPassword       string
@@ -1227,6 +1238,8 @@ func Load() (*Config, error) {
 		MCPEnabled:             getEnv("MCP_ENABLED", "false") == "true",
 		MCPWriteEnabled:        getEnv("MCP_WRITE_ENABLED", "false") == "true",
 		MCPInstructions:        getEnv("MCP_INSTRUCTIONS", ""),
+		AssistantEnabled:       getEnv("ASSISTANT_ENABLED", "false") == "true",
+		AssistantWrites:        getEnv("ASSISTANT_WRITES", "false") == "true",
 		SentinelEnabled:        getEnv("SENTINEL_ENABLED", "true") == "true",
 		SentinelUsername:       getEnv("SENTINEL_USERNAME", "admin"),
 		SentinelPassword:       getEnv("SENTINEL_PASSWORD", "sentinel"),
@@ -8314,6 +8327,7 @@ import (
 	"` + "{{MODULE}}" + `/internal/events"
 	"` + "{{MODULE}}" + `/internal/health"
 	"` + "{{MODULE}}" + `/internal/llms"
+	"` + "{{MODULE}}" + `/internal/assistant"
 	"` + "{{MODULE}}" + `/internal/mcp"
 	"` + "{{MODULE}}" + `/internal/saga"
 	"` + "{{MODULE}}" + `/internal/sagas"
@@ -8991,6 +9005,7 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	// screen reads, on the admin one. Declared here because those two groups
 	// are built hundreds of lines apart and both need it.
 	var mcpServer *mcp.Server
+	var assistantHandler *handlers.AssistantHandler
 	if cfg.MCPEnabled {
 		mcpServer = mcp.New(r, cfg.AppName, APIVersion, cfg.MCPInstructions, cfg.MCPWriteEnabled)
 
@@ -9011,6 +9026,17 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 			Description: "Blog posts, published and draft.",
 			Sample:      func() interface{} { return &models.Blog{} },
 		})
+
+		// The in-app assistant, on the same tools with its own write switch.
+		// A second mcp.Server rather than a flag on the first, because the
+		// two surfaces answer to different decisions: an outside agent and a
+		// colleague typing a question are not the same risk.
+		if cfg.AssistantEnabled && svc.AI != nil {
+			toolsForAssistant := mcp.New(r, cfg.AppName, APIVersion, cfg.MCPInstructions, cfg.AssistantWrites)
+			assistantHandler = &handlers.AssistantHandler{
+				Assistant: assistant.New(svc.AI, toolsForAssistant, cfg.AppName, cfg.MCPInstructions),
+			}
+		}
 	}
 
 	protected := v1.Group("")
@@ -9031,6 +9057,11 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		// path to keep in step with this one.
 		if mcpServer != nil {
 			protected.POST("/mcp", mcpServer.Handle)
+		}
+		// Ask a question in your own words. Runs as the caller, so it reaches
+		// exactly what they reach and nothing else.
+		if assistantHandler != nil {
+			protected.POST("/ai/ask", assistantHandler.Ask)
 		}
 		protected.GET("/auth/me", authHandler.Me)
 		// The caller's own permissions, for the frontend's can() helper and nav gating. Any
