@@ -23,6 +23,19 @@ Also worth knowing:
 ---
 
 
+## v3.600.0 - December 8, 2026
+
+### A four-day red build, which was the test and not the code
+
+Nothing changes in a generated project in this release. It is here because the end-to-end suite that stands a real multi-tenant app up on Postgres had been failing since 4 December, on two assertions describing how tenancy worked before v3.595.0, and a red build nobody reads is worse than no build at all.
+
+v3.595.0 split one 404 into two. Naming an organisation you do not belong to is still a 404 either way, because a 403 confirms the organisation exists and lets tenant ids be enumerated one request at a time. But an id the client saved and an id named in a route mean opposite things: the first is a choice that has gone stale, and the second is a record that is not there. A client that could not tell them apart kept sending the dead id, so every request it made answered 404 including `/auth/me`, and the app stayed bricked until somebody cleared browser storage by hand. A header now answers `ORGANIZATION_SCOPE_STALE` and a route answers `NOT_FOUND`.
+
+The same release stopped treating &ldquo;you belong to two organisations and named neither&rdquo; as an error, because requiring the client to remember a choice is what caused the bricking. The server picks: most recently used membership, falling back to the oldest, so two identical requests never land in different places.
+
+Both of those were right and both tests were stale. The tests now check both sides of the code split rather than one, and send the unnamed request twice and compare the answers, because asserting only the status code would not notice the server choosing differently each time, which is the failure that looks like the data moved. Checking one half of a pair is exactly how a test drifts from the code it guards for four days without anybody reading it.
+
+
 ## v3.599.0 - December 8, 2026
 
 ### Two resources can no longer claim one plural

@@ -91,6 +91,61 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.600.0 */}
+            <div className="mb-12" id="v3.600.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.600.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 8, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A four-day red build, which was the test and not the code</h3>
+
+                <p>
+                  Nothing changes in a generated project in this release. It is
+                  here because the end-to-end suite that stands a real
+                  multi-tenant app up on Postgres had been failing since 4
+                  December, on two assertions describing how tenancy worked
+                  before v3.595.0, and a red build nobody reads is worse than
+                  no build at all.
+                </p>
+                <p>
+                  v3.595.0 split one 404 into two. Naming an organisation you
+                  do not belong to is still a 404 either way, because a 403
+                  confirms the organisation exists and lets tenant ids be
+                  enumerated one request at a time. But an id the client saved
+                  and an id named in a route mean opposite things: the first is
+                  a choice that has gone stale, and the second is a record that
+                  is not there. A client that could not tell them apart kept
+                  sending the dead id, so every request it made answered 404
+                  including <code>/auth/me</code>, and the app stayed bricked
+                  until somebody cleared browser storage by hand. A header now
+                  answers <code>ORGANIZATION_SCOPE_STALE</code> and a route
+                  answers <code>NOT_FOUND</code>.
+                </p>
+                <p>
+                  The same release stopped treating &ldquo;you belong to two
+                  organisations and named neither&rdquo; as an error, because
+                  requiring the client to remember a choice is what caused the
+                  bricking. The server picks: most recently used membership,
+                  falling back to the oldest, so two identical requests never
+                  land in different places.
+                </p>
+                <p>
+                  Both of those were right and both tests were stale. The tests
+                  now check both sides of the code split rather than one, and
+                  send the unnamed request twice and compare the answers,
+                  because asserting only the status code would not notice the
+                  server choosing differently each time, which is the failure
+                  that looks like the data moved. Checking one half of a pair is
+                  exactly how a test drifts from the code it guards for four
+                  days without anybody reading it.
+                </p>
+              </div>
+            </div>
+
             {/* v3.599.0 */}
             <div className="mb-12" id="v3.599.0">
               <div className="flex items-center gap-3 mb-4">
