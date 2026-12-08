@@ -139,7 +139,7 @@ export default function AccountLayout({
               {/* grit:app-header */}
               <Link
                 href="/"
-                className="hidden text-sm text-text-secondary transition-colors hover:text-foreground sm:block"
+                className="hidden rounded-lg px-2 py-1.5 text-sm text-text-secondary transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:block"
               >
                 Back to site
               </Link>

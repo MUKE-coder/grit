@@ -216,7 +216,7 @@ function LoginForm() {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-sm"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded px-2 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--auth-primary)]/40"
               style={{ color: "var(--auth-muted)" }}
             >
               {showPassword ? "Hide" : "Show"}
@@ -347,7 +347,7 @@ export default function RegisterPage() {
               value={firstName}
               onChange={(e) => setFirstName(e.target.value)}
               className={inputOk}
-              placeholder="Jane"
+              placeholder="Ada"
               required
             />
           </div>
@@ -361,7 +361,7 @@ export default function RegisterPage() {
               value={lastName}
               onChange={(e) => setLastName(e.target.value)}
               className={inputOk}
-              placeholder="Doe"
+              placeholder="Lovelace"
               required
             />
           </div>
@@ -428,6 +428,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/api-core";
 import { AuthShell } from "@/components/auth/AuthShell";
+import { AuthDone } from "@/components/auth/AuthDone";
 import { PasswordStrength } from "@/components/password-strength";
 
 const inputBase =
@@ -496,12 +497,18 @@ function ResetPasswordForm() {
       title={done ? "Password updated" : "Choose a new password"}
       subtitle={
         done
-          ? "You have been signed out everywhere. Redirecting you to sign in..."
+          ? "You have been signed out everywhere, on every device."
           : "Pick something at least 8 characters long. This also signs you out of every device."
       }
       errorMessage={error}
       showSocial={false}
     >
+      {done && (
+        <AuthDone kind="done">
+          <p>Taking you to sign in. Use your new password there.</p>
+        </AuthDone>
+      )}
+
       {!done && (
         <form onSubmit={onSubmit} className="space-y-5">
           <div className="space-y-2">
@@ -570,6 +577,7 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/api-core";
 import { AuthShell } from "@/components/auth/AuthShell";
+import { AuthDone } from "@/components/auth/AuthDone";
 
 const inputBase =
   "w-full rounded-[var(--auth-radius)] border bg-[var(--auth-card)] px-4 py-3 text-[var(--auth-fg)] placeholder:text-[var(--auth-muted)] focus:outline-none focus:ring-2 transition-colors";
@@ -607,6 +615,22 @@ export default function ForgotPasswordPage() {
       errorMessage={error}
       showSocial={false}
     >
+      {submitted && (
+        <AuthDone address={email}>
+          <p>It should arrive within a minute. Look in your spam folder if it does not.</p>
+          <p className="mt-2">
+            Wrong address?{" "}
+            <button
+              type="button"
+              onClick={() => setSubmitted(false)}
+              className="rounded font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            >
+              Try a different one
+            </button>
+          </p>
+        </AuthDone>
+      )}
+
       {!submitted && (
         <form onSubmit={onSubmit} className="space-y-5">
           <div className="space-y-2">

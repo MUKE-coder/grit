@@ -149,7 +149,7 @@ export default async function HomePage() {
             </div>
             <Link
               href="/blog"
-              className="text-sm text-accent hover:text-accent-hover transition-colors font-medium flex items-center gap-1"
+              className="-mr-2 flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-accent transition-colors hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
             >
               View all <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -842,7 +842,7 @@ func landingHeroCTAs(opts Options) string {
             {/* grit:home:blog-cta-start */}
             <Link
               href="/blog"
-              className="rounded text-sm font-medium text-text-secondary underline-offset-4 transition-colors hover:text-foreground hover:underline"
+              className="rounded-lg px-4 py-3 text-sm font-medium text-text-secondary underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
             >
               Read the Blog
             </Link>

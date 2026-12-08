@@ -27,6 +27,18 @@ func writeAgentSkillsFiles(root string, opts Options) error {
 		// AGENTS.md. One import keeps them from drifting apart.
 		filepath.Join(root, "CLAUDE.md"): "@AGENTS.md\n",
 	}
+
+	// The visual contract. Only where there is something to look at: an
+	// API-only project has no page to measure.
+	//
+	// In this map rather than a framework-owned one because the loop below
+	// skips a file that already exists, which is the behaviour this needs.
+	// DESIGN.md holds the project's own decisions once somebody has made
+	// them, and a refresh that overwrote them would throw away the thing
+	// the document is for.
+	if !opts.APIOnly {
+		files[filepath.Join(root, "DESIGN.md")] = designContractMD(opts)
+	}
 	for name, body := range agentSkills(opts, layout) {
 		files[filepath.Join(root, ".agents", "skills", name, "SKILL.md")] = body
 	}

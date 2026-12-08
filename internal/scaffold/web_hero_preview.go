@@ -76,7 +76,7 @@ export function HeroPreview() {
           rather than floating above it. Decorative, and behind everything. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -inset-x-12 -top-6 bottom-0 -z-10 rounded-[2rem] bg-[radial-gradient(60%_60%_at_50%_0%,var(--color-accent)/8%,transparent_75%)]"
+        className="pointer-events-none absolute -inset-x-12 -top-6 bottom-0 -z-10 bg-[radial-gradient(60%_60%_at_50%_0%,var(--color-accent)/8%,transparent_75%)]"
       />
 
       <div className="grit-hero-preview overflow-hidden rounded-2xl border border-border bg-background shadow-[0_24px_60px_-28px_rgb(0_0_0/0.35)]">
@@ -92,7 +92,7 @@ export function HeroPreview() {
               ` + opts.ProjectName + `
             </span>
           </div>
-          <span className="rounded-full border border-border px-2.5 py-1 text-[0.6875rem] font-medium text-text-muted">
+          <span className="rounded-full border border-border px-2.5 py-1 text-xs font-semibold text-text-muted">
             Preview
           </span>
         </div>
@@ -127,7 +127,7 @@ export function HeroPreview() {
                   className="rounded-xl border border-border bg-background p-3.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-text-secondary">
+                    <span className="text-xs font-semibold text-text-secondary">
                       {reading.label}
                     </span>
                     <span

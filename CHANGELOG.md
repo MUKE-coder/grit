@@ -23,6 +23,39 @@ Also worth knowing:
 ---
 
 
+## v3.603.0 - December 8, 2026
+
+### Every project gets a visual contract, and something that measures it
+
+`DESIGN.md` is the document a design review measures a page against: one accent, one type scale, one radius scale, the budgets a page may not exceed. No generated project had one. The review had nothing to measure against and ran only against Grit's own documentation site, which is the one codebase that did not need it.
+
+Every project with a frontend now gets a{" "} `DESIGN.md` at its root, written from the theme it was generated with, and an audit script at{" "} `apps/web/public/design-audit.js` that measures a running page against it:
+
+`{`eval(await (await fetch('/design-audit.js?v=' + Date.now())).text())`}` It counts type styles, radii off the scale, section paddings, shadows, sections, headings, accent fills in the viewport, paragraphs past the measure, contrast failures, heading level skips, targets under 24x24, and horizontal overflow. It reads the project's own tokens at runtime, so it keeps measuring the right thing after the theme changes, and it reports numbers rather than opinions: &ldquo;this page has 15 type styles against a budget of 12&rdquo; is a fact somebody can act on.
+
+The two files have different owners, deliberately.{" "} `DESIGN.md` is written once and never overwritten, because it holds the project's own decisions. The audit is framework-owned and refreshed: the budgets are yours to change, how they are counted is ours to keep correct.
+
+### Then it was pointed at the pages Grit itself ships
+
+The landing page failed on four counts, three of them introduced by the hero preview added the release before: an arbitrary 32px corner on the preview's glow, an arbitrary 11px type size, and a second weight at 12px where one already existed. The fourth was a scale that omitted Tailwind's 4px `rounded`, which is a real step.
+
+Two were nobody's mistake but had been there a while. A 116-character paragraph in the developer links panel ran well past the measure. And the auth form controls were the only 10px corners in the whole app, because{" "} `--auth-radius` was `0.625rem` while every other control used 8px or 12px.
+
+Five link targets were under the 24x24 floor and all of them were real: &ldquo;Read the Blog&rdquo; sitting 20px tall in a row of 44px buttons, &ldquo;View all&rdquo;, &ldquo;Back to site&rdquo;, &ldquo;Invite someone&rdquo;, and the organisation name in the header at 16px. The worst was the{" "} `Show` password toggle at 37x20, which is the one control somebody reaches for on a phone after mistyping a password.
+
+All of it is fixed, and the landing page, the sign-in page and the dashboard now report zero failures at 1440x900 and at 390x844. A budget the framework's own default pages cannot meet is a budget everybody learns to ignore.
+
+### The screen after a form succeeds
+
+Forgot-password and reset-password both wrap their form in a condition, so once it had been sent the card held a heading, a sentence, and sixty pixels of nothing where the form used to be. It read as a page that had half finished rather than one that had succeeded.
+
+It also said less than it needed to. A screen ending in &ldquo;we sent you something&rdquo; has three jobs: say which address it went to, say what to look for and when, and say what to do if it does not arrive. That card did none of them, so somebody who mistyped their email waited for a message that was never coming.
+
+Both pages share one `AuthDone` component now. It says the address back, which is safe because it is the address they typed and is the only way a typo is ever noticed, and it keeps the wording that refuses to confirm whether an account exists. &ldquo;Try a different one&rdquo; returns to the form with the address still in it, so a typo is edited rather than retyped.
+
+The sign-up form's name placeholders were{" "} `Jane` and `Doe`. Grit's own design standard lists &ldquo;John Doe&rdquo; as a tell.
+
+
 ## v3.602.0 - December 8, 2026
 
 ### A server outage was signing customers out

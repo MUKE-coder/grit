@@ -91,6 +91,122 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.603.0 */}
+            <div className="mb-12" id="v3.603.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.603.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 8, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Every project gets a visual contract, and something that measures it</h3>
+
+                <p>
+                  <code>DESIGN.md</code> is the document a design review measures
+                  a page against: one accent, one type scale, one radius scale,
+                  the budgets a page may not exceed. No generated project had
+                  one. The review had nothing to measure against and ran only
+                  against Grit&apos;s own documentation site, which is the one
+                  codebase that did not need it.
+                </p>
+                <p>
+                  Every project with a frontend now gets a{" "}
+                  <code>DESIGN.md</code> at its root, written from the theme it
+                  was generated with, and an audit script at{" "}
+                  <code>apps/web/public/design-audit.js</code> that measures a
+                  running page against it:
+                </p>
+                <pre><code>{`eval(await (await fetch('/design-audit.js?v=' + Date.now())).text())`}</code></pre>
+                <p>
+                  It counts type styles, radii off the scale, section paddings,
+                  shadows, sections, headings, accent fills in the viewport,
+                  paragraphs past the measure, contrast failures, heading level
+                  skips, targets under 24x24, and horizontal overflow. It reads
+                  the project&apos;s own tokens at runtime, so it keeps measuring
+                  the right thing after the theme changes, and it reports
+                  numbers rather than opinions: &ldquo;this page has 15 type
+                  styles against a budget of 12&rdquo; is a fact somebody can
+                  act on.
+                </p>
+                <p>
+                  The two files have different owners, deliberately.{" "}
+                  <code>DESIGN.md</code> is written once and never overwritten,
+                  because it holds the project&apos;s own decisions. The audit
+                  is framework-owned and refreshed: the budgets are yours to
+                  change, how they are counted is ours to keep correct.
+                </p>
+
+                <h3>Then it was pointed at the pages Grit itself ships</h3>
+
+                <p>
+                  The landing page failed on four counts, three of them
+                  introduced by the hero preview added the release before: an
+                  arbitrary 32px corner on the preview&apos;s glow, an arbitrary
+                  11px type size, and a second weight at 12px where one already
+                  existed. The fourth was a scale that omitted Tailwind&apos;s
+                  4px <code>rounded</code>, which is a real step.
+                </p>
+                <p>
+                  Two were nobody&apos;s mistake but had been there a while. A
+                  116-character paragraph in the developer links panel ran well
+                  past the measure. And the auth form controls were the only
+                  10px corners in the whole app, because{" "}
+                  <code>--auth-radius</code> was <code>0.625rem</code> while every
+                  other control used 8px or 12px.
+                </p>
+                <p>
+                  Five link targets were under the 24x24 floor and all of them
+                  were real: &ldquo;Read the Blog&rdquo; sitting 20px tall in a
+                  row of 44px buttons, &ldquo;View all&rdquo;, &ldquo;Back to
+                  site&rdquo;, &ldquo;Invite someone&rdquo;, and the organisation
+                  name in the header at 16px. The worst was the{" "}
+                  <code>Show</code> password toggle at 37x20, which is the one
+                  control somebody reaches for on a phone after mistyping a
+                  password.
+                </p>
+                <p>
+                  All of it is fixed, and the landing page, the sign-in page and
+                  the dashboard now report zero failures at 1440x900 and at
+                  390x844. A budget the framework&apos;s own default pages cannot
+                  meet is a budget everybody learns to ignore.
+                </p>
+
+                <h3>The screen after a form succeeds</h3>
+
+                <p>
+                  Forgot-password and reset-password both wrap their form in a
+                  condition, so once it had been sent the card held a heading, a
+                  sentence, and sixty pixels of nothing where the form used to
+                  be. It read as a page that had half finished rather than one
+                  that had succeeded.
+                </p>
+                <p>
+                  It also said less than it needed to. A screen ending in
+                  &ldquo;we sent you something&rdquo; has three jobs: say which
+                  address it went to, say what to look for and when, and say what
+                  to do if it does not arrive. That card did none of them, so
+                  somebody who mistyped their email waited for a message that was
+                  never coming.
+                </p>
+                <p>
+                  Both pages share one <code>AuthDone</code> component now. It
+                  says the address back, which is safe because it is the address
+                  they typed and is the only way a typo is ever noticed, and it
+                  keeps the wording that refuses to confirm whether an account
+                  exists. &ldquo;Try a different one&rdquo; returns to the form
+                  with the address still in it, so a typo is edited rather than
+                  retyped.
+                </p>
+                <p>
+                  The sign-up form&apos;s name placeholders were{" "}
+                  <code>Jane</code> and <code>Doe</code>. Grit&apos;s own design
+                  standard lists &ldquo;John Doe&rdquo; as a tell.
+                </p>
+              </div>
+            </div>
+
             {/* v3.602.0 */}
             <div className="mb-12" id="v3.602.0">
               <div className="flex items-center gap-3 mb-4">

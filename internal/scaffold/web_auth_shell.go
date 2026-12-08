@@ -79,7 +79,7 @@ export function AuthShell({
           ["--auth-primary" as string]: "var(--color-accent)",
           ["--auth-primary-fg" as string]: "var(--color-accent-fg)",
           ["--auth-accent" as string]: "var(--color-accent)",
-          ["--auth-radius" as string]: "0.625rem",
+          ["--auth-radius" as string]: "0.5rem",
         } as React.CSSProperties
       }
     >

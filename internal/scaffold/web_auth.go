@@ -171,6 +171,7 @@ func webAuthFiles(webRoot string, opts Options) []webAuthFile {
 		// The customer's own shell. Not the panel's: see web_auth_shell.go for
 		// what the admin's split screen told somebody signing up for the product.
 		{filepath.Join(webRoot, "components", "auth", "AuthShell.tsx"), webAuthShell(opts)},
+		{filepath.Join(webRoot, "components", "auth", "AuthDone.tsx"), webAuthDone()},
 		{filepath.Join(webRoot, "components", "auth", "SocialAuthButtons.tsx"), adminAuthSocialButtons()},
 
 		// UserMenu drives the navbar's Login/Sign up + avatar dropdown.

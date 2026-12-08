@@ -52,6 +52,10 @@ func webFileMap(root string, opts Options) map[string]string {
 		// here as well as refreshed on upgrade, because the landing page
 		// imports it and a landing page refreshed without it does not build.
 		filepath.Join(webRoot, "components", "marketing", "hero-preview.tsx"): webHeroPreview(opts),
+		// The measurement DESIGN.md section 9 names. Framework-owned and
+		// refreshed, unlike DESIGN.md itself: the budgets are the project's
+		// to change, but how they are counted is ours to keep correct.
+		filepath.Join(webRoot, "public", "design-audit.js"): designAuditJS(),
 		filepath.Join(webRoot, "app", "error.tsx"):                    webErrorPage(),
 		filepath.Join(webRoot, "app", "not-found.tsx"):                webNotFoundPage(),
 		filepath.Join(webRoot, "components", "not-found-view.tsx"):    webNotFoundView(),
@@ -990,8 +994,9 @@ export function DevLinks() {
           <h2 className="mt-1 text-2xl font-bold tracking-tight text-foreground">
             Developer links
           </h2>
-          <p className="mt-1 text-sm text-text-secondary">
-            All the dashboards and consoles your project ships with, wired to your local ports. Hidden in production.
+          <p className="mt-1 max-w-prose text-sm text-text-secondary">
+            All the dashboards and consoles your project ships with, wired to
+            your local ports. Hidden in production.
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1013,7 +1018,7 @@ export function DevLinks() {
                 </div>
                 <p className="mt-3 text-sm font-semibold text-foreground group-hover:text-accent">{l.title}</p>
                 <p className="mt-0.5 text-xs text-text-muted">{l.description}</p>
-                <p className="mt-2 truncate text-[11px] font-mono text-text-muted">
+                <p className="mt-2 truncate text-xs font-mono text-text-muted">
                   {l.href.replace(/^https?:\/\//, "")}
                 </p>
               </a>

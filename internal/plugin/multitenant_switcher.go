@@ -1142,8 +1142,8 @@ export function OrganizationSwitcher() {
   const { organizations, active, switchTo, isLoading, isError } = useOrganizationChoice();
   const [open, setOpen] = useState(false);
   if (isLoading || isError) return null;
-  if (organizations.length === 0) return <a href="/account/organization" className="mr-3 text-xs text-text-muted">Create or join an organization</a>;
-  if (organizations.length === 1) return <a href="/account/organization" className="mr-3 flex max-w-40 items-center gap-1.5 truncate text-xs text-text-muted">{organizations[0].logo_url ? <img src={organizations[0].logo_url} alt="" className="h-4 w-4 rounded object-contain" /> : null}{organizations[0].name}</a>;
+  if (organizations.length === 0) return <a href="/account/organization" className="mr-3 rounded-lg px-2 py-1.5 text-xs text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40">Create or join an organization</a>;
+  if (organizations.length === 1) return <a href="/account/organization" className="mr-3 flex max-w-40 items-center gap-1.5 truncate rounded-lg px-2 py-1.5 text-xs text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40">{organizations[0].logo_url ? <img src={organizations[0].logo_url} alt="" className="h-4 w-4 rounded object-contain" /> : null}{organizations[0].name}</a>;
   const shown = active ?? organizations[0];
   return <div className="relative mr-3">
     <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open} className="flex max-w-40 items-center gap-1.5 truncate rounded-lg border border-border bg-bg-elevated px-2 py-1.5 text-xs text-foreground">{shown.logo_url ? <img src={shown.logo_url} alt="" className="h-4 w-4 rounded object-contain" /> : null}{shown.name} <span aria-hidden="true">▾</span></button>
