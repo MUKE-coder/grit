@@ -44,6 +44,28 @@ func TestPluralize(t *testing.T) {
 		{"leaf", "leaves"},
 		{"knife", "knives"},
 		{"life", "lives"},
+		{"wife", "wives"},
+		{"shelf", "shelves"},
+		{"half", "halves"},
+		{"wolf", "wolves"},
+		{"thief", "thieves"},
+		// A compound follows its head, because takesVes matches as a suffix.
+		{"bookshelf", "bookshelves"},
+
+		// Everything else ending in f, ff or fe takes -s. These were a suffix
+		// rule until v3.599.0, which gave "cheves", "rooves" and "believes",
+		// and dropped a letter in the double-f words: "stafves", "clifves".
+		{"chef", "chefs"},
+		{"roof", "roofs"},
+		{"belief", "beliefs"},
+		{"brief", "briefs"},
+		{"proof", "proofs"},
+		{"chief", "chiefs"},
+		{"staff", "staffs"},
+		{"cliff", "cliffs"},
+		{"tariff", "tariffs"},
+		{"safe", "safes"},
+		{"cafe", "cafes"},
 
 		// Default: add -s
 		{"Post", "Posts"},
@@ -56,6 +78,13 @@ func TestPluralize(t *testing.T) {
 
 		// Edge cases
 		{"", ""},
+		// One character, which is the shortest input that enters the -y rule.
+		{"y", "ys"},
+		{"a", "as"},
+		// The two irregulars beginning with A, which the case test used to get
+		// wrong if its lower bound moved by one.
+		{"Axis", "Axes"},
+		{"Analysis", "Analyses"},
 	}
 
 	for _, tt := range tests {

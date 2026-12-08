@@ -23,6 +23,27 @@ Also worth knowing:
 ---
 
 
+## v3.599.0 - December 8, 2026
+
+### Two resources can no longer claim one plural
+
+Generate `Leaf`, then generate `Leave`. Both commands print &ldquo;Resource generated successfully&rdquo;, and both print &ldquo;creates the leaves table&rdquo;, because they do. Then the project stops compiling, with three errors in files nobody has opened: `CreateLeaves redeclared`, `registerLeaves redeclared`, and a duplicate `case "leaves"` in the stats dispatch. Nothing in any of that names the command that caused it.
+
+The plural is the table, the route segment, the permission string and the stem of every identifier the generator emits, so two resources sharing one plural share all of them. Neither existing guard could see it. The reserved-name check keys on the singular, and the file-collision check keys on paths, which are built from the singular and so stay distinct. The generator now checks the plural against every resource the manifest already records, and refuses, naming both resources, the plural they share, what would break, and a name that would work. `--force` still generates, and says the build will break.
+
+Seven of these are ordinary English pairs, not curiosities: belief and believe, leaf and leave, life and live, half and halve, shelf and shelve, calf and calve, serf and serve. `Leave` is a resource any HR product has and `Live` is one any streaming product has. With a frontend it was worse than a broken build: the plural is also the admin resource directory and the hook filename, so the second resource wrote over the first one's screens.
+
+### Chef pluralises to chefs
+
+The `-ves` rule was a suffix test, so it applied to every word ending in f or fe. `Chef` gave the `cheves` table and the `/api/cheves` route. `Roof` gave `rooves`, `Belief` gave `believes`, and in the double-f words it dropped a letter as well: `Staff` gave `stafves` and `Cliff` gave `clifves`. None of that breaks anything, which is why it survived: you notice once the route is public and renaming it is expensive.
+
+English has no rule here, only a list, so the rule is now a list. Seventeen words take `-ves` and everything else ending the same way takes `-s`. It matches as a suffix, so a compound follows its head and `bookshelf` still gives `bookshelves`. Two smaller things went with it: a suffix test that could never be the test that decided, and a hand-rolled byte range that answered &ldquo;not a capital&rdquo; for every capital outside ASCII.
+
+All four were found by a property-based oracle over the generator's naming, not by reading it. Of 139 realistic resource names, ten plurals were claimed by two names each. The oracle and its findings are checked in beside the code at `internal/generate/pluralize_oracle_test.go` and `.grit/oracle-findings.md`, with the smallest failing case for each and a note on the two that are still open.
+
+An older project needs `grit update` to get the guard. A resource already generated with a wrong plural is not renamed for you: that is a migration, and the changelog cannot write it.
+
+
 ## v3.598.0 - December 5, 2026
 
 ### The admin gates stop trusting the API's cookies

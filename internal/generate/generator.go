@@ -231,6 +231,13 @@ func (g *Generator) Run() error {
 		if err := g.checkFileCollisions(names); err != nil {
 			return err
 		}
+		// And a name whose plural another resource already owns, which breaks
+		// the build the same way for a reason the file paths cannot show: they
+		// are built from the singular and stay distinct while the table, the
+		// routes and the emitted identifiers all collide.
+		if err := g.checkPluralCollisions(names); err != nil {
+			return err
+		}
 		// And a re-run over a resource whose files have been edited since we
 		// wrote them, which is how anyone adds a field: same command, one more
 		// entry in --fields, and the service layer the docs call yours is

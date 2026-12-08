@@ -66,3 +66,8 @@ BOOK/page-*.png
 # one reread.
 .grit/token-usage.json
 .grit/spend.html
+
+# Oracle fail files: rapid writes one per failing run, named with a timestamp
+# and a pid. The seed and the minimised case that matter are recorded in the
+# oracle test and in .grit/oracle-findings.md instead.
+internal/generate/testdata/rapid/

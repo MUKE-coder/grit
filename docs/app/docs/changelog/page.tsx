@@ -91,6 +91,97 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.599.0 */}
+            <div className="mb-12" id="v3.599.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.599.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 8, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Two resources can no longer claim one plural</h3>
+
+                <p>
+                  Generate <code>Leaf</code>, then generate <code>Leave</code>.
+                  Both commands print &ldquo;Resource generated
+                  successfully&rdquo;, and both print &ldquo;creates the leaves
+                  table&rdquo;, because they do. Then the project stops
+                  compiling, with three errors in files nobody has opened:{' '}
+                  <code>CreateLeaves redeclared</code>,{' '}
+                  <code>registerLeaves redeclared</code>, and a duplicate{' '}
+                  <code>case &quot;leaves&quot;</code> in the stats dispatch.
+                  Nothing in any of that names the command that caused it.
+                </p>
+                <p>
+                  The plural is the table, the route segment, the permission
+                  string and the stem of every identifier the generator emits,
+                  so two resources sharing one plural share all of them. Neither
+                  existing guard could see it. The reserved-name check keys on
+                  the singular, and the file-collision check keys on paths,
+                  which are built from the singular and so stay distinct. The
+                  generator now checks the plural against every resource the
+                  manifest already records, and refuses, naming both resources,
+                  the plural they share, what would break, and a name that would
+                  work. <code>--force</code> still generates, and says the build
+                  will break.
+                </p>
+                <p>
+                  Seven of these are ordinary English pairs, not curiosities:
+                  belief and believe, leaf and leave, life and live, half and
+                  halve, shelf and shelve, calf and calve, serf and serve.{' '}
+                  <code>Leave</code> is a resource any HR product has and{' '}
+                  <code>Live</code> is one any streaming product has. With a
+                  frontend it was worse than a broken build: the plural is also
+                  the admin resource directory and the hook filename, so the
+                  second resource wrote over the first one&apos;s screens.
+                </p>
+
+                <h3>Chef pluralises to chefs</h3>
+
+                <p>
+                  The <code>-ves</code> rule was a suffix test, so it applied to
+                  every word ending in f or fe. <code>Chef</code> gave the{' '}
+                  <code>cheves</code> table and the <code>/api/cheves</code>{' '}
+                  route. <code>Roof</code> gave <code>rooves</code>,{' '}
+                  <code>Belief</code> gave <code>believes</code>, and in the
+                  double-f words it dropped a letter as well:{' '}
+                  <code>Staff</code> gave <code>stafves</code> and{' '}
+                  <code>Cliff</code> gave <code>clifves</code>. None of that
+                  breaks anything, which is why it survived: you notice once the
+                  route is public and renaming it is expensive.
+                </p>
+                <p>
+                  English has no rule here, only a list, so the rule is now a
+                  list. Seventeen words take <code>-ves</code> and everything
+                  else ending the same way takes <code>-s</code>. It matches as
+                  a suffix, so a compound follows its head and{' '}
+                  <code>bookshelf</code> still gives <code>bookshelves</code>.
+                  Two smaller things went with it: a suffix test that could
+                  never be the test that decided, and a hand-rolled byte range
+                  that answered &ldquo;not a capital&rdquo; for every capital
+                  outside ASCII.
+                </p>
+                <p>
+                  All four were found by a property-based oracle over the
+                  generator&apos;s naming, not by reading it. Of 139 realistic
+                  resource names, ten plurals were claimed by two names each.
+                  The oracle and its findings are checked in beside the code at{' '}
+                  <code>internal/generate/pluralize_oracle_test.go</code> and{' '}
+                  <code>.grit/oracle-findings.md</code>, with the smallest
+                  failing case for each and a note on the two that are still
+                  open.
+                </p>
+                <p>
+                  An older project needs <code>grit update</code> to get the
+                  guard. A resource already generated with a wrong plural is not
+                  renamed for you: that is a migration, and the changelog cannot
+                  write it.
+                </p>
+              </div>
+            </div>
+
             {/* v3.598.0 */}
             <div className="mb-12" id="v3.598.0">
               <div className="flex items-center gap-3 mb-4">
