@@ -181,6 +181,27 @@ type Assistant struct {
 	app      string
 	extra    string
 	maxSteps int
+
+	// live, when set, is asked for the installation's own instructions on
+	// every question, so what an operator writes in the admin reaches the
+	// next answer rather than the next deploy.
+	live func(*gin.Context) string
+}
+
+// InstructionsFrom makes the assistant read the installation's instructions
+// per question. See the same method on mcp.Server: one paragraph, written
+// once, and both surfaces say it.
+func (a *Assistant) InstructionsFrom(read func(*gin.Context) string) {
+	a.live = read
+}
+
+func (a *Assistant) instructionsFor(c *gin.Context) string {
+	if a.live != nil {
+		if text := strings.TrimSpace(a.live(c)); text != "" {
+			return text
+		}
+	}
+	return strings.TrimSpace(a.extra)
 }
 
 func New(model *ai.AI, tools *mcp.Server, appName, instructions string, maxSteps int) *Assistant {
@@ -192,7 +213,7 @@ func New(model *ai.AI, tools *mcp.Server, appName, instructions string, maxSteps
 
 // systemPrompt is the only thing standing between a question and an invented
 // answer, so it is written as rules rather than as encouragement.
-func (a *Assistant) systemPrompt() string {
+func (a *Assistant) systemPrompt(c *gin.Context) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are an assistant inside %s, a business application. ", a.app)
 	b.WriteString("You are talking to somebody who works here.\n\n")
@@ -218,9 +239,9 @@ func (a *Assistant) systemPrompt() string {
 	b.WriteString("one you do not have, say which one, rather than describing the work as ")
 	b.WriteString("done.\n")
 
-	if strings.TrimSpace(a.extra) != "" {
+	if text := a.instructionsFor(c); text != "" {
 		b.WriteString("\nAbout this installation:\n")
-		b.WriteString(a.extra)
+		b.WriteString(text)
 		b.WriteString("\n")
 	}
 	return b.String()
@@ -302,7 +323,7 @@ func (a *Assistant) AskWatching(
 		tools = append(tools, ai.Tool{Name: spec.Name, Description: spec.Description, Schema: spec.Schema})
 	}
 
-	messages := []ai.WireMessage{{Role: "system", Content: a.systemPrompt()}}
+	messages := []ai.WireMessage{{Role: "system", Content: a.systemPrompt(c)}}
 	messages = append(messages, history...)
 	if brief := describeAttachments(attachments); brief != "" {
 		// Its own message, before the question. Pasted into the question it

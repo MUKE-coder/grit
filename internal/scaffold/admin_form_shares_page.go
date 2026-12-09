@@ -16,6 +16,7 @@ func adminFormSharesPage() string {
 	return `"use client";
 
 import { useEffect, useState } from "react";
+import { useConfirm } from "@/components/ui/use-confirm";
 import {
   useFormShares,
   useFormSubmissions,
@@ -184,6 +185,7 @@ function ShareRow({ share }: { share: FormShare }) {
 
   const updateM = useUpdateFormShare();
   const deleteM = useDeleteFormShare();
+  const { confirm, dialog } = useConfirm();
   const update = (body: Record<string, unknown>) => updateM.mutate({ id: share.id, body });
   const remove = () =>
     deleteM.mutate(share.id, { onSuccess: () => toast.success("Share deleted") });
@@ -254,8 +256,15 @@ function ShareRow({ share }: { share: FormShare }) {
             <ExternalLink className="h-3 w-3" /> Open
           </a>
           <button
-            onClick={() => {
-              if (confirm("Delete this share? Existing submissions are kept; the link stops working.")) {
+            onClick={async () => {
+              const ok = await confirm({
+                title: "Delete this share",
+                description:
+                  "The link stops working. Submissions already made are kept.",
+                confirmLabel: "Delete",
+                danger: true,
+              });
+              if (ok) {
                 remove();
               }
             }}
@@ -269,6 +278,7 @@ function ShareRow({ share }: { share: FormShare }) {
     </tr>
     {submissionsOpen && <SubmissionsModal share={share} onClose={() => setSubmissionsOpen(false)} />}
     {editOpen && <EditShareModal share={share} onClose={() => setEditOpen(false)} />}
+    {dialog}
     </>
   );
 }

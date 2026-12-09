@@ -96,17 +96,39 @@ ASSISTANT_WRITES=false`}
           it. There is no list to maintain and nothing to remove by hand.
         </p>
 
-        <p>Each resource gets six:</p>
+        <p>Each resource gets these, where the router serves them:</p>
 
         <CodeBlock
           language="text"
           code={`list_invoices       GET    /api/v1/invoices        page, page_size, search, sort
 get_invoice         GET    /api/v1/invoices/:id
 describe_invoices   -      the fields, their types and which are required
+count_invoices      GET    /api/v1/invoices        how many, over time and by value
 create_invoice      POST   /api/v1/invoices        (write)
-update_invoice      PATCH  /api/v1/invoices/:id    (write)
-delete_invoice      DELETE /api/v1/invoices/:id    (write)`}
+update_invoice      PUT    /api/v1/invoices/:id    (write)
+delete_invoice      DELETE /api/v1/invoices/:id    (write)
+
+create_many_invoices   POST /api/v1/invoices/bulk-create   (write) up to 500 rows
+update_many_invoices   POST /api/v1/invoices/bulk-edit     (write) a patch per row
+change_many_invoices   POST /api/v1/invoices/bulk          (write) one patch, many ids
+delete_many_invoices   POST /api/v1/invoices/bulk          (write)
+archive_many_invoices  POST /api/v1/invoices/bulk          (write)
+restore_many_invoices  POST /api/v1/invoices/bulk          (write) unarchives`}
         />
+
+        <p>
+          A tool is offered only when the router actually serves its route, which is asked of
+          gin&apos;s own table rather than declared anywhere. So a read-only resource offers
+          reads, a resource without the grid endpoints offers no grid tools, and a tool that
+          would answer 404 to every call is not in the list at all.
+        </p>
+
+        <p>
+          <code>count_</code> is the one worth knowing about: it answers &ldquo;how many, per
+          month, by status&rdquo; with counts computed in the database, rather than by paging
+          through rows. The bulk tools are one request, one transaction and one audit entry
+          each, which is why they are better than the same tool called in a loop.
+        </p>
 
         <p>
           A tool call is an HTTP request your API makes to itself. It is built with the caller&apos;s

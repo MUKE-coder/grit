@@ -23,6 +23,37 @@ Also worth knowing:
 ---
 
 
+## v3.612.0 - December 9, 2026
+
+### The admin page that would not compile
+
+v3.609.0 shipped an AI and agents page with a newline inside a string literal, so the admin did not compile:{" "} *Unterminated string constant*. It survived two releases and six green runs, because every check reads the generator and the generator was fine: a Go raw string carries that newline without complaint.
+
+Two guards now. A unit test reads every emitted{" "} `.ts` and `.tsx` file and fails on a line that ends inside a string, which takes milliseconds. And CI type-checks an admin built from today's templates, by upgrading the committed example in place: nothing had ever type-checked a generated admin. The second guard immediately found a third fault, below.
+
+### Bulk tools, and only the ones that exist
+
+Every generated resource gains{" "} `create_many_`, `update_many_`,{" "} `change_many_`, `delete_many_`,{" "} `archive_many_` and `restore_many_`, on the bulk endpoints the resource already serves: one request, one transaction, one audit entry, up to 500 rows.
+
+Also `count_`, which answers &ldquo;how many, per month, by status&rdquo; from the database rather than by paging through rows and counting them. It is what a chart needs, and the next piece will draw one.
+
+A tool is only offered when the router really serves its route, asked of gin's own table. That is what stops the blog-tools fault of v3.610.0 happening again in general: a read-only resource now offers reads, a resource without the grid endpoints offers no grid tools, and nobody has to remember to say so.
+
+`restore_many_` says exactly what it does, because the obvious reading is wrong: it unarchives, and does not undo a delete. Found by calling it.
+
+### Asking &ldquo;are you sure&rdquo; in the product's own words
+
+Revoking an agent key, deleting a public form share and deleting a role all asked through the browser's{" "} `confirm()`: a grey system box with the page address in it and a different button order on every platform. Not out of preference - ConfirmModal took an{" "} `open` prop, so asking a question needed a piece of state, a handler and a remembered row.{" "} `useConfirm()` returns a promise, which reads like the call it replaces, and a test keeps the sweep swept.
+
+### Instructions you can edit
+
+What agents are told on connect was{" "} `MCP_INSTRUCTIONS` in a file, so changing one sentence needed a deploy and only somebody with shell access could do it. It is a setting now, editable under System, AI and agents, read per request by both the MCP handshake and the Ask panel. The environment stays as the fallback.
+
+### The variants editor reached new installations only
+
+`grit add variants` writes five admin files and says that rerunning it after an upgrade is how you get the improved editor. Nobody reruns a command they have already run. They travel on upgrade now, which is how the type-check above found a committed example still passing a prop PageHeader had stopped accepting.
+
+
 ## v3.611.0 - December 9, 2026
 
 ### Every tool you called from the Ask panel ran signed out

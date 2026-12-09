@@ -47,6 +47,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 )
@@ -79,6 +80,58 @@ type Server struct {
 	// writes gates every tool that changes anything. Off unless
 	// MCP_WRITE_ENABLED is true.
 	writes bool
+
+	// routes is gin's table, as a set, so a tool can be checked against the
+	// routes that exist. Built once: the router is fixed by the time the
+	// first request arrives.
+	once   sync.Once
+	routes map[string]bool
+
+	// live, when set, is asked for the instructions on every connect, so an
+	// operator editing them in the admin does not need a deploy to change
+	// what the next agent is told. The field above is the fallback: what the
+	// environment said when the process started.
+	live func(*gin.Context) string
+}
+
+// serves reports whether the engine has this exact route.
+//
+// Built once from gin's own table, which is the thing that is right by
+// construction: a tool whose route does not exist answers 404 to every call,
+// and an agent cannot tell that from a refusal. The built-in blog tools did
+// exactly that for a release.
+//
+// Compared on the route pattern, not a concrete path, because that is what
+// both sides speak: "/api/v1/contacts/:id" is what gin registered and what a
+// tool declares.
+func (s *Server) serves(method, pattern string) bool {
+	s.once.Do(func() {
+		s.routes = map[string]bool{}
+		for _, route := range s.engine.Routes() {
+			s.routes[strings.ToUpper(route.Method)+" "+route.Path] = true
+		}
+	})
+	return s.routes[strings.ToUpper(method)+" "+pattern]
+}
+
+// InstructionsFrom makes the server read its instructions per request.
+//
+// A function rather than a value because the point is that the value changes:
+// somebody writes a paragraph about their domain in the admin, and the next
+// agent to connect is told it. Nil leaves the environment's copy in place,
+// which is what a project that has not wired a settings store gets.
+func (s *Server) InstructionsFrom(read func(*gin.Context) string) {
+	s.live = read
+}
+
+// instructionsFor is the text this caller should be shown.
+func (s *Server) instructionsFor(c *gin.Context) string {
+	if s.live != nil {
+		if text := strings.TrimSpace(s.live(c)); text != "" {
+			return text
+		}
+	}
+	return s.instructions
 }
 
 func New(engine *gin.Engine, name, version, instructions string, writes bool) *Server {
@@ -119,7 +172,7 @@ func (s *Server) Handle(c *gin.Context) {
 
 	switch method {
 	case "initialize":
-		c.JSON(http.StatusOK, resultFor(id, s.initialize(params)))
+		c.JSON(http.StatusOK, resultFor(id, s.initialize(c, params)))
 	case "ping":
 		c.JSON(http.StatusOK, resultFor(id, map[string]interface{}{}))
 	case "tools/list":
@@ -131,7 +184,7 @@ func (s *Server) Handle(c *gin.Context) {
 	}
 }
 
-func (s *Server) initialize(params map[string]interface{}) map[string]interface{} {
+func (s *Server) initialize(c *gin.Context, params map[string]interface{}) map[string]interface{} {
 	version := defaultProtocolVersion
 	if asked, ok := params["protocolVersion"].(string); ok && asked != "" {
 		version = asked
@@ -141,8 +194,8 @@ func (s *Server) initialize(params map[string]interface{}) map[string]interface{
 		"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}},
 		"serverInfo":      map[string]interface{}{"name": s.name, "version": s.version},
 	}
-	if s.instructions != "" {
-		out["instructions"] = s.instructions
+	if text := s.instructionsFor(c); text != "" {
+		out["instructions"] = text
 	}
 	return out
 }

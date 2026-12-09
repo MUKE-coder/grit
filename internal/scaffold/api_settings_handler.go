@@ -53,6 +53,25 @@ func RegisterDefaults() {
 	})
 
 	Define(Setting{
+		Key:   "mcp.instructions",
+		Type:  TypeText,
+		Label: "What connected agents are told",
+		Help: "Sent to every agent on connect, and to the Ask panel with every " +
+			"question. Say what this system is for and how your team uses it: " +
+			"an agent told your vocabulary stops guessing at it. The difference " +
+			"between \"a customer is a company, never a person\" being written " +
+			"down and not is an afternoon of wrong records.",
+		Group: "AI and agents",
+		// Empty, so MCP_INSTRUCTIONS keeps working as the fallback: the
+		// resolution order prefers a stored value over the environment, which
+		// is exactly the behaviour wanted here. Writing the env value in as a
+		// default would give a fresh install a stored copy that then stopped
+		// tracking the environment.
+		Default: "",
+		Order:   1,
+	})
+
+	Define(Setting{
 		Key:   "cors.origins",
 		Type:  TypeText,
 		Label: "Allowed browser origins",

@@ -23,11 +23,12 @@ func adminAIAgentsPage() string {
 	return `"use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Check, Copy, KeyRound, Plus, ShieldAlert, Trash2 } from "lucide-react";
 
 import { apiClient } from "@/lib/api-client";
 import { useAPIKeys, useCreateAPIKey, useRevokeAPIKey, type APIKey } from "@/hooks/use-api-keys";
+import { useConfirm } from "@/components/ui/use-confirm";
 
 // ---------------------------------------------------------------------------
 // The catalogue
@@ -101,15 +102,12 @@ function briefing(opts: {
   if (opts.instructions && opts.instructions.trim() !== "") {
     lines.push("");
     lines.push("About this installation");
-    for (const line of opts.instructions.trim().split("
-")) {
+    for (const line of opts.instructions.trim().split("\n")) {
       lines.push("  " + line);
     }
   }
 
-  return lines.join("
-") + "
-";
+  return lines.join("\n") + "\n";
 }
 
 // A tool description is two or three sentences, written for the model that
@@ -222,6 +220,7 @@ export default function AIAgentsPage() {
         <>
           <ServerAddress endpoint={catalogue.data.endpoint} />
           <ModelPanel />
+          <Instructions current={catalogue.data.instructions ?? ""} />
           <ConnectedAgents
             agents={agents}
             groups={catalogue.data.groups}
@@ -377,6 +376,68 @@ function ModelPanel() {
   );
 }
 
+// What every agent is told on connect, editable here.
+//
+// It was MCP_INSTRUCTIONS in a .env file, which means a deploy to change one
+// sentence and nobody but the person with shell access can change it at all.
+// The one paragraph most worth writing - what this system is for, what your
+// words mean - is the one a deploy is least suited to.
+function Instructions({ current }: { current: string }) {
+  const [text, setText] = useState(current);
+  const [saved, setSaved] = useState(false);
+  const queryClient = useQueryClient();
+
+  const save = useMutation({
+    mutationFn: async () => {
+      await apiClient.put("/api/settings", { values: { "mcp.instructions": text } });
+    },
+    onSuccess: () => {
+      setSaved(true);
+      // The catalogue carries this text, so the prompt on this page and the
+      // handshake an agent gets cannot disagree with what is in the box.
+      queryClient.invalidateQueries({ queryKey: ["mcp", "catalogue"] });
+      window.setTimeout(() => setSaved(false), 2500);
+    },
+  });
+
+  return (
+    <Panel>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-foreground">What agents are told</p>
+          <p className="mt-1 max-w-xl text-sm leading-relaxed text-text-secondary">
+            Sent on connect, and with every question in the Ask panel. Say what
+            this system is for and what your words mean. An agent told that a
+            customer is a company and never a person stops guessing.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => save.mutate()}
+          disabled={save.isPending || text === current}
+          className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-foreground disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
+          {save.isPending ? "Saving" : saved ? "Saved" : "Save"}
+        </button>
+      </div>
+
+      <textarea
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        rows={4}
+        placeholder="Northwind runs our wholesale orders. A customer is a company, never a person."
+        className="mt-3 w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm leading-relaxed text-foreground placeholder:text-text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+      />
+
+      {save.isError ? (
+        <p className="mt-2 text-sm text-warning">
+          That could not be saved. You may not have permission to change settings.
+        </p>
+      ) : null}
+    </Panel>
+  );
+}
+
 function ServerAddress({ endpoint }: { endpoint: string }) {
   const address = apiBase() + endpoint;
   return (
@@ -406,6 +467,7 @@ function ConnectedAgents({
   onConnect: () => void;
 }) {
   const revoke = useRevokeAPIKey();
+  const { confirm, dialog } = useConfirm();
 
   return (
     <section className="space-y-4">
@@ -457,8 +519,16 @@ function ConnectedAgents({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm("Revoke " + agent.name + "? The agent stops working immediately.")) {
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: "Revoke " + agent.name,
+                      description:
+                        "The agent stops working immediately, and its key cannot be " +
+                        "brought back. Connect it again to issue a new one.",
+                      confirmLabel: "Revoke",
+                      danger: true,
+                    });
+                    if (ok) {
                       revoke.mutate(agent.id);
                     }
                   }}
@@ -472,6 +542,7 @@ function ConnectedAgents({
           })}
         </div>
       )}
+      {dialog}
     </section>
   );
 }

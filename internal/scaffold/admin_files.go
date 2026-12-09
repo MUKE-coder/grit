@@ -441,6 +441,7 @@ func adminFileMap(root string, opts Options) map[string]string {
 
 		// UI components
 		filepath.Join(adminRoot, "components", "ui", "dropzone.tsx"):      adminDropzone(),
+		filepath.Join(adminRoot, "components", "ui", "use-confirm.tsx"):   adminUseConfirm(),
 		filepath.Join(adminRoot, "components", "ui", "confirm-modal.tsx"): adminConfirmModal(),
 
 		// Resource components

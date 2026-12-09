@@ -84,7 +84,7 @@ func (s *Server) Catalogue(c *gin.Context) {
 	base := "/api/" + apiVersion + "/mcp"
 	out := catalogue{
 		App:              s.name,
-		Instructions:     s.instructions,
+		Instructions:     s.instructionsFor(c),
 		Endpoint:         base,
 		RequiredEndpoint: "POST " + base,
 		WritesEnabled:    s.writes,

@@ -91,6 +91,104 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.612.0 */}
+            <div className="mb-12" id="v3.612.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.612.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>The admin page that would not compile</h3>
+
+                <p>
+                  v3.609.0 shipped an AI and agents page with a newline inside
+                  a string literal, so the admin did not compile:{" "}
+                  <em>Unterminated string constant</em>. It survived two
+                  releases and six green runs, because every check reads the
+                  generator and the generator was fine: a Go raw string carries
+                  that newline without complaint.
+                </p>
+                <p>
+                  Two guards now. A unit test reads every emitted{" "}
+                  <code>.ts</code> and <code>.tsx</code> file and fails on a
+                  line that ends inside a string, which takes milliseconds. And
+                  CI type-checks an admin built from today&apos;s templates, by
+                  upgrading the committed example in place: nothing had ever
+                  type-checked a generated admin. The second guard immediately
+                  found a third fault, below.
+                </p>
+
+                <h3>Bulk tools, and only the ones that exist</h3>
+
+                <p>
+                  Every generated resource gains{" "}
+                  <code>create_many_</code>, <code>update_many_</code>,{" "}
+                  <code>change_many_</code>, <code>delete_many_</code>,{" "}
+                  <code>archive_many_</code> and <code>restore_many_</code>, on
+                  the bulk endpoints the resource already serves: one request,
+                  one transaction, one audit entry, up to 500 rows.
+                </p>
+                <p>
+                  Also <code>count_</code>, which answers &ldquo;how many, per
+                  month, by status&rdquo; from the database rather than by
+                  paging through rows and counting them. It is what a chart
+                  needs, and the next piece will draw one.
+                </p>
+                <p>
+                  A tool is only offered when the router really serves its
+                  route, asked of gin&apos;s own table. That is what stops the
+                  blog-tools fault of v3.610.0 happening again in general: a
+                  read-only resource now offers reads, a resource without the
+                  grid endpoints offers no grid tools, and nobody has to
+                  remember to say so.
+                </p>
+                <p>
+                  <code>restore_many_</code> says exactly what it does, because
+                  the obvious reading is wrong: it unarchives, and does not
+                  undo a delete. Found by calling it.
+                </p>
+
+                <h3>Asking &ldquo;are you sure&rdquo; in the product&apos;s own words</h3>
+
+                <p>
+                  Revoking an agent key, deleting a public form share and
+                  deleting a role all asked through the browser&apos;s{" "}
+                  <code>confirm()</code>: a grey system box with the page
+                  address in it and a different button order on every platform.
+                  Not out of preference - ConfirmModal took an{" "}
+                  <code>open</code> prop, so asking a question needed a piece
+                  of state, a handler and a remembered row.{" "}
+                  <code>useConfirm()</code> returns a promise, which reads like
+                  the call it replaces, and a test keeps the sweep swept.
+                </p>
+
+                <h3>Instructions you can edit</h3>
+
+                <p>
+                  What agents are told on connect was{" "}
+                  <code>MCP_INSTRUCTIONS</code> in a file, so changing one
+                  sentence needed a deploy and only somebody with shell access
+                  could do it. It is a setting now, editable under System, AI
+                  and agents, read per request by both the MCP handshake and
+                  the Ask panel. The environment stays as the fallback.
+                </p>
+
+                <h3>The variants editor reached new installations only</h3>
+
+                <p>
+                  <code>grit add variants</code> writes five admin files and
+                  says that rerunning it after an upgrade is how you get the
+                  improved editor. Nobody reruns a command they have already
+                  run. They travel on upgrade now, which is how the type-check
+                  above found a committed example still passing a prop
+                  PageHeader had stopped accepting.
+                </p>
+              </div>
+            </div>
+
             {/* v3.611.0 */}
             <div className="mb-12" id="v3.611.0">
               <div className="flex items-center gap-3 mb-4">

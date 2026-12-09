@@ -45,6 +45,7 @@ import {
 	type Role,
 } from "@/hooks/use-roles";
 import { PageHeader } from "@/components/chrome/PageHeader";
+import { useConfirm } from "@/components/ui/use-confirm";
 import { ShieldCheck, Users, Plus, ArrowLeft, Save, Trash2, Search, Copy } from "@/lib/icons";
 import { getApiErrorMessage } from "@/lib/api-core";
 import { buttonClasses } from "@/components/ui/button";
@@ -353,6 +354,7 @@ function RoleEditor({
 	const create = useCreateRole();
 	const update = useUpdateRole();
 	const remove = useDeleteRole();
+	const { confirm, dialog } = useConfirm();
 
 	const [name, setName] = useState(role ? role.name : "");
 	const [description, setDescription] = useState(role ? role.description : "");
@@ -404,9 +406,12 @@ function RoleEditor({
 
 	async function destroy() {
 		if (!role) return;
-		const ok = confirm(
-			"Delete the role " + role.name + "? Users holding it will lose its permissions."
-		);
+		const ok = await confirm({
+			title: "Delete the role " + role.name,
+			description: "Everybody holding it loses its permissions straight away.",
+			confirmLabel: "Delete",
+			danger: true,
+		});
 		if (!ok) return;
 		setError("");
 		try {
@@ -560,6 +565,7 @@ function RoleEditor({
 					))
 				)}
 			</div>
+			{dialog}
 		</div>
 	);
 }

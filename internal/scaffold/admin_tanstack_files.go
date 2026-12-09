@@ -584,6 +584,7 @@ func adminTanStackFileMap(root string, opts Options) map[string]string {
 
 		// UI components
 		filepath.Join(adminRoot, "src", "components", "ui", "dropzone.tsx"):      nextToTanStack(adminDropzone()),
+		filepath.Join(adminRoot, "src", "components", "ui", "use-confirm.tsx"):   nextToTanStack(adminUseConfirm()),
 		filepath.Join(adminRoot, "src", "components", "ui", "confirm-modal.tsx"): nextToTanStack(adminConfirmModal()),
 
 		// Resource components

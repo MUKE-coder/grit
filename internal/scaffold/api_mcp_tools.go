@@ -75,6 +75,48 @@ func intProp(description string) map[string]interface{} {
 	return map[string]interface{}{"type": "integer", "description": description}
 }
 
+func arrayProp(description string) map[string]interface{} {
+	return map[string]interface{}{
+		"type":        "array",
+		"description": description,
+		"items":       map[string]interface{}{"type": "object"},
+	}
+}
+
+func enumProp(description string, values ...string) map[string]interface{} {
+	return map[string]interface{}{
+		"type":        "string",
+		"description": description,
+		"enum":        values,
+	}
+}
+
+// stringArg and intArg read an argument a model may have sent as the wrong
+// JSON type.
+//
+// A model asked for a number sends 12, "12" or 12.0 depending on the day, and
+// a tool that only accepts one of the three fails in a way nobody can act on.
+func stringArg(args map[string]interface{}, key, fallback string) string {
+	if value, ok := args[key].(string); ok && strings.TrimSpace(value) != "" {
+		return strings.TrimSpace(value)
+	}
+	return fallback
+}
+
+func intArg(args map[string]interface{}, key string, fallback int) int {
+	switch value := args[key].(type) {
+	case float64:
+		return int(value)
+	case int:
+		return value
+	case string:
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
+			return parsed
+		}
+	}
+	return fallback
+}
+
 // allTools is every tool this application could offer, before any grant is
 // applied. Built fresh on each call because the registry is fixed at start-up
 // and this is not a hot path.
@@ -116,7 +158,23 @@ func (s *Server) allTools() []tool {
 	}
 
 	for _, entry := range Registered() {
-		tools = append(tools, resourceTools(entry)...)
+		for _, candidate := range resourceTools(entry) {
+			// A tool whose route does not exist is a tool that answers 404 to
+			// every call, and an agent cannot tell that from a refusal. The
+			// built-in blogs resource shipped three of those for a release:
+			// registered at the published path, offered create, update and
+			// delete, and 404ed on all three.
+			//
+			// Asked of the router rather than declared on the resource,
+			// because the router is the thing that is right by construction.
+			// It also means a read-only resource offers reads, a resource
+			// without the grid endpoints offers no grid tools, and nobody has
+			// to remember to say so.
+			if candidate.Pattern != "" && !s.serves(candidate.Method, candidate.Pattern) {
+				continue
+			}
+			tools = append(tools, candidate)
+		}
 	}
 	return tools
 }
@@ -223,6 +281,155 @@ func resourceTools(entry Resource) []tool {
 			},
 		},
 		{
+			Name:     "count_" + entry.Name,
+			Resource: entry.Name,
+			Description: "Counts rather than rows: how many " + entry.Name + " there are over " +
+				"time, and how many per value of a column. This is what to call for " +
+				"\"how many\", \"per month\" or \"by status\" - it counts in the database " +
+				"rather than making you page through the rows and count them yourself, " +
+				"and it counts only what this person may see.",
+			Method:  http.MethodGet,
+			Pattern: base,
+			Schema: objectSchema(map[string]interface{}{
+				"over":      stringProp("A date column to count over. Default created_at."),
+				"unit":      enumProp("day, week or month. Default month.", "day", "week", "month"),
+				"buckets":   intProp("How many periods back. Default 12."),
+				"breakdown": stringProp("Comma-separated columns to count by value, such as status."),
+				"search":    stringProp("Narrow to rows matching this first."),
+			}),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				over := stringArg(args, "over", "created_at")
+				unit := stringArg(args, "unit", "month")
+				buckets := intArg(args, "buckets", 12)
+
+				query := url.Values{}
+				// One row back: the counts ride in meta, and the rows would be
+				// a page of data nobody asked for.
+				query.Set("page", "1")
+				query.Set("page_size", "1")
+				query.Set("series", over+":"+unit+":"+strconv.Itoa(buckets))
+				if breakdown := stringArg(args, "breakdown", ""); breakdown != "" {
+					query.Set("breakdown", breakdown)
+				}
+				if search := stringArg(args, "search", ""); search != "" {
+					query.Set("search", search)
+				}
+				return s.proxy(c, http.MethodGet, entry.Path, query, nil)
+			},
+		},
+		{
+			Name:     "create_many_" + entry.Name,
+			Resource: entry.Name,
+			Description: "Add many " + entry.Name + " in one transaction. Prefer this to calling " +
+				"create_" + singular + " in a loop: it is one request, one audit entry, and " +
+				"either all the rows land or none do. Up to 500 at a time.",
+			Method:  http.MethodPost,
+			Pattern: base + "/bulk-create",
+			Writes:  true,
+			Schema: objectSchema(map[string]interface{}{
+				"items": arrayProp("The rows, each an object of field values by JSON name."),
+			}, "items"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				body, bad := requireItems(args, "create_many_"+entry.Name)
+				if bad != nil {
+					return bad
+				}
+				return s.proxy(c, http.MethodPost, entry.Path+"/bulk-create", nil, body)
+			},
+		},
+		{
+			Name:     "update_many_" + entry.Name,
+			Resource: entry.Name,
+			Description: "Change many " + entry.Name + ", a different patch for each. Every item " +
+				"carries its own id and only the fields that change. For the same change " +
+				"to every row, change_many_" + entry.Name + " is one request instead of " +
+				"one per row.",
+			Method:  http.MethodPost,
+			Pattern: base + "/bulk-edit",
+			Writes:  true,
+			Schema: objectSchema(map[string]interface{}{
+				"items": arrayProp("Each an object with id and the fields to change."),
+			}, "items"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				body, bad := requireItems(args, "update_many_"+entry.Name)
+				if bad != nil {
+					return bad
+				}
+				return s.proxy(c, http.MethodPost, entry.Path+"/bulk-edit", nil, body)
+			},
+		},
+		{
+			Name:     "change_many_" + entry.Name,
+			Resource: entry.Name,
+			Description: "Write the same values to many " + entry.Name + " at once: the ids, and " +
+				"one patch applied to all of them. Say what you are about to change and " +
+				"to how many records before calling it.",
+			Method:  http.MethodPost,
+			Pattern: base + "/bulk",
+			Writes:  true,
+			Schema: objectSchema(map[string]interface{}{
+				"ids":   arrayProp("The ids to change."),
+				"patch": map[string]interface{}{"type": "object", "description": "Field values applied to every id."},
+			}, "ids", "patch"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				return s.bulkAction(c, entry, "patch", args)
+			},
+		},
+		{
+			Name:     "delete_many_" + entry.Name,
+			Resource: entry.Name,
+			Description: "Remove many " + entry.Name + " at once. The same soft delete delete_" +
+				singular + " performs: the rows are hidden rather than destroyed, and an " +
+				"operator can bring them back from Trash in the admin. restore_many_" +
+				entry.Name + " does NOT undo this - it unarchives, which is a different thing.",
+			Method:  http.MethodPost,
+			Pattern: base + "/bulk",
+			Writes:  true,
+			Schema: objectSchema(map[string]interface{}{
+				"ids": arrayProp("The ids to remove."),
+			}, "ids"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				return s.bulkAction(c, entry, "delete", args)
+			},
+		},
+		{
+			Name:     "archive_many_" + entry.Name,
+			Resource: entry.Name,
+			Description: "Put many " + entry.Name + " away without deleting them: they leave the " +
+				"default lists and keep every field. The pair to restore_many_" + entry.Name +
+				". Ids already archived are skipped rather than counted.",
+			Method:  http.MethodPost,
+			Pattern: base + "/bulk",
+			Writes:  true,
+			Schema: objectSchema(map[string]interface{}{
+				"ids": arrayProp("The ids to archive."),
+			}, "ids"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				return s.bulkAction(c, entry, "archive", args)
+			},
+		},
+		{
+			Name:     "restore_many_" + entry.Name,
+			Resource: entry.Name,
+			// Said exactly, because the obvious reading is wrong and a model
+			// acting on the obvious reading reports an undo that did not
+			// happen. Verified against the service: restore matches rows
+			// where archived_at is not null, so a deleted row is not one.
+			Description: "Bring archived " + entry.Name + " back into the default lists. This " +
+				"undoes archive_many_" + entry.Name + ", not delete_many_" + entry.Name +
+				": a deleted row is restored from Trash in the admin, and an id that was " +
+				"not archived is skipped.",
+			Method:      http.MethodPost,
+			Pattern:     base + "/bulk",
+			Writes:      true,
+			Schema: objectSchema(map[string]interface{}{
+				"ids": arrayProp("The ids to bring back."),
+			}, "ids"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				return s.bulkAction(c, entry, "restore", args)
+			},
+		},
+		{
 			Name:     "delete_" + singular,
 			Resource: entry.Name,
 			Description: "Remove a record from " + entry.Name + ". This is the same soft delete the " +
@@ -297,6 +504,62 @@ func requireData(args map[string]interface{}, example string) ([]byte, map[strin
 		return nil, text("data is not valid JSON: "+err.Error(), true)
 	}
 	return body, nil
+}
+
+// requireItems reads the rows a grid tool is given.
+//
+// Same shape of refusal as requireData: a caller that passed the rows at the
+// top level is told where they go, with an example, rather than being handed
+// the API's complaint about an empty body.
+func requireItems(args map[string]interface{}, tool string) ([]byte, map[string]interface{}) {
+	items, ok := args["items"].([]interface{})
+	if !ok || len(items) == 0 {
+		return nil, text("The rows go in an items array. Call it like this: "+
+			tool+` + "`" + ` {"items": [{"name": "Example"}]}` + "`" + `, true)
+	}
+	body, err := json.Marshal(map[string]interface{}{"items": items})
+	if err != nil {
+		return nil, text("items is not valid JSON: "+err.Error(), true)
+	}
+	return body, nil
+}
+
+// bulkAction is the one request shape behind change_many, delete_many and
+// restore_many.
+//
+// Three tools rather than one with an action argument, because a model
+// choosing "delete" out of an enum is a model one token away from choosing it
+// by accident, and a tool named delete_many is a tool somebody granted on
+// purpose.
+func (s *Server) bulkAction(c *gin.Context, entry Resource, action string, args map[string]interface{}) map[string]interface{} {
+	raw, ok := args["ids"].([]interface{})
+	if !ok || len(raw) == 0 {
+		return text("ids is required: the records to "+action+", as an array of ids.", true)
+	}
+	ids := make([]string, 0, len(raw))
+	for _, value := range raw {
+		if id, ok := value.(string); ok && strings.TrimSpace(id) != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return text("ids must be strings.", true)
+	}
+
+	payload := map[string]interface{}{"action": action, "ids": ids}
+	if action == "patch" {
+		patch, ok := args["patch"].(map[string]interface{})
+		if !ok || len(patch) == 0 {
+			return text("patch is required: the field values to write to every id.", true)
+		}
+		payload["patch"] = patch
+	}
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return text("the request could not be built: "+err.Error(), true)
+	}
+	return s.proxy(c, http.MethodPost, entry.Path+"/bulk", nil, body)
 }
 
 func requireID(args map[string]interface{}) (string, map[string]interface{}) {

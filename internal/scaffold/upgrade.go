@@ -1680,6 +1680,13 @@ func upgradeAdminFiles(root string, opts Options, uOpts UpgradeOptions) (int, er
 		n += pruneUnwiredI18n(adminRoot)
 	}
 
+
+	// The variants editor, where the add-on is installed. It is written by
+	// `grit add variants` and was never refreshed, so a fix to the matrix or
+	// the option library reached new installations only.
+	if n := refreshVariantsAdmin(root, opts); n > 0 {
+		green.Printf("  ✓ Variants editor updated (%d files)\n", n)
+	}
 	green.Printf("  ✓ Admin panel updated (%d files)\n", n)
 	return n, nil
 }

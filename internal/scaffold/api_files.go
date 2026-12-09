@@ -9057,11 +9057,24 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		// A second mcp.Server rather than a flag on the first, because the
 		// two surfaces answer to different decisions: an outside agent and a
 		// colleague typing a question are not the same risk.
+		// What an agent is told on connect, read per request rather than at
+		// boot, so an operator editing it in the admin changes what the next
+		// agent is told rather than what the next deploy tells it. The
+		// environment's copy stays as the fallback.
+		mcpServer.InstructionsFrom(func(c *gin.Context) string {
+			return settings.String(c.Request.Context(), "mcp.instructions")
+		})
+
 		if cfg.AssistantEnabled && svc.AI != nil {
 			toolsForAssistant := mcp.New(r, cfg.AppName, APIVersion, cfg.MCPInstructions, cfg.AssistantWrites)
-			assistantHandler = &handlers.AssistantHandler{
-				Assistant: assistant.New(svc.AI, toolsForAssistant, cfg.AppName, cfg.MCPInstructions, cfg.AssistantMaxSteps),
-			}
+			toolsForAssistant.InstructionsFrom(func(c *gin.Context) string {
+				return settings.String(c.Request.Context(), "mcp.instructions")
+			})
+			inApp := assistant.New(svc.AI, toolsForAssistant, cfg.AppName, cfg.MCPInstructions, cfg.AssistantMaxSteps)
+			inApp.InstructionsFrom(func(c *gin.Context) string {
+				return settings.String(c.Request.Context(), "mcp.instructions")
+			})
+			assistantHandler = &handlers.AssistantHandler{Assistant: inApp}
 		}
 	}
 
