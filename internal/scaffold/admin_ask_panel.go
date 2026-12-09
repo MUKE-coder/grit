@@ -23,21 +23,226 @@ func adminAskPanel() string {
 	return `"use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { AlertTriangle, Check, Loader2, Sparkles, X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
+import Link from "next/link";
+
+import { AskComposer, type Attachment } from "./AskComposer";
+import {
+  ask,
+  EXAMPLES,
+  ExchangeView,
+  type Chat,
+  type Exchange,
+} from "./conversation";
+
+export function AskPanel({ onClose, writes }: { onClose: () => void; writes: boolean }) {
+  const [thread, setThread] = useState<Exchange[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [seed, setSeed] = useState("");
+
+  // The conversation this panel is in. Empty until the first answer names
+  // one; carried into every question after that, which is what makes the
+  // second question in the panel a follow-up rather than a stranger.
+  const [chat, setChat] = useState<Chat | null>(null);
+
+  const endRef = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const running = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [thread, busy]);
+
+  // A question in flight belongs to this panel. Closing it stops the stream;
+  // the tools that already ran have already run, which the message says.
+  useEffect(() => {
+    return () => running.current?.abort();
+  }, []);
+
+  // Tab stays inside, which is what aria-modal promises and what a scrim
+  // implies. The same containment the admin's other dialogs use.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") {
+        return;
+      }
+      const stops = panel.current?.querySelectorAll<HTMLElement>(
+        "textarea, input, button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])",
+      );
+      if (!stops || stops.length === 0) {
+        return;
+      }
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  const send = async (question: string, attachments: Attachment[]) => {
+    setThread((current) => [...current, { question, attachments, steps: [], running: true }]);
+    setBusy(true);
+
+    const controller = new AbortController();
+    running.current = controller;
+
+    const patchLast = (patch: (exchange: Exchange) => Exchange) =>
+      setThread((current) => {
+        if (current.length === 0) {
+          return current;
+        }
+        const next = current.slice();
+        next[next.length - 1] = patch(next[next.length - 1]);
+        return next;
+      });
+
+    try {
+      const answer = await ask(
+        { question, attachments, chat_id: chat?.id },
+        (step) => patchLast((exchange) => ({ ...exchange, steps: [...exchange.steps, step] })),
+        controller.signal,
+        setChat,
+      );
+      patchLast((exchange) => ({ ...exchange, answer, steps: answer.steps, running: false }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "The assistant stopped.";
+      patchLast((exchange) => ({ ...exchange, error: message, running: false }));
+    } finally {
+      running.current = null;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <aside
+      ref={panel}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Ask about your data"
+      className="fixed inset-y-0 right-0 z-50 flex w-full max-w-xl flex-col border-l border-border bg-background shadow-2xl"
+    >
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+        <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
+          Ask
+        </span>
+        <span className="ml-auto flex items-center gap-1">
+        {chat ? (
+          <Link
+            href={"/system/assistant?chat=" + chat.id}
+            onClick={onClose}
+            className="rounded-md px-2 py-1 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          >
+            Open in Assistant
+          </Link>
+        ) : null}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+        </span>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+        {thread.length === 0 ? (
+          <Empty writes={writes} onPick={setSeed} />
+        ) : (
+          <div className="space-y-7">
+            {thread.map((exchange, index) => (
+              <ExchangeView key={index} exchange={exchange} />
+            ))}
+          </div>
+        )}
+        <div ref={endRef} />
+      </div>
+
+      <AskComposer busy={busy} onSend={send} seed={seed} onSeedUsed={() => setSeed("")} />
+    </aside>
+  );
+}
+
+function Empty({ writes, onPick }: { writes: boolean; onPick: (question: string) => void }) {
+  return (
+    <div className="pt-8 text-center">
+      <Sparkles className="mx-auto h-8 w-8 text-text-muted" aria-hidden="true" />
+      <p className="mt-3 text-sm font-medium text-foreground">Ask about your data</p>
+      <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-text-secondary">
+        Answers come from this application, not from the model{"'"}s memory, and
+        only from what you are allowed to see.
+      </p>
+      {/* What it may do, said before somebody asks it to do the other thing.
+          Reading this after a refusal is reading it too late. */}
+      <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-text-muted">
+        {writes
+          ? "It can change things here, and will say what it is about to change before it does."
+          : "It can read. It cannot change anything."}
+      </p>
+      <div className="mt-5 space-y-2">
+        {EXAMPLES.map((example) => (
+          <button
+            key={example}
+            type="button"
+            onClick={() => onPick(example)}
+            className="block w-full rounded-lg border border-border px-3 py-2 text-left text-sm text-text-secondary transition-colors hover:border-accent/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          >
+            {example}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+`
+}
+
+// adminConversation emits components/ai/conversation.tsx: the wire shapes,
+// the stream reader and the components that draw an exchange.
+//
+// Its own file because two surfaces render a conversation now, the panel and
+// the assistant page, and they have to render it identically. Two copies of
+// this drift the moment one of them gets a fix, and the drift shows up as a
+// reader being told different things about the same answer depending on
+// where they opened it.
+func adminConversation() string {
+	return `"use client";
+
+/**
+ * Everything two surfaces need to hold a conversation: the shapes on the
+ * wire, the reader that turns a stream of events into an answer, and the
+ * components that draw one.
+ *
+ * Extracted from AskPanel when the assistant got a page of its own. The panel
+ * and the page must render a conversation identically, and the way to
+ * guarantee that is for there to be one of it: two copies drift the moment
+ * one of them gets a fix.
+ */
+
+import { useState } from "react";
+import { AlertTriangle, Check, Loader2 } from "lucide-react";
 
 import { apiUrl, csrfToken } from "@/lib/api-client";
-import { AskComposer, type Attachment } from "./AskComposer";
+import { type Attachment } from "./AskComposer";
 import { ToolOutput } from "./ToolOutput";
 
-interface Step {
+export interface Step {
   tool: string;
   args?: Record<string, unknown>;
   output?: string;
   failed?: boolean;
 }
 
-interface Answer {
+export interface Answer {
   text: string;
   steps: Step[];
   truncated: boolean;
@@ -45,7 +250,7 @@ interface Answer {
   refused: number;
 }
 
-interface Exchange {
+export interface Exchange {
   question: string;
   attachments: Attachment[];
   // Filled as the work happens, so a long job is visible while it runs
@@ -61,7 +266,7 @@ interface Exchange {
 // Deliberately about the data rather than about the assistant: "what can you
 // do" is the question an empty chat box invites and the least useful one to
 // answer, because the honest answer is a list of tool names.
-const EXAMPLES = [
+export const EXAMPLES = [
   "How many users signed up this month?",
   "Show me the most recent blog posts",
   "Which records were created today?",
@@ -76,10 +281,24 @@ const EXAMPLES = [
 // fetch rather than EventSource, which cannot carry a body: the question, the
 // conversation so far and any attached file all go up in the request. The
 // events come back in the same shape either way.
-async function ask(
-  body: unknown,
+export interface Asked {
+  question: string;
+  attachments?: Attachment[];
+  // chat_id continues a saved conversation. Omitted, the API opens one and
+  // names it in a chat event before the first step.
+  chat_id?: string;
+}
+
+export interface Chat {
+  id: string;
+  title: string;
+}
+
+export async function ask(
+  body: Asked,
   onStep: (step: Step) => void,
   signal: AbortSignal,
+  onChat?: (chat: Chat) => void,
 ): Promise<Answer> {
   const response = await fetch(apiUrl("/api/ai/ask/stream"), {
     method: "POST",
@@ -149,6 +368,11 @@ async function ask(
 
       if (name === "step") {
         onStep(payload as Step);
+      } else if (name === "chat") {
+        // First event of a new conversation, carrying the id the next
+        // question has to quote. Reported before any work, so closing the
+        // panel mid-answer still leaves a chat to reopen.
+        onChat?.(payload as Chat);
       } else if (name === "answer") {
         answer = payload as Answer;
       } else if (name === "error") {
@@ -169,166 +393,10 @@ async function ask(
 }
 
 // ---------------------------------------------------------------------------
-// The panel
-// ---------------------------------------------------------------------------
-
-export function AskPanel({ onClose, writes }: { onClose: () => void; writes: boolean }) {
-  const [thread, setThread] = useState<Exchange[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [seed, setSeed] = useState("");
-
-  const endRef = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLElement>(null);
-  const running = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [thread, busy]);
-
-  // A question in flight belongs to this panel. Closing it stops the stream;
-  // the tools that already ran have already run, which the message says.
-  useEffect(() => {
-    return () => running.current?.abort();
-  }, []);
-
-  // Tab stays inside, which is what aria-modal promises and what a scrim
-  // implies. The same containment the admin's other dialogs use.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Tab") {
-        return;
-      }
-      const stops = panel.current?.querySelectorAll<HTMLElement>(
-        "textarea, input, button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])",
-      );
-      if (!stops || stops.length === 0) {
-        return;
-      }
-      const first = stops[0];
-      const last = stops[stops.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-
-  const send = async (question: string, attachments: Attachment[]) => {
-    setThread((current) => [...current, { question, attachments, steps: [], running: true }]);
-    setBusy(true);
-
-    const controller = new AbortController();
-    running.current = controller;
-
-    const patchLast = (patch: (exchange: Exchange) => Exchange) =>
-      setThread((current) => {
-        if (current.length === 0) {
-          return current;
-        }
-        const next = current.slice();
-        next[next.length - 1] = patch(next[next.length - 1]);
-        return next;
-      });
-
-    try {
-      const answer = await ask(
-        { question, attachments },
-        (step) => patchLast((exchange) => ({ ...exchange, steps: [...exchange.steps, step] })),
-        controller.signal,
-      );
-      patchLast((exchange) => ({ ...exchange, answer, steps: answer.steps, running: false }));
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "The assistant stopped.";
-      patchLast((exchange) => ({ ...exchange, error: message, running: false }));
-    } finally {
-      running.current = null;
-      setBusy(false);
-    }
-  };
-
-  return (
-    <aside
-      ref={panel}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Ask about your data"
-      className="fixed inset-y-0 right-0 z-50 flex w-full max-w-xl flex-col border-l border-border bg-background shadow-2xl"
-    >
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-        <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
-          Ask
-        </span>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </header>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
-        {thread.length === 0 ? (
-          <Empty writes={writes} onPick={setSeed} />
-        ) : (
-          <div className="space-y-7">
-            {thread.map((exchange, index) => (
-              <ExchangeView key={index} exchange={exchange} />
-            ))}
-          </div>
-        )}
-        <div ref={endRef} />
-      </div>
-
-      <AskComposer busy={busy} onSend={send} seed={seed} onSeedUsed={() => setSeed("")} />
-    </aside>
-  );
-}
-
-function Empty({ writes, onPick }: { writes: boolean; onPick: (question: string) => void }) {
-  return (
-    <div className="pt-8 text-center">
-      <Sparkles className="mx-auto h-8 w-8 text-text-muted" aria-hidden="true" />
-      <p className="mt-3 text-sm font-medium text-foreground">Ask about your data</p>
-      <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-text-secondary">
-        Answers come from this application, not from the model{"'"}s memory, and
-        only from what you are allowed to see.
-      </p>
-      {/* What it may do, said before somebody asks it to do the other thing.
-          Reading this after a refusal is reading it too late. */}
-      <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-text-muted">
-        {writes
-          ? "It can change things here, and will say what it is about to change before it does."
-          : "It can read. It cannot change anything."}
-      </p>
-      <div className="mt-5 space-y-2">
-        {EXAMPLES.map((example) => (
-          <button
-            key={example}
-            type="button"
-            onClick={() => onPick(example)}
-            className="block w-full rounded-lg border border-border px-3 py-2 text-left text-sm text-text-secondary transition-colors hover:border-accent/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-          >
-            {example}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // One question and its answer
 // ---------------------------------------------------------------------------
 
-function ExchangeView({ exchange }: { exchange: Exchange }) {
+export function ExchangeView({ exchange }: { exchange: Exchange }) {
   return (
     <div className="space-y-3">
       <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-accent px-3.5 py-2 text-sm text-accent-fg">

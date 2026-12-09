@@ -56,3 +56,43 @@ func TestTheUnsavedGuardIsStillTheOneException(t *testing.T) {
 			"Delete the exception.")
 	}
 }
+
+// The modal every one of those confirms renders must behave like a modal.
+//
+// It did not. It was a styled div: no role, so a screen reader announced
+// nothing; no aria-modal, so the page behind stayed in the reading order; no
+// Escape, so the only way out was the mouse; and no focus management, so the
+// next Tab landed on whatever was behind it. All four fail only for people
+// using a keyboard or a screen reader, which is why it shipped for months.
+//
+// Both admins, because the Vite one is a translation of this file and a
+// translation can drop a line.
+func TestTheConfirmModalBehavesLikeAModal(t *testing.T) {
+	root := t.TempDir()
+	panels := map[string]string{
+		"Next":     adminFileMap(root, tripleOptions())[filepath.Join(root, "apps", "admin", "components", "ui", "confirm-modal.tsx")],
+		"TanStack": adminTanStackFileMap(root, Options{ProjectName: "app", Architecture: ArchTriple, Theme: "atlas"})[filepath.Join(root, "apps", "admin", "src", "components", "ui", "confirm-modal.tsx")],
+	}
+
+	for name, body := range panels {
+		if body == "" {
+			t.Errorf("%s: no confirm-modal.tsx in the file map", name)
+			continue
+		}
+		for _, want := range []struct{ fragment, why string }{
+			{`aria-modal="true"`, "the page behind stays in the reading order"},
+			{`role={variant === "danger" ? "alertdialog" : "dialog"}`, "a screen reader announces nothing"},
+			{`aria-labelledby="confirm-title"`, "the dialog is announced without its question"},
+			{`id="confirm-title"`, "aria-labelledby points at nothing"},
+			{`id="confirm-description"`, "aria-describedby points at nothing"},
+			{`event.key === "Escape"`, "the only way out is the mouse"},
+			{`event.key !== "Tab"`, "Tab leaves the dialog for the page behind it"},
+			{"safe.current?.focus()", "focus stays outside, so the first Tab is the page behind"},
+			{"back.focus()", "focus is lost when the dialog closes"},
+		} {
+			if !strings.Contains(body, want.fragment) {
+				t.Errorf("%s confirm-modal.tsx is missing %s, so %s", name, want.fragment, want.why)
+			}
+		}
+	}
+}

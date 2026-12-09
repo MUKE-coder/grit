@@ -91,6 +91,105 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.615.0 */}
+            <div className="mb-12" id="v3.615.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.615.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>An assistant page, and conversations that are kept</h3>
+
+                <p>
+                  The Ask panel answered one question at a time and forgot it.
+                  Every question was the first question, so a follow-up got a
+                  blank stare, and a file attached on one turn was invisible on
+                  the next: attach a CSV, see it read correctly, ask for the
+                  rows to be imported, and the assistant would start again by
+                  asking what the table looked like. Two of the four faults
+                  reported against the panel were that one thing.
+                </p>
+                <p>
+                  There is a page now, at System, AI and agents, Assistant. A
+                  rail on the left with New chat and your past conversations
+                  grouped by when you had them, the conversation in the middle,
+                  and a composer that keeps the attachments. Open one and it
+                  comes back whole: the question, every tool the assistant ran,
+                  and the answer. Rename one in place, delete one, start
+                  another. The Ask panel writes to the same store, so anything
+                  you start in the panel is waiting on the page with an Open in
+                  Assistant link to get there.
+                </p>
+                <p>
+                  What the model is told about a conversation it is rejoining
+                  is the text of each turn and the files, not the tool calls in
+                  between: replaying those would multiply the tokens on every
+                  turn, and the answer already says what they did. Two tables,{" "}
+                  <code>chat_sessions</code> and <code>chat_messages</code>,
+                  scoped to the person who asked and to their organization. An
+                  answer is saved on a context of its own, so closing the panel
+                  mid-answer keeps what the tools already did.
+                </p>
+
+                <h3>An upgrade that half applied, and the gate that hid it</h3>
+
+                <p>
+                  The pass that mounts the conversation routes also had to put
+                  the store on the assistant handler. A project that got the
+                  routes and failed the handler edit on the same run then hit
+                  that pass&apos;s own &quot;already done&quot; gate on the next
+                  upgrade, which returned before reaching the one edit still
+                  outstanding. It reported nothing at all, and every chat
+                  stayed empty while every question still worked.
+                </p>
+                <p>
+                  They are two passes now, each with its own gate, which is the
+                  second time this exact shape has cost a release. The edit
+                  itself used to match one spelling of the handler literal and
+                  warn on the other; it brace-matches now, so both the
+                  single-line and the field-per-line forms are found.
+                </p>
+
+                <h3>Every confirm in the admin was a styled div</h3>
+
+                <p>
+                  No <code>role</code>, so a screen reader announced nothing.
+                  No <code>aria-modal</code>, so the page behind stayed in the
+                  reading order. No Escape, so the only way out was the mouse.
+                  No focus management, so the next Tab landed on whatever was
+                  behind it. All four fail only for people using a keyboard or
+                  a screen reader, which is why it shipped for months.
+                </p>
+                <p>
+                  It is an <code>alertdialog</code> when the action is
+                  destructive and a <code>dialog</code> otherwise, labelled by
+                  its own question, Escape closes it, Tab cycles inside it,
+                  focus opens on Cancel rather than on the button that deletes,
+                  and focus returns to whatever opened it. One component, so
+                  every confirm in the admin gained it at once.
+                </p>
+
+                <h3>Smaller</h3>
+
+                <p>
+                  The assistant page reserved the wrong amount of chrome, so
+                  the document scrolled as well as the message list and the
+                  composer drifted off the bottom of a chat page. The number is
+                  derived from the top bar and the dock now, and a test adds
+                  the three up. Below a large screen the rail was simply
+                  hidden, which left a phone with no way to reach the history
+                  or start a new chat; it is a disclosure there. The rename and
+                  delete controls appeared on hover, which a touch screen
+                  cannot do, so on a phone they could not be reached at all.
+                  Renaming a conversation to nothing answered with whatever the
+                  database said, rather than naming the field.
+                </p>
+              </div>
+            </div>
+
             {/* v3.614.0 */}
             <div className="mb-12" id="v3.614.0">
               <div className="flex items-center gap-3 mb-4">

@@ -231,6 +231,56 @@ restore_many_invoices  POST /api/v1/invoices/bulk          (write) unarchives`}
           </li>
         </ul>
 
+        <h2>The assistant page, and conversations that are kept</h2>
+        <p>
+          The panel answers one question. <strong>System &rarr; AI and agents &rarr; Assistant</strong>{' '}
+          is where a conversation lives: a rail of past conversations grouped by
+          when you had them, the exchange in the middle, and a composer that
+          keeps its attachments. Open an old one and it comes back whole,
+          including every tool the assistant ran. Rename one in place, delete
+          one, start another.
+        </p>
+        <p>
+          The panel writes to the same store, so a question asked there is
+          waiting on the page, with an <strong>Open in Assistant</strong> link to
+          carry on. Two tables, <code>chat_sessions</code> and{' '}
+          <code>chat_messages</code>, scoped to the person who asked and to
+          their organization: nobody reads anybody else&apos;s.
+        </p>
+        <p>
+          What a rejoined conversation tells the model is the text of each turn
+          and the files attached to it, not the tool calls in between.
+          Replaying those would multiply the tokens on every turn, and the
+          answer already says what they did. The files matter: attach a CSV on
+          one turn and ask for the rows to be imported on the next, and the
+          second turn can still see the file.
+        </p>
+
+        <h2>A knowledge base</h2>
+        <p>
+          Tables hold the records. Nothing in a table says that a customer is a
+          company and never a person, or what your refund policy is after
+          fourteen days. <strong>System &rarr; AI and agents &rarr; Knowledge</strong>{' '}
+          is where that goes: upload a document or paste the text.
+        </p>
+        <p>
+          PDFs, spreadsheets, CSV, Markdown, JSON and plain text are read in the
+          browser, so you see what will be stored before you save it. A scanned
+          PDF is pictures of words, and the screen says so rather than saving a
+          document the assistant would read as blank. Saved text is split into
+          overlapping passages and searched by keyword, and the same screen has
+          a <strong>Try a question</strong> box that runs the identical search
+          the assistant runs: if a question does not find the passage there, it
+          will not find it in an answer either.
+        </p>
+        <p>
+          Connected agents get <code>search_knowledge</code> and{' '}
+          <code>list_knowledge</code>. Reading is open to anyone signed in;
+          adding and removing is admin only, because what an agent reads as fact
+          about your business is not something every account should be able to
+          edit.
+        </p>
+
         <h2>What it all did</h2>
         <p>
           <strong>System → AI analytics</strong> counts what the assistant and your agents
@@ -277,9 +327,9 @@ restore_many_invoices  POST /api/v1/invoices/bulk          (write) unarchives`}
 
         <h2>What is not here yet</h2>
         <p>
-          Charts in the Ask panel, and uploading a knowledge base for it to read. The tools today
-          are the CRUD routes and your resources&apos; own; an aggregation tool is what charts
-          need first, and it is the next piece.
+          Charts. The tools today are the CRUD routes and your resources&apos;
+          own; an aggregation tool is what charts need first, and it is the next
+          piece.
         </p>
       </div>
 

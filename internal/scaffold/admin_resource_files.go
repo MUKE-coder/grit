@@ -3639,6 +3639,8 @@ export function BulkEditModal({ resource, count, pending, onApply, onClose }: Bu
 func adminConfirmModal() string {
 	return `"use client";
 
+import { useEffect, useRef } from "react";
+
 import { AlertCircle, Loader2 } from "@/lib/icons";
 
 interface ConfirmModalProps {
@@ -3664,6 +3666,52 @@ export function ConfirmModal({
   variant = "default",
   loading = false,
 }: ConfirmModalProps) {
+  // Three things a hand-rolled modal is always missing, and all three fail
+  // only for people using a keyboard or a screen reader, which is to say
+  // silently. Escape to leave, focus kept inside the dialog so the next Tab
+  // is a button in it rather than the page behind it, and focus handed back
+  // to whatever opened it.
+  const panel = useRef<HTMLDivElement>(null);
+  const safe = useRef<HTMLButtonElement>(null);
+  const opener = useRef<Element | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    opener.current = document.activeElement;
+    // Cancel, not the confirm button. On a destructive dialog the first Enter
+    // must not be the one that deletes.
+    safe.current?.focus();
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !loading) {
+        event.preventDefault();
+        onCancel();
+        return;
+      }
+      if (event.key !== "Tab" || !panel.current) return;
+      const stops = panel.current.querySelectorAll<HTMLElement>(
+        "button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
+      );
+      if (stops.length === 0) return;
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      const back = opener.current;
+      if (back instanceof HTMLElement && document.contains(back)) back.focus();
+    };
+  }, [open, loading, onCancel]);
+
   if (!open) return null;
 
   return (
@@ -3672,7 +3720,14 @@ export function ConfirmModal({
       {/* The house entrance: 260ms, 8px up, 0.97. Every dialog, popover and
           sheet uses this one, because four surfaces arriving four different
           ways is what makes an interface feel assembled rather than made. */}
-      <div className="relative z-10 w-full max-w-sm rounded-xl border border-border bg-bg-secondary p-6 shadow-2xl motion-safe:animate-grit-enter">
+      <div
+        ref={panel}
+        role={variant === "danger" ? "alertdialog" : "dialog"}
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-description"
+        className="relative z-10 w-full max-w-sm rounded-xl border border-border bg-bg-secondary p-6 shadow-2xl motion-safe:animate-grit-enter"
+      >
         <div className="flex items-start gap-4">
           <div className={` + "`" + `flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
             variant === "danger" ? "bg-danger/10" : "bg-accent/10"
@@ -3682,13 +3737,18 @@ export function ConfirmModal({
             }` + "`" + `} />
           </div>
           <div className="space-y-2">
-            <h3 className="text-lg font-semibold text-foreground">{title}</h3>
-            <p className="text-sm text-text-secondary">{description}</p>
+            <h3 id="confirm-title" className="text-lg font-semibold text-foreground">
+              {title}
+            </h3>
+            <p id="confirm-description" className="text-sm text-text-secondary">
+              {description}
+            </p>
           </div>
         </div>
 
         <div className="mt-6 flex items-center justify-end gap-3">
           <button
+            ref={safe}
             type="button"
             onClick={onCancel}
             disabled={loading}

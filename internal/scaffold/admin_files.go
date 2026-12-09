@@ -326,6 +326,7 @@ func adminFileMap(root string, opts Options) map[string]string {
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "threats", "page.tsx"):        adminThreatsPage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "api-keys", "page.tsx"):       adminAPIKeysPage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "knowledge", "page.tsx"):      adminKnowledgePage(),
+		filepath.Join(adminRoot, "app", "(dashboard)", "system", "assistant", "page.tsx"):      adminAssistantPage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "ai-analytics", "page.tsx"):   adminAIAnalyticsPage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "ai-agents", "page.tsx"):      adminAIAgentsPage(),
 		// Ask: the same tools the MCP server offers, driven by somebody typing a
@@ -333,6 +334,7 @@ func adminFileMap(root string, opts Options) map[string]string {
 		filepath.Join(adminRoot, "components", "ai", "AskLauncher.tsx"):             adminAskLauncher(),
 		filepath.Join(adminRoot, "components", "ai", "AskComposer.tsx"):             adminAskComposer(),
 		filepath.Join(adminRoot, "components", "ai", "AskPanel.tsx"):                adminAskPanel(),
+		filepath.Join(adminRoot, "components", "ai", "conversation.tsx"):            adminConversation(),
 		filepath.Join(adminRoot, "components", "ai", "ToolOutput.tsx"):              adminToolOutput(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "sso", "page.tsx"): adminSSOPage(),
 		// Roles & permissions. The SAME component is used by the Vite admin — a

@@ -505,9 +505,11 @@ func adminTanStackFileMap(root string, opts Options) map[string]string {
 		// quietly dropping a feature.
 		filepath.Join(adminRoot, "src", "components", "ai", "AskLauncher.tsx"):      nextToTanStack(adminAskLauncher()),
 		filepath.Join(adminRoot, "src", "pages", "system", "knowledge.tsx"):         nextToTanStack(adminKnowledgePage()),
+		filepath.Join(adminRoot, "src", "pages", "system", "assistant.tsx"):         nextToTanStack(adminAssistantPage()),
 		filepath.Join(adminRoot, "src", "pages", "system", "ai-analytics.tsx"):      nextToTanStack(adminAIAnalyticsPage()),
 		filepath.Join(adminRoot, "src", "components", "ai", "AskComposer.tsx"):      nextToTanStack(adminAskComposer()),
 		filepath.Join(adminRoot, "src", "components", "ai", "AskPanel.tsx"):         nextToTanStack(adminAskPanel()),
+		filepath.Join(adminRoot, "src", "components", "ai", "conversation.tsx"):     nextToTanStack(adminConversation()),
 		filepath.Join(adminRoot, "src", "components", "ai", "ToolOutput.tsx"):       nextToTanStack(adminToolOutput()),
 		filepath.Join(adminRoot, "src", "hooks", "use-system-health.ts"):            nextToTanStack(adminUseSystemHealth()),
 		filepath.Join(adminRoot, "src", "components", "ui", "pill.tsx"):             nextToTanStack(adminPillPrimitive()),

@@ -35,6 +35,9 @@ import {
   Activity, Bell, Calendar, Database, FileText, Mail,
   MessageSquare, Shield, ShieldCheck, TrendingUp, Upload, Link as LinkIcon, Search,
   UserCheck, Settings, LayoutGrid, KeyRound, Workflow, Server, Trash2, Bot,
+  // v3.615.0 - the assistant page tile. An icon being in the iconMap does not
+  // make it importable here: it has to be a named export of lib/icons too.
+  Sparkles,
 } from "@/lib/icons";
 
 // Every operational surface is grouped under one of these tabs. The whole
@@ -101,6 +104,7 @@ const TILES: SystemTile[] = [
   // ── AI & Integrations ───────────────────────────────────────────────────
   { href: "/system/ai-agents", category: "AI & Integrations", title: "AI and agents", description: "Let Claude Code, Cursor or any MCP client use this system, with only the tools you tick.", icon: <Bot className="h-5 w-5" /> },
   { href: "/system/ai-analytics", category: "AI & Integrations", title: "AI analytics", description: "What the assistant and your agents did, how well, and what it cost.", icon: <TrendingUp className="h-5 w-5" /> },
+  { href: "/system/assistant", category: "AI & Integrations", title: "Assistant", description: "Ask about your data, attach a file, and pick up a conversation where you left it.", icon: <Sparkles className="h-5 w-5" /> },
   { href: "/system/knowledge", category: "AI & Integrations", title: "Knowledge", description: "What the assistant knows that is not in a table: policies, handbooks, your words.", icon: <FileText className="h-5 w-5" /> },
   { href: "/system/api-keys",  category: "AI & Integrations", title: "API keys",      description: "Long-lived credentials for scripts and integrations, instead of a login.",             icon: <KeyRound className="h-5 w-5" /> },
   // ── Data & Files ────────────────────────────────────────────────────────

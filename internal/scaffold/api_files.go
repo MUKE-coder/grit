@@ -2141,6 +2141,10 @@ func Models() []interface{} {
 		// passages search returns.
 		&KnowledgeDocument{},
 		&KnowledgeChunk{},
+		// Conversations with the assistant, so one can be reopened and so the
+		// next question in it is answered with the last one in view.
+		&ChatSession{},
+		&ChatMessage{},
 		// Uploads the scanner refused or flagged. Beside ActivityLog because
 		// a threat writes to both: the row here for the queries an operator
 		// actually runs (by file hash, by client fingerprint), and a chained
@@ -8892,6 +8896,7 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	settingsHandler := &handlers.SettingsHandler{DB: db}
 	aiUsageHandler := &handlers.AIUsageHandler{DB: db}
 	knowledgeHandler := &handlers.KnowledgeHandler{DB: db}
+	chatHandler := &handlers.ChatHandler{DB: db}
 	flagsEngine := flags.New(db, realtimeHub)
 	featureFlagHandler := handlers.NewFeatureFlagHandler(db, flagsEngine)
 ` + routesRealtimeHandlerNew + `
@@ -9090,7 +9095,7 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 			inApp.InstructionsFrom(func(c *gin.Context) string {
 				return settings.String(c.Request.Context(), "mcp.instructions")
 			})
-			assistantHandler = &handlers.AssistantHandler{Assistant: inApp}
+			assistantHandler = &handlers.AssistantHandler{Assistant: inApp, DB: db}
 		}
 	}
 
@@ -9207,6 +9212,14 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		protected.GET("/knowledge", knowledgeHandler.List)
 		protected.GET("/knowledge/search", knowledgeHandler.Search)
 		protected.GET("/knowledge/:id", knowledgeHandler.Get)
+
+		// Saved conversations. Every one of these is scoped to the signed-in
+		// person inside the handler: a chat holds whatever somebody typed or
+		// attached, so it is theirs and not the installation's.
+		protected.GET("/ai/chats", chatHandler.List)
+		protected.GET("/ai/chats/:id", chatHandler.Get)
+		protected.PATCH("/ai/chats/:id", chatHandler.Rename)
+		protected.DELETE("/ai/chats/:id", chatHandler.Delete)
 
 		// AI — only mounted when the module is enabled, so an app that
 		// doesn't use it exposes no AI surface at all (MODULE_AI=false).

@@ -191,6 +191,9 @@ func Upgrade(uOpts UpgradeOptions) error {
 		if err := writeKnowledgeFiles(root, opts); err != nil {
 			return fmt.Errorf("updating the knowledge base: %w", err)
 		}
+		if err := writeChatFiles(root, opts); err != nil {
+			return fmt.Errorf("updating the conversation store: %w", err)
+		}
 		// The sagas package, for a project that predates it. Created once: it
 		// holds the developer's sagas and the generator injects into it.
 		if _, err := writeSagaRegistry(root, opts); err != nil {
@@ -1691,7 +1694,6 @@ func upgradeAdminFiles(root string, opts Options, uOpts UpgradeOptions) (int, er
 	if !keepI18n {
 		n += pruneUnwiredI18n(adminRoot)
 	}
-
 
 	// The variants editor, where the add-on is installed. It is written by
 	// `grit add variants` and was never refreshed, so a fix to the matrix or

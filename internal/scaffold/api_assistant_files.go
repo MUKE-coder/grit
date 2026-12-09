@@ -439,19 +439,31 @@ func apiAssistantHandlerGo(module string) string {
 	return `package handlers
 
 import (
+	"context"
+	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"` + module + `/internal/ai"
 	"` + module + `/internal/assistant"
+	"` + module + `/internal/chat"
+	"` + module + `/internal/models"
 	"` + module + `/internal/respond"
 )
 
 // AssistantHandler answers a question from the signed-in person.
 type AssistantHandler struct {
 	Assistant *assistant.Assistant
+
+	// DB is the conversation store. Nil switches saving off and the
+	// assistant answers one question at a time, which is what it did before
+	// there were conversations.
+	DB *gorm.DB
 }
 
 type askRequest struct {
@@ -460,9 +472,16 @@ type askRequest struct {
 	// Attachments are read in the browser and sent as text. See the type.
 	Attachments []assistant.Attachment ` + backtick(`json:"attachments,omitempty"`) + `
 
-	// History is the conversation so far, as it was returned. Optional: a
-	// question with no history is a fresh conversation, which is the common
-	// case and should not require the client to send an empty array.
+	// ChatID continues a saved conversation. Empty starts one: the answer
+	// names the new id so the client can carry it into the next question.
+	//
+	// When it is set, History is ignored and the conversation is read from
+	// the database. A client that could send its own history could send
+	// somebody else's.
+	ChatID string ` + backtick(`json:"chat_id,omitempty"`) + `
+
+	// History is the conversation so far, as it was returned. Only read when
+	// there is no store and no ChatID.
 	History []ai.WireMessage ` + backtick(`json:"history,omitempty"`) + `
 }
 
@@ -495,8 +514,21 @@ func (h *AssistantHandler) AskStream(c *gin.Context) {
 	// until the end and turns this back into the thing it replaces.
 	c.Header("X-Accel-Buffering", "no")
 
+	// The conversation, before anything is asked of the model.
+	//
+	// Attachments are the whole conversation's, not this turn's. A file
+	// brought in on turn one is still there on turn four, which is what
+	// somebody means by "now import the rows from that spreadsheet". Sending
+	// only this turn's is what made that request fail against a model that
+	// had, a moment earlier, described the file perfectly.
+	convo := h.conversation(c, &req)
+	if convo.id != "" {
+		c.SSEvent("chat", gin.H{"id": convo.id, "title": convo.title})
+		c.Writer.Flush()
+	}
+
 	answer, err := h.Assistant.AskWatching(
-		c.Request.Context(), c, req.Question, req.History, req.Attachments,
+		c.Request.Context(), c, req.Question, convo.history, convo.attachments,
 		func(step assistant.Step) {
 			c.SSEvent("step", step)
 			c.Writer.Flush()
@@ -509,11 +541,170 @@ func (h *AssistantHandler) AskStream(c *gin.Context) {
 		log.Printf("[assistant] %v", err)
 		c.SSEvent("error", gin.H{"message": assistantFailureMessage(err)})
 		c.Writer.Flush()
+		convo.saveFailure(c, req, err)
 		return
 	}
 
+	convo.saveAnswer(c, req, answer)
+
 	c.SSEvent("answer", answer)
 	c.Writer.Flush()
+}
+
+// conversation is one question's place in a saved chat: what came before it,
+// every file the chat holds, and where the answer will be written.
+type conversation struct {
+	store   *chat.Store
+	id      string
+	title   string
+	history []ai.WireMessage
+
+	// attachments is this turn's files and every earlier turn's, in the order
+	// they arrived.
+	attachments []assistant.Attachment
+}
+
+// conversation loads or opens the chat this question belongs to.
+//
+// Every failure here is soft. A question that cannot be saved is still a
+// question worth answering, and refusing to answer because the history table
+// is unhappy would turn a cosmetic fault into an outage.
+func (h *AssistantHandler) conversation(c *gin.Context, req *askRequest) *conversation {
+	convo := &conversation{attachments: req.Attachments}
+	if h.DB == nil {
+		convo.history = req.History
+		return convo
+	}
+	convo.store = &chat.Store{DB: h.DB}
+	who := chat.Owner{
+		UserID:         c.GetString("user_id"),
+		OrganizationID: c.GetString("organization_id"),
+	}
+	if who.UserID == "" {
+		convo.history = req.History
+		convo.store = nil
+		return convo
+	}
+
+	if req.ChatID != "" {
+		session, messages, err := convo.store.Get(c.Request.Context(), who, req.ChatID)
+		if err != nil {
+			// Including "not yours". The question is answered as a new
+			// conversation rather than refused, and nothing says which of the
+			// two it was.
+			log.Printf("[assistant] reopening %s: %v", req.ChatID, err)
+		} else {
+			convo.id = session.ID
+			convo.title = session.Title
+			convo.history, convo.attachments = replay(messages, req.Attachments)
+		}
+	}
+
+	if convo.id == "" {
+		session, err := convo.store.Start(c.Request.Context(), who, req.Question)
+		if err != nil {
+			log.Printf("[assistant] starting a conversation: %v", err)
+			convo.store = nil
+			return convo
+		}
+		convo.id = session.ID
+		convo.title = session.Title
+	}
+
+	convo.saveQuestion(c, *req)
+	return convo
+}
+
+// replay rebuilds what the model is told about a conversation it is rejoining.
+//
+// The text of each turn, not the tool calls in between. Replaying those would
+// multiply the tokens on every turn, and the answer already says what they
+// did: that sentence is the part the next turn needs.
+func replay(messages []models.ChatMessage, now []assistant.Attachment) ([]ai.WireMessage, []assistant.Attachment) {
+	history := make([]ai.WireMessage, 0, len(messages))
+	var files []assistant.Attachment
+
+	for _, m := range messages {
+		if strings.TrimSpace(m.Text) != "" {
+			history = append(history, ai.WireMessage{Role: m.Role, Content: m.Text})
+		}
+		if m.Attachments == "" {
+			continue
+		}
+		var earlier []assistant.Attachment
+		if err := json.Unmarshal([]byte(m.Attachments), &earlier); err != nil {
+			log.Printf("[assistant] a stored attachment could not be read: %v", err)
+			continue
+		}
+		files = append(files, earlier...)
+	}
+	return history, append(files, now...)
+}
+
+func (c *conversation) saveQuestion(ctx *gin.Context, req askRequest) {
+	if c.store == nil || c.id == "" {
+		return
+	}
+	// This turn's files only. The earlier ones are already on their own rows,
+	// and writing them again on every turn would square the storage.
+	attached := ""
+	if len(req.Attachments) > 0 {
+		if encoded, err := json.Marshal(req.Attachments); err == nil {
+			attached = string(encoded)
+		}
+	}
+	c.note(ctx, models.ChatMessage{
+		Role:        "user",
+		Text:        req.Question,
+		Attachments: attached,
+	})
+}
+
+func (c *conversation) saveAnswer(ctx *gin.Context, req askRequest, answer *assistant.Answer) {
+	if c.store == nil || c.id == "" || answer == nil {
+		return
+	}
+	steps := ""
+	if len(answer.Steps) > 0 {
+		if encoded, err := json.Marshal(answer.Steps); err == nil {
+			steps = string(encoded)
+		}
+	}
+	c.note(ctx, models.ChatMessage{
+		Role:      "assistant",
+		Text:      answer.Text,
+		Steps:     steps,
+		Refused:   answer.Refused,
+		Truncated: answer.Truncated,
+	})
+}
+
+// saveFailure records that the question was asked and not answered.
+//
+// Without this a reopened conversation shows a question with nothing after
+// it, which reads as a question the assistant ignored rather than one that
+// failed.
+func (c *conversation) saveFailure(ctx *gin.Context, req askRequest, err error) {
+	if c.store == nil || c.id == "" {
+		return
+	}
+	c.note(ctx, models.ChatMessage{
+		Role: "assistant",
+		Text: assistantFailureMessage(err),
+	})
+}
+
+// note writes a turn, on a context of its own.
+//
+// The request's context is cancelled the moment the reader closes the panel,
+// and the answer is worth keeping even then: the tools already ran, and a
+// conversation missing the turn that did the work is worse than no history.
+func (c *conversation) note(ctx *gin.Context, message models.ChatMessage) {
+	saving, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.store.Add(saving, c.id, message); err != nil {
+		log.Printf("[assistant] saving a turn: %v", err)
+	}
 }
 
 // assistantFailureMessage is what aiFailure would have said, as a string.
@@ -560,8 +751,11 @@ func (h *AssistantHandler) Ask(c *gin.Context) {
 		return
 	}
 
-	answer, err := h.Assistant.AskWatching(c.Request.Context(), c, req.Question, req.History, req.Attachments, nil)
+	convo := h.conversation(c, &req)
+
+	answer, err := h.Assistant.AskWatching(c.Request.Context(), c, req.Question, convo.history, convo.attachments, nil)
 	if err != nil {
+		convo.saveFailure(c, req, err)
 		// The same classifier the AI endpoints use, so a key the gateway
 		// refused, a model it does not know and a network that never reached
 		// it are three different answers here as well. One flat sentence sent
@@ -574,7 +768,111 @@ func (h *AssistantHandler) Ask(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"data": answer})
+	convo.saveAnswer(c, req, answer)
+
+	c.JSON(http.StatusOK, gin.H{"data": answer, "chat_id": convo.id})
+}
+`
+}
+
+// apiAssistantHandlerTestGo tests the one function that decides whether a
+// conversation is a conversation.
+//
+// replay is what the user was missing: every question was answered as if it
+// were the first, so a file attached on one turn was invisible on the next and
+// the model went back to asking what the table looked like. The store and the
+// page both looked right while this was absent, which is why it gets a test of
+// its own rather than a line in an end-to-end one.
+func apiAssistantHandlerTestGo(module string) string {
+	return `package handlers
+
+import (
+	"encoding/json"
+	"testing"
+
+	"{{MODULE}}/internal/assistant"
+	"{{MODULE}}/internal/models"
+)
+
+func TestReplayCarriesEveryTurnInOrder(t *testing.T) {
+	history, _ := replay([]models.ChatMessage{
+		{Role: "user", Text: "how many contacts are there?"},
+		{Role: "assistant", Text: "There are 42."},
+		{Role: "user", Text: "and how many are in Kampala?"},
+	}, nil)
+
+	if len(history) != 3 {
+		t.Fatalf("want 3 turns, got %d: a follow-up question would be answered as if it were the first", len(history))
+	}
+	for i, want := range []struct{ role, text string }{
+		{"user", "how many contacts are there?"},
+		{"assistant", "There are 42."},
+		{"user", "and how many are in Kampala?"},
+	} {
+		if history[i].Role != want.role || history[i].Content != want.text {
+			t.Errorf("turn %d is %q/%q, want %q/%q", i, history[i].Role, history[i].Content, want.role, want.text)
+		}
+	}
+}
+
+func TestReplayKeepsAFileAttachedOnAnEarlierTurn(t *testing.T) {
+	// The reported bug, as a test. A CSV was attached on turn one and the
+	// import asked for on turn two, and the second turn could not see it.
+	earlier, err := json.Marshal([]assistant.Attachment{{Name: "contacts.csv", Text: "name,email"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, files := replay([]models.ChatMessage{
+		{Role: "user", Text: "what is in this?", Attachments: string(earlier)},
+		{Role: "assistant", Text: "Five contacts."},
+		{Role: "user", Text: "import them"},
+	}, nil)
+
+	if len(files) != 1 {
+		t.Fatalf("want the earlier file, got %d: the import turn cannot see what it is importing", len(files))
+	}
+	if files[0].Name != "contacts.csv" || files[0].Text != "name,email" {
+		t.Errorf("the file came back changed: %+v", files[0])
+	}
+}
+
+func TestThisTurnsFilesComeAfterTheEarlierOnes(t *testing.T) {
+	earlier, _ := json.Marshal([]assistant.Attachment{{Name: "first.csv"}})
+	_, files := replay(
+		[]models.ChatMessage{{Role: "user", Text: "one", Attachments: string(earlier)}},
+		[]assistant.Attachment{{Name: "second.csv"}},
+	)
+	if len(files) != 2 || files[0].Name != "first.csv" || files[1].Name != "second.csv" {
+		t.Errorf("wrong order: %+v", files)
+	}
+}
+
+func TestAnEmptyTurnIsNotSentToTheModel(t *testing.T) {
+	// A failed turn can leave a row with no text. Sent as an empty message it
+	// is a wire error on some providers, not a blank turn.
+	history, _ := replay([]models.ChatMessage{
+		{Role: "user", Text: "   "},
+		{Role: "assistant", Text: ""},
+		{Role: "user", Text: "still here?"},
+	}, nil)
+	if len(history) != 1 || history[0].Content != "still here?" {
+		t.Errorf("empty turns were not dropped: %+v", history)
+	}
+}
+
+func TestUnreadableStoredAttachmentsDoNotLoseTheTurn(t *testing.T) {
+	// A row written by an older version, or a truncated column. The text of
+	// the conversation is worth more than the file, so it survives.
+	history, files := replay([]models.ChatMessage{
+		{Role: "user", Text: "read this", Attachments: "{not json"},
+	}, nil)
+	if len(history) != 1 {
+		t.Errorf("the turn was dropped along with its unreadable file: %+v", history)
+	}
+	if len(files) != 0 {
+		t.Errorf("want no files, got %+v", files)
+	}
 }
 `
 }

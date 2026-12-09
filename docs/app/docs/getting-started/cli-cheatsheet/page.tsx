@@ -477,7 +477,7 @@ export default function CLICheatsheetPage() {
                     desc="Created and read, never changed or deleted: for ledgers and audit trails"
                   />
                   <TerminalCard
-                    cmd='grit g resource ChatMessage --fields "body:text,attachment:file" --retain 90d'
+                    cmd='grit g resource SupportMessage --fields "body:text,attachment:file" --retain 90d'
                     desc="Removed for good 90 days after they are created, with their files: the retention a privacy policy promises"
                   />
                   <TerminalCard

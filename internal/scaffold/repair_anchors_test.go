@@ -32,6 +32,9 @@ func TestEveryRoutesRepairAnchorIsInTheTemplate(t *testing.T) {
 		"knowledgeSettingsAnchor": knowledgeSettingsAnchor,
 		"knowledgeHandlerAnchor":  knowledgeHandlerAnchor,
 		"knowledgeWriteAnchor":    knowledgeWriteAnchor,
+		"chatRoutesAnchor":        chatRoutesAnchor,
+		"knowledgeHandlerLine":    knowledgeHandlerLine,
+		"chatHandlerLine":         chatHandlerLine,
 	}
 
 	for name, anchor := range anchors {

@@ -26,7 +26,7 @@ export default function RetentionPage() {
               <h2 id="generate">Generate one</h2>
               <CodeBlock
                 terminal
-                code={`grit generate resource ChatMessage \\
+                code={`grit generate resource SupportMessage \\
   --fields "body:text,attachment:file" \\
   --retain 90d
 grit migrate`}
@@ -78,11 +78,11 @@ grit migrate`}
               <p>The window is declared in the model&apos;s own file:</p>
               <CodeBlock
                 language="go"
-                filename="apps/api/internal/models/chat_message.go"
-                code={`func init() { retention.Register(&ChatMessage{}, 90*24*time.Hour) }`}
+                filename="apps/api/internal/models/support_message.go"
+                code={`func init() { retention.Register(&SupportMessage{}, 90*24*time.Hour) }`}
               />
               <p>
-                That is the whole policy. <code>grit remove resource ChatMessage</code> deletes the
+                That is the whole policy. <code>grit remove resource SupportMessage</code> deletes the
                 model and the policy with it, and changing the number changes the window. A window
                 that is not positive stops the API from starting, because a window of zero would
                 delete every row on the next run.

@@ -59,6 +59,8 @@ var reservedModels = map[string]string{
 	"AIUsage":           "what the assistant and connected agents did, which the AI analytics screen counts",
 	"KnowledgeDocument": "a document in the knowledge base the assistant reads",
 	"KnowledgeChunk":    "a searchable passage of a knowledge-base document",
+	"ChatSession":       "one saved conversation with the assistant",
+	"ChatMessage":       "one turn of a saved conversation",
 	"UserActivity":      "the audit log",
 	"ThreatEvent":       "the upload scanner",
 	"AccessReview":      "access reviews",

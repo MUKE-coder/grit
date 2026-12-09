@@ -57,6 +57,9 @@ func repairAIUsage(root string, opts Options) error {
 		if err := repairSourceFile(root, m, models, repairKnowledgeModelSource); err != nil {
 			return err
 		}
+		if err := repairSourceFile(root, m, models, repairChatModelSource); err != nil {
+			return err
+		}
 	}
 
 	routes := filepath.Join(apiRoot, "internal", "routes", "routes.go")
@@ -84,7 +87,13 @@ func repairAIUsage(root string, opts Options) error {
 	if err := repairSourceFile(root, m, routes, repairKnowledgeReadsSource); err != nil {
 		return err
 	}
-	return repairSourceFile(root, m, routes, repairKnowledgeWritesSource)
+	if err := repairSourceFile(root, m, routes, repairKnowledgeWritesSource); err != nil {
+		return err
+	}
+	if err := repairSourceFile(root, m, routes, repairChatRoutesSource); err != nil {
+		return err
+	}
+	return repairSourceFile(root, m, routes, repairAssistantStoreSource)
 }
 
 // knowledgeModelRegistration is the pair of tables the knowledge base needs.
@@ -337,3 +346,146 @@ func repairKnowledgeWritesSource(src string) (string, []string, []string) {
 		"the knowledge base is writable, so its screen can save a document",
 	}, nil
 }
+
+// ─── Saved conversations, on a project that already exists ──────────────────
+
+// chatModelRegistration is the pair of tables a saved conversation needs.
+const chatModelRegistration = `		// Conversations with the assistant, so one can be reopened and so the
+		// next question in it is answered with the last one in view.
+		&ChatSession{},
+		&ChatMessage{},
+`
+
+// repairChatModelSource registers the conversation tables.
+func repairChatModelSource(src string) (string, []string, []string) {
+	if strings.Contains(src, "&ChatSession{}") {
+		return src, nil, nil
+	}
+	if strings.Count(src, aiUsageModelAnchor) != 1 {
+		return src, nil, []string{
+			"the model list has no &ActivityLog{} line to anchor on, so the conversation " +
+				"tables were not registered: add &ChatSession{} and &ChatMessage{} to " +
+				"Models(), or the assistant page reads tables grit migrate never created",
+		}
+	}
+	out := strings.Replace(src, aiUsageModelAnchor, aiUsageModelAnchor+chatModelRegistration, 1)
+	return out, []string{
+		"the conversation tables are in the model list, so migrate creates them and a " +
+			"chat can be reopened",
+	}, nil
+}
+
+// chatRoutesAnchor is the last knowledge read, which the pass before this one
+// guarantees.
+const chatRoutesAnchor = "		protected.GET(\"/knowledge/:id\", knowledgeHandler.Get)\n"
+
+// repairChatRoutesSource mounts the four conversation routes and hands the
+// assistant the store it saves through.
+func repairChatRoutesSource(src string) (string, []string, []string) {
+	if strings.Contains(src, "chatHandler") {
+		return src, nil, nil
+	}
+	if strings.Count(src, chatRoutesAnchor) != 1 {
+		return src, nil, []string{
+			"routes.go has no /knowledge/:id route to anchor on, so saved conversations " +
+				"were not mounted: the assistant answers, and the page that lists chats " +
+				"finds nothing",
+		}
+	}
+	if strings.Count(src, knowledgeHandlerLine) != 1 {
+		return src, nil, []string{
+			"routes.go has no knowledge handler to build the chat handler beside, so " +
+				"saved conversations were not mounted",
+		}
+	}
+
+	out := strings.Replace(src, knowledgeHandlerLine, knowledgeHandlerLine+chatHandlerLine, 1)
+	out = strings.Replace(out, chatRoutesAnchor, chatRoutesAnchor+
+		"		protected.GET(\"/ai/chats\", chatHandler.List)\n"+
+		"		protected.GET(\"/ai/chats/:id\", chatHandler.Get)\n"+
+		"		protected.PATCH(\"/ai/chats/:id\", chatHandler.Rename)\n"+
+		"		protected.DELETE(\"/ai/chats/:id\", chatHandler.Delete)\n", 1)
+
+	return out, []string{
+		"saved conversations are mounted, so a chat can be listed, reopened and renamed",
+	}, nil
+}
+
+// repairAssistantStoreSource is its own pass, and the reason is a bug it
+// caused. It used to be the tail of repairChatRoutesSource, behind that
+// function's "chatHandler is already here" gate. A project that got the routes
+// from one upgrade and failed the store edit on the same run then had the gate
+// shut in front of the one edit still outstanding: the second upgrade reported
+// nothing at all, and every chat stayed empty while every question worked.
+//
+// Without the store the assistant answers and saves nothing, which is the
+// worst shape of a half-applied upgrade, because nothing anywhere reports a
+// fault.
+func repairAssistantStoreSource(src string) (string, []string, []string) {
+	out, added, found := addAssistantStore(src)
+	switch {
+	case added:
+		return out, []string{
+			"the assistant writes to the conversation store, so what it answers is kept",
+		}, nil
+	case !found:
+		return src, nil, []string{
+			"routes.go builds no handlers.AssistantHandler, so nothing will be saved: " +
+				"every chat stays empty while every question still works",
+		}
+	}
+	return src, nil, nil
+}
+
+// addAssistantStore puts DB: db into the assistant handler, whichever way the
+// literal happens to be written.
+//
+// Matching a spelling of it was the first attempt and it was wrong within a
+// release: the template writes the fields on one line and every project
+// generated before it has them on four. A repair that matches one layout
+// warns on the other and leaves the project half upgraded, which is the
+// failure this whole function exists to report.
+//
+// Returns the source, whether a field was added, and whether a handler was
+// found at all. Those are three outcomes, not two: already correct is not the
+// same as absent, and only one of them is worth a warning.
+func addAssistantStore(src string) (string, bool, bool) {
+	const literal = "&handlers.AssistantHandler{"
+	start := strings.Index(src, literal)
+	if start == -1 {
+		return src, false, false
+	}
+
+	open := start + len(literal)
+	depth, end := 1, open
+	for end < len(src) && depth > 0 {
+		switch src[end] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+		}
+		end++
+	}
+	if depth != 0 {
+		return src, false, true
+	}
+	if strings.Contains(src[open:end], "DB:") {
+		return src, false, true
+	}
+
+	if strings.HasPrefix(src[open:], "\n") {
+		// A field per line, so the new one goes on a line of its own, indented
+		// one deeper than the line the literal opens on.
+		line := strings.LastIndex(src[:start], "\n") + 1
+		indent := src[line : line+len(src[line:start])-len(strings.TrimLeft(src[line:start], " \t"))]
+		return src[:open] + "\n" + indent + "\tDB: db," + src[open:], true, true
+	}
+	return src[:open] + "DB: db, " + src[open:], true, true
+}
+
+const knowledgeHandlerLine = "	knowledgeHandler := &handlers.KnowledgeHandler{DB: db}\n"
+
+const chatHandlerLine = "	chatHandler := &handlers.ChatHandler{DB: db}\n"
+
+

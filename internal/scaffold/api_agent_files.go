@@ -44,6 +44,7 @@ func agentFiles(root string, opts Options) map[string]string {
 		filepath.Join(apiRoot, "internal", "ai", "tools.go"):            apiAIToolsGo(),
 		filepath.Join(apiRoot, "internal", "assistant", "assistant.go"): apiAssistantGo(module),
 		filepath.Join(apiRoot, "internal", "handlers", "assistant.go"):  apiAssistantHandlerGo(module),
+		filepath.Join(apiRoot, "internal", "handlers", "assistant_replay_test.go"): apiAssistantHandlerTestGo(module),
 	}
 
 	for path, content := range files {
