@@ -150,18 +150,20 @@ func (a *AI) Converse(ctx context.Context, messages []WireMessage, tools []Tool,
 	if err != nil {
 		return nil, fmt.Errorf("creating request: %w", err)
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+a.apiKey)
-	httpReq.Header.Set("Content-Type", "application/json")
+	// Through apply, so a provider that needs an extra header gets it here
+	// too. Setting them inline is how the tool-calling path ends up being the
+	// one that does not work on Cloudflare.
+	a.apply(httpReq)
 
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("calling AI Gateway: %w", err)
+		return nil, fmt.Errorf("calling %s: %w", a.Describe(), err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
 		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("AI Gateway error (%d): %s", resp.StatusCode, string(respBody))
+		return nil, fmt.Errorf("%s error (%d): %s", a.Describe(), resp.StatusCode, string(respBody))
 	}
 
 	var result struct {

@@ -65,6 +65,24 @@ ASSISTANT_WRITES=false`}
         </p>
 
         <p>
+          <code>AI_PROVIDER</code> chooses the gateway: <code>vercel</code>,{' '}
+          <code>openrouter</code> or <code>cloudflare</code>. All three speak the OpenAI
+          chat-completions dialect, so the tools, the loop and the code are identical; what
+          differs is the address, what the key is, and how model ids are spelled. Cloudflare also
+          needs <code>AI_CLOUDFLARE_ACCOUNT_ID</code>, because its account id is part of the URL
+          rather than a header, and the API says so at boot instead of calling an address with a
+          hole in it.
+        </p>
+
+        <p>
+          <strong>System → AI and agents</strong> shows which model is configured and has a{' '}
+          <strong>Test it</strong> button. Worth using before anybody asks a question: every AI
+          failure in a new project is configuration, and a refused key, a model the provider has
+          never heard of and a network that never connected all look the same from the outside.
+          The check tells them apart in one click.
+        </p>
+
+        <p>
           The two write switches are separate on purpose. Letting your own team ask a question is
           one decision, letting an outside agent connect is another, and letting either of them
           change a row is a third. One switch would have made all three the same decision.
@@ -175,8 +193,15 @@ delete_invoice      DELETE /api/v1/invoices/:id    (write)`}
             than a refusal, because nobody checks it.
           </li>
           <li>
-            The loop stops after six steps, and an answer cut short says so instead of passing
-            itself off as whole.
+            The loop stops after twenty steps (<code>ASSISTANT_MAX_STEPS</code>), and an answer
+            cut short says so instead of passing itself off as whole. Six was the first number
+            and it was too few: &ldquo;create twenty contacts from this list&rdquo; is a describe,
+            then the writes, then a count.
+          </li>
+          <li>
+            The panel counts refusals itself rather than believing the sentence. Asked to create
+            ten records against an endpoint that answered 404 ten times, a model will tell you it
+            created ten records; the count beside it says ten actions were refused.
           </li>
           <li>
             Tools run as the person asking. A smaller number than they expected is usually a

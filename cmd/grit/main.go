@@ -37,7 +37,7 @@ import (
 	"github.com/MUKE-coder/grit/v3/internal/ui"
 )
 
-var version = "3.609.0"
+var version = "3.610.0"
 
 // usageError marks the errors where showing usage is the helpful thing: an
 // unknown flag, a missing argument. Everything else is a runtime failure, and
@@ -249,12 +249,23 @@ func newCmd() *cobra.Command {
 				Full:        full,
 			}
 
-			if !opts.InPlace {
+			// Running from a folder that already has the project's name
+			// scaffolds into it rather than nesting a second one inside it.
+			//
+			// The local is what changes, and opts follows it. Setting only
+			// opts.InPlace left every step AFTER the scaffold computing its
+			// own root from the stale local: the access table was generated
+			// against a directory that did not exist, which returns "nothing
+			// found" without an error, so the project shipped without
+			// internal/access/registry.go and did not compile. Frontend
+			// dependencies were installed into the same missing directory.
+			if !inPlace {
 				cwd, err := os.Getwd()
 				if err == nil && filepath.Base(cwd) == projectName {
-					opts.InPlace = true
+					inPlace = true
 				}
 			}
+			opts.InPlace = inPlace
 
 			// Map architecture shorthand flags
 			switch archFlag {
@@ -501,9 +512,19 @@ func newCmd() *cobra.Command {
 			// now that the scaffold is on disk. Without this the routes screen
 			// has no access column on a brand new project, which is the first
 			// place anyone would look at it.
-			if _, err := accessgen.Generate(projectRoot); err != nil {
+			res, err := accessgen.Generate(projectRoot)
+			switch {
+			case err != nil:
 				color.Yellow("  ! the access table could not be written: %v\n", err)
 				color.Yellow("    the project is fine; `grit doctor` has the detail\n")
+			case res.Path == "":
+				// Generate answers "nothing found" without an error for a project
+				// with no Go API, which is a real shape. Said out loud because for
+				// every other shape it means the root is wrong and the project will
+				// not compile: internal/access refers to a table only registry.go
+				// declares.
+				color.Yellow("  ! no route file was found under %q, so the access table was not written\n", projectRoot)
+				color.Yellow("    run `grit routes --write` inside the project\n")
 			}
 
 			printSuccess(projectName, opts, time.Since(started), depsInstalled)

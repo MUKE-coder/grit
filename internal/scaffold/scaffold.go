@@ -123,7 +123,7 @@ type Options struct {
 // DefaultVersion is the fallback string written into scaffolded README/docs
 // when Options.Version is empty. Kept in sync with cmd/grit/main.go's
 // version variable on release.
-const DefaultVersion = "3.609.0"
+const DefaultVersion = "3.610.0"
 
 // Normalize maps legacy boolean flags to the new Architecture enum.
 // Call this after constructing Options from CLI flags.
@@ -720,6 +720,11 @@ func Run(opts Options) error {
 	if err := writeCronFiles(root, opts); err != nil {
 		return fmt.Errorf("writing cron files: %w", err)
 	}
+	// The MCP server and the assistant, from the one list the upgrade also
+	// writes.
+	if err := writeAgentFiles(root, opts); err != nil {
+		return err
+	}
 	if err := writeAIFiles(root, opts); err != nil {
 		return fmt.Errorf("writing AI files: %w", err)
 	}
@@ -1051,6 +1056,11 @@ func RunSingle(opts Options) error {
 	}
 	if err := writeCronFiles(root, opts); err != nil {
 		return fmt.Errorf("writing cron files: %w", err)
+	}
+	// The MCP server and the assistant, from the one list the upgrade also
+	// writes.
+	if err := writeAgentFiles(root, opts); err != nil {
+		return err
 	}
 	if err := writeAIFiles(root, opts); err != nil {
 		return fmt.Errorf("writing AI files: %w", err)

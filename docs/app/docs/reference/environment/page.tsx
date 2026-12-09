@@ -1231,10 +1231,16 @@ const SETTINGS: EnvSetting[] = [
     doc: "Caches the signed-in user's row for a few seconds, so a burst of requests from one person is one read. Set it to off to read the row on every request, which is what you want when another system is editing users behind the app.",
   },
   {
+    key: "AI_PROVIDER",
+    section: "AI",
+    value: "vercel",
+    doc: "Which gateway to call: vercel, openrouter or cloudflare. All three speak the OpenAI chat-completions dialect, so the same code and the same tool calling work on each; what differs is the address, what the key is, and how model ids are spelled.",
+  },
+  {
     key: "AI_GATEWAY_API_KEY",
     section: "AI",
     value: "",
-    doc: "A Vercel AI Gateway key, from vercel.com/docs/ai-gateway/authentication-and-byok/api-keys.",
+    doc: "The key for whichever provider is set. Vercel: an AI Gateway key. OpenRouter: an OpenRouter key. Cloudflare: a Cloudflare API token with AI Gateway read and edit, not a provider key.",
   },
   {
     key: "AI_GATEWAY_MODEL",
@@ -1245,8 +1251,20 @@ const SETTINGS: EnvSetting[] = [
   {
     key: "AI_GATEWAY_URL",
     section: "AI",
-    value: "https://ai-gateway.vercel.sh/v1",
-    doc: "The gateway's base URL. Change it to point at a different OpenAI-compatible gateway.",
+    value: "",
+    doc: "Overrides the provider's own address. Leave it empty unless you are pointing at a self-hosted or proxied endpoint: a URL set here wins over AI_PROVIDER, which is how a project that switched to OpenRouter keeps sending its OpenRouter key to Vercel.",
+  },
+  {
+    key: "AI_CLOUDFLARE_ACCOUNT_ID",
+    section: "AI",
+    value: "",
+    doc: "Cloudflare only, and required there: the account id is part of the address rather than a header. Find it with wrangler whoami or in the dashboard. Without it the API logs that AI is off rather than calling a URL with a hole in it.",
+  },
+  {
+    key: "AI_CLOUDFLARE_GATEWAY_ID",
+    section: "AI",
+    value: "",
+    doc: "Cloudflare only: sent as cf-aig-gateway-id. Workers AI models require it; third-party models fall back to the account's default gateway when it is empty.",
   },
   {
     key: "TOTP_ISSUER",
@@ -1348,6 +1366,12 @@ const SETTINGS: EnvSetting[] = [
     section: "The running app as an MCP server",
     value: "false",
     doc: "Whether the people who already use this application can ask it questions in their own words, at POST /api/v1/ai/ask. It shares the MCP tool layer, so it reaches exactly what the person asking reaches, and it needs AI_GATEWAY_API_KEY set. Separate from MCP_ENABLED because letting your own team ask is a different decision from letting an outside agent connect.",
+  },
+  {
+    key: "ASSISTANT_MAX_STEPS",
+    section: "The running app as an MCP server",
+    value: "",
+    doc: "How many model-and-tool steps one answer may take. Empty is 20, which is room for a job like \"create twenty contacts from this list\" to finish; six was not, and a model that ran out reported work it had not done.",
   },
   {
     key: "ASSISTANT_WRITES",

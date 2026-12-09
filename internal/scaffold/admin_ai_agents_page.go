@@ -221,6 +221,7 @@ export default function AIAgentsPage() {
       {catalogue.data ? (
         <>
           <ServerAddress endpoint={catalogue.data.endpoint} />
+          <ModelPanel />
           <ConnectedAgents
             agents={agents}
             groups={catalogue.data.groups}
@@ -278,6 +279,101 @@ function CopyButton({ value, label }: { value: string; label: string }) {
       {copied ? <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
       {copied ? "Copied" : label}
     </button>
+  );
+}
+
+interface ModelStatus {
+  configured: boolean;
+  reason?: string;
+  provider?: string;
+  gateway?: string;
+  model?: string;
+  reachable?: boolean;
+  detail?: string;
+}
+
+// The model, and a button that checks it.
+//
+// Every AI failure in a new project is configuration, and from the outside a
+// refused key, an unknown model and a network that never connected look
+// identical: one sentence saying it did not work. This is the screen that
+// tells them apart, before somebody discovers it by asking a question.
+function ModelPanel() {
+  const [result, setResult] = useState<ModelStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const status = useQuery<ModelStatus>({
+    queryKey: ["ai", "status"],
+    queryFn: async () => {
+      const { data } = await apiClient.get("/api/ai/status");
+      return data.data as ModelStatus;
+    },
+  });
+
+  const check = async () => {
+    setChecking(true);
+    setResult(null);
+    try {
+      const { data } = await apiClient.get("/api/ai/status?check=1");
+      setResult(data.data as ModelStatus);
+    } catch {
+      setResult({ configured: true, reachable: false, detail: "The check itself could not be run." });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  if (status.isLoading || !status.data) {
+    return null;
+  }
+
+  if (!status.data.configured) {
+    return (
+      <Panel>
+        <p className="text-sm font-medium text-foreground">No model configured</p>
+        <p className="mt-1 text-sm leading-relaxed text-text-secondary">
+          {status.data.reason} Agents connecting over MCP do not need one: they
+          bring their own. The Ask panel does.
+        </p>
+      </Panel>
+    );
+  }
+
+  const shown = result ?? status.data;
+
+  return (
+    <Panel>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-foreground">Model</p>
+          <p className="mt-1 font-mono text-xs text-text-secondary">
+            {shown.model} via {shown.gateway}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={check}
+          disabled={checking}
+          aria-busy={checking}
+          className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-foreground disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
+          {checking ? "Checking" : "Test it"}
+        </button>
+      </div>
+
+      {result ? (
+        <p
+          className={
+            "mt-3 text-sm leading-relaxed " +
+            (result.reachable ? "text-success" : "text-text-secondary")
+          }
+        >
+          {result.reachable
+            ? "It answered. The model is reachable and the key works."
+            : result.detail}
+        </p>
+      ) : null}
+    </Panel>
   );
 }
 

@@ -325,11 +325,22 @@ func main() {
 
 ` + mainStorageInit + `
 ` + mailerInitNew + `
-	// AI service (Vercel AI Gateway)
+	// AI service. Vercel, OpenRouter or Cloudflare, by AI_PROVIDER.
 	var aiService *ai.AI
 	if cfg.AIGatewayAPIKey != "" {
-		aiService = ai.New(cfg.AIGatewayAPIKey, cfg.AIGatewayModel, cfg.AIGatewayURL)
-		log.Printf("AI service configured via AI Gateway (%s)", cfg.AIGatewayModel)
+		if cfg.AIProvider == ai.ProviderCloudflare && cfg.AICloudflareAccountID == "" {
+			log.Printf("AI is off: AI_PROVIDER=cloudflare needs AI_CLOUDFLARE_ACCOUNT_ID, which is part of the address")
+		} else {
+			aiService = ai.NewWithOptions(ai.Options{
+				Provider:  cfg.AIProvider,
+				APIKey:    cfg.AIGatewayAPIKey,
+				Model:     cfg.AIGatewayModel,
+				BaseURL:   cfg.AIGatewayURL,
+				AccountID: cfg.AICloudflareAccountID,
+				GatewayID: cfg.AICloudflareGatewayID,
+			})
+			log.Printf("AI service configured via %s (%s)", aiService.Describe(), cfg.AIGatewayModel)
+		}
 	}
 
 	// Background jobs (asynq) — client (enqueue side)

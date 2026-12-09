@@ -23,6 +23,41 @@ Also worth knowing:
 ---
 
 
+## v3.610.0 - December 9, 2026
+
+### Three gateways, and an assistant that finishes the job
+
+`AI_PROVIDER` is `vercel`,{" "} `openrouter` or `cloudflare`. All three speak the OpenAI chat-completions dialect, so the tools, the loop and the code are the same; the address, the key and the model ids are not. Cloudflare needs{" "} `AI_CLOUDFLARE_ACCOUNT_ID` because its account id is in the URL, and the API says so at boot rather than calling an address with a hole in it.
+
+Every request goes through one place that sets the headers, so a provider needing an extra one gets it on the tool-calling path too. Setting them inline at three call sites is how the tool path ends up being the one that does not work.
+
+### The three failures that look identical
+
+A key the gateway refused, a model it has never heard of and a network that never connected all arrived as one sentence. They are three different afternoons. The classifier now has a case for a request that never got an answer, and the assistant uses the same classifier as the rest of the AI endpoints instead of one flat message.
+
+**System → AI and agents** shows the model and has a **Test it** button: one five-token call, and it says which of the three it was. Every AI failure in a new project is configuration, and the first person to find out should not be somebody asking a question.
+
+### Twenty steps, and a count that does not take the model's word
+
+The loop stopped after six steps. &ldquo;Create twenty contacts from this list&rdquo; is a describe, then the writes, then a count, so it ran out halfway and reported a job it had not finished. Twenty now, and{" "} `ASSISTANT_MAX_STEPS` moves it.
+
+The answer also carries how many tool calls were refused, counted by the API rather than taken from the sentence. Asked to create ten records against an endpoint that answered 404 ten times, the model replied *I created 10 blog posts*. The panel now says ten actions were refused, above the sentence claiming otherwise.
+
+### The blog tools never worked
+
+The built-in blogs resource was registered at{" "} `/api/v1/blogs`. That path is real, which is what hid it: it is the published list, with a slug-keyed detail and no writes at all, while the CRUD is under{" "} `/api/v1/admin/blogs`. So create, update and delete answered 404 on every call since v3.606.0, and{" "} `describe_blogs` worked, which made it look configured. A test now reads the registrations and the router together and fails when a tool's route does not exist.
+
+**Reissue your agent keys after upgrading.** A key granted `GET /api/v1/blogs` does not grant the admin path, so its blog tools disappear from the list rather than failing: tick them again on the connect screen.
+
+### Why none of this would have reached you
+
+The MCP server, the assistant and the model client were scaffold-time files: written when a project is created and never refreshed. Every fix above would have reached new projects only. They travel on upgrade now, and the blog registration arrives as a repair, because{" "} `routes.go` is yours and is never rewritten.
+
+### grit new, inside a folder of the same name
+
+`grit new my-app` run from a folder already called my-app scaffolds into it rather than nesting. That rule set{" "} `opts.InPlace` and left the local the rest of the command reads, so everything after the scaffold looked in{" "} `./my-app`, which does not exist: frontend dependencies were installed into nothing, and the access table was generated against nothing. That returns &ldquo;no routes file&rdquo; with no error, so nothing was printed and the project shipped without{" "} `internal/access/registry.go` and would not compile. The root is resolved once now, and a generator that finds nothing says so.
+
+
 ## v3.609.0 - December 9, 2026
 
 ### AI and agents is its own tab, and the corner is back

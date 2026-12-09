@@ -224,6 +224,7 @@ MCP_WRITE_ENABLED=false
 MCP_INSTRUCTIONS=
 ASSISTANT_ENABLED=false
 ASSISTANT_WRITES=false
+ASSISTANT_MAX_STEPS=
 
 # ─── Sign-in protection ───────────────────────────────────────────────
 LOGIN_MAX_ATTEMPTS=10
@@ -311,9 +312,12 @@ MODULE_TWOFACTOR=true
 MODULE_SSO=false
 
 # ─── AI ───────────────────────────────────────────────────────────────
+AI_PROVIDER=vercel
 AI_GATEWAY_API_KEY=
 AI_GATEWAY_MODEL=anthropic/claude-sonnet-5.5
-AI_GATEWAY_URL=https://ai-gateway.vercel.sh/v1
+AI_GATEWAY_URL=
+AI_CLOUDFLARE_ACCOUNT_ID=
+AI_CLOUDFLARE_GATEWAY_ID=
 
 # ─── Two-factor authentication ────────────────────────────────────────
 TOTP_ISSUER=%s

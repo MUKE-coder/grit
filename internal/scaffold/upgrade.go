@@ -171,6 +171,20 @@ func Upgrade(uOpts UpgradeOptions) error {
 		if err := writeFrameworkOwnedFiles(root, opts); err != nil {
 			return fmt.Errorf("updating framework models: %w", err)
 		}
+		// The MCP server, the assistant and the model client they share.
+		//
+		// They were scaffold-time files, so every fix to them reached new
+		// projects only: a write tool refusing for the wrong reason, blog tools
+		// pointing at a path nothing serves, and an unreachable gateway reported
+		// as a problem with your key all stayed broken in the projects that
+		// already had the feature. Same shape as the media pipeline below, and
+		// for the same reason.
+		if err := writeAgentFiles(root, opts); err != nil {
+			return fmt.Errorf("updating the MCP server and assistant: %w", err)
+		}
+		if err := writeAIFiles(root, opts); err != nil {
+			return fmt.Errorf("updating the AI client: %w", err)
+		}
 		// The sagas package, for a project that predates it. Created once: it
 		// holds the developer's sagas and the generator injects into it.
 		if _, err := writeSagaRegistry(root, opts); err != nil {
@@ -906,6 +920,12 @@ func Upgrade(uOpts UpgradeOptions) error {
 		// which rewrites the same region of the file.
 		if err := repairProbesMount(root, opts); err != nil {
 			fmt.Printf("  ⚠ mounting /healthz and /readyz: %v\n", err)
+		}
+		// The built-in blog MCP tools, which pointed at the published path
+		// rather than the one with the writes on it. routes.go is the
+		// developer's file and never rewritten, so this arrives as a repair.
+		if err := repairMCPBlogPath(root, opts); err != nil {
+			fmt.Printf("  ⚠ pointing the blog MCP tools at /admin/blogs: %v\n", err)
 		}
 		// /llms.txt and /llms-full.txt, which an agent pointed at this service
 		// reads before it calls anything. After the four-state repair, beside

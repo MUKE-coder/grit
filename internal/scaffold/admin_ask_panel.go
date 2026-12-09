@@ -24,7 +24,7 @@ func adminAskPanel() string {
 
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Loader2, Send, Sparkles, X } from "lucide-react";
+import { AlertTriangle, Loader2, Send, Sparkles, X } from "lucide-react";
 
 import { apiClient } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,8 @@ interface Answer {
   text: string;
   steps: Step[];
   truncated: boolean;
+  // Counted by the API from the tool results, not taken from the sentence.
+  refused: number;
 }
 
 interface Exchange {
@@ -270,6 +272,21 @@ function ExchangeView({ exchange }: { exchange: Exchange }) {
           ))}
           {exchange.answer.text ? (
             <p className="text-sm leading-relaxed text-foreground">{exchange.answer.text}</p>
+          ) : null}
+          {/* Above the model's sentence in importance, because the sentence
+              can be wrong about this and the count cannot. Asked to create ten
+              records against an endpoint that answered 404 ten times, a model
+              will tell you it created ten records. */}
+          {exchange.answer.refused > 0 ? (
+            <p className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-sm leading-relaxed text-text-secondary">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+              <span>
+                {exchange.answer.refused === 1
+                  ? "One action was refused, so this answer may describe work that did not happen."
+                  : exchange.answer.refused +
+                    " actions were refused, so this answer may describe work that did not happen."}
+              </span>
+            </p>
           ) : null}
           {exchange.answer.truncated ? (
             <p className="text-xs leading-relaxed text-text-muted">

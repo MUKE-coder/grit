@@ -91,6 +91,121 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.610.0 breaking */}
+            <div className="mb-12" id="v3.610.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.610.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Three gateways, and an assistant that finishes the job</h3>
+
+                <p>
+                  <code>AI_PROVIDER</code> is <code>vercel</code>,{" "}
+                  <code>openrouter</code> or <code>cloudflare</code>. All three
+                  speak the OpenAI chat-completions dialect, so the tools, the
+                  loop and the code are the same; the address, the key and the
+                  model ids are not. Cloudflare needs{" "}
+                  <code>AI_CLOUDFLARE_ACCOUNT_ID</code> because its account id
+                  is in the URL, and the API says so at boot rather than calling
+                  an address with a hole in it.
+                </p>
+                <p>
+                  Every request goes through one place that sets the headers, so
+                  a provider needing an extra one gets it on the tool-calling
+                  path too. Setting them inline at three call sites is how the
+                  tool path ends up being the one that does not work.
+                </p>
+
+                <h3>The three failures that look identical</h3>
+
+                <p>
+                  A key the gateway refused, a model it has never heard of and a
+                  network that never connected all arrived as one sentence. They
+                  are three different afternoons. The classifier now has a case
+                  for a request that never got an answer, and the assistant uses
+                  the same classifier as the rest of the AI endpoints instead of
+                  one flat message.
+                </p>
+                <p>
+                  <strong>System → AI and agents</strong> shows the model and has
+                  a <strong>Test it</strong> button: one five-token call, and it
+                  says which of the three it was. Every AI failure in a new
+                  project is configuration, and the first person to find out
+                  should not be somebody asking a question.
+                </p>
+
+                <h3>Twenty steps, and a count that does not take the model's word</h3>
+
+                <p>
+                  The loop stopped after six steps. &ldquo;Create twenty
+                  contacts from this list&rdquo; is a describe, then the writes,
+                  then a count, so it ran out halfway and reported a job it had
+                  not finished. Twenty now, and{" "}
+                  <code>ASSISTANT_MAX_STEPS</code> moves it.
+                </p>
+                <p>
+                  The answer also carries how many tool calls were refused,
+                  counted by the API rather than taken from the sentence. Asked
+                  to create ten records against an endpoint that answered 404 ten
+                  times, the model replied <em>I created 10 blog posts</em>. The
+                  panel now says ten actions were refused, above the sentence
+                  claiming otherwise.
+                </p>
+
+                <h3>The blog tools never worked</h3>
+
+                <p>
+                  The built-in blogs resource was registered at{" "}
+                  <code>/api/v1/blogs</code>. That path is real, which is what
+                  hid it: it is the published list, with a slug-keyed detail and
+                  no writes at all, while the CRUD is under{" "}
+                  <code>/api/v1/admin/blogs</code>. So create, update and delete
+                  answered 404 on every call since v3.606.0, and{" "}
+                  <code>describe_blogs</code> worked, which made it look
+                  configured. A test now reads the registrations and the router
+                  together and fails when a tool's route does not exist.
+                </p>
+                <p>
+                  <strong>Reissue your agent keys after upgrading.</strong> A key
+                  granted <code>GET /api/v1/blogs</code> does not grant the admin
+                  path, so its blog tools disappear from the list rather than
+                  failing: tick them again on the connect screen.
+                </p>
+
+                <h3>Why none of this would have reached you</h3>
+
+                <p>
+                  The MCP server, the assistant and the model client were
+                  scaffold-time files: written when a project is created and
+                  never refreshed. Every fix above would have reached new
+                  projects only. They travel on upgrade now, and the blog
+                  registration arrives as a repair, because{" "}
+                  <code>routes.go</code> is yours and is never rewritten.
+                </p>
+
+                <h3>grit new, inside a folder of the same name</h3>
+
+                <p>
+                  <code>grit new my-app</code> run from a folder already called
+                  my-app scaffolds into it rather than nesting. That rule set{" "}
+                  <code>opts.InPlace</code> and left the local the rest of the
+                  command reads, so everything after the scaffold looked in{" "}
+                  <code>./my-app</code>, which does not exist: frontend
+                  dependencies were installed into nothing, and the access table
+                  was generated against nothing. That returns &ldquo;no routes
+                  file&rdquo; with no error, so nothing was printed and the
+                  project shipped without{" "}
+                  <code>internal/access/registry.go</code> and would not compile.
+                  The root is resolved once now, and a generator that finds
+                  nothing says so.
+                </p>
+              </div>
+            </div>
+
             {/* v3.609.0 */}
             <div className="mb-12" id="v3.609.0">
               <div className="flex items-center gap-3 mb-4">

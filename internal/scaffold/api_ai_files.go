@@ -70,30 +70,150 @@ type Usage struct {
 // StreamHandler is called for each chunk of a streamed response.
 type StreamHandler func(chunk string) error
 
-// AI provides text generation via Vercel AI Gateway.
-// One API key, hundreds of models — use "provider/model" format
-// (e.g. "anthropic/claude-sonnet-4.6", "openai/gpt-5.4", "google/gemini-2.5-pro").
-type AI struct {
-	apiKey  string
-	model   string
-	baseURL string
-	client  *http.Client
+// Gateways this talks to, by the name you put in AI_PROVIDER.
+//
+// All three speak the OpenAI chat-completions dialect, which is the whole
+// reason one client covers them: the differences are the address, one header,
+// and what the key is called. Anything that needed a different request shape
+// would be a second client, not a case in a switch.
+const (
+	// Vercel AI Gateway. One key, hundreds of models, "creator/model" ids.
+	ProviderVercel = "vercel"
+	// OpenRouter. One key, "org/model" ids, standard tool calling.
+	ProviderOpenRouter = "openrouter"
+	// Cloudflare AI Gateway, through its REST API. The key is a Cloudflare
+	// API token rather than a provider key, and the account id is part of the
+	// address, which is why this one needs more than a URL.
+	ProviderCloudflare = "cloudflare"
+)
+
+// Options is how the service is built.
+//
+// A struct rather than six positional arguments, because two of them only
+// apply to one provider and a call site passing "" twice tells a reader
+// nothing about why.
+type Options struct {
+	// Provider is one of the constants above. Empty means Vercel, which is
+	// what every project scaffolded before this had.
+	Provider string
+	APIKey   string
+	Model    string
+	// BaseURL overrides the provider's own address. Set it for a self-hosted
+	// or proxied endpoint; leave it empty and the provider decides.
+	BaseURL string
+	// AccountID is the Cloudflare account the gateway belongs to. Required
+	// for Cloudflare, ignored elsewhere, and it is in the URL rather than a
+	// header.
+	AccountID string
+	// GatewayID names a Cloudflare gateway. Workers AI models require it;
+	// third-party models fall back to the account's "default" gateway.
+	GatewayID string
 }
 
-// New creates a new AI service backed by Vercel AI Gateway.
+// AI provides text generation through an OpenAI-compatible gateway.
+type AI struct {
+	provider string
+	apiKey   string
+	model    string
+	baseURL  string
+	headers  map[string]string
+	client   *http.Client
+}
+
+// New creates a service backed by Vercel AI Gateway.
+//
+// Kept as it was, because projects call it and a signature change would break
+// them for no benefit. Anything other than Vercel goes through NewWithOptions.
 func New(apiKey, model, baseURL string) *AI {
-	if baseURL == "" {
-		baseURL = "https://ai-gateway.vercel.sh/v1"
+	return NewWithOptions(Options{Provider: ProviderVercel, APIKey: apiKey, Model: model, BaseURL: baseURL})
+}
+
+// NewWithOptions creates a service for any supported gateway.
+func NewWithOptions(o Options) *AI {
+	provider := strings.ToLower(strings.TrimSpace(o.Provider))
+	if provider == "" {
+		provider = ProviderVercel
 	}
-	// Ensure no trailing slash
-	baseURL = strings.TrimRight(baseURL, "/")
+
+	baseURL := strings.TrimRight(strings.TrimSpace(o.BaseURL), "/")
+	if baseURL == "" {
+		baseURL = defaultBaseURL(provider, o.AccountID)
+	}
+
+	headers := map[string]string{}
+	if provider == ProviderCloudflare && strings.TrimSpace(o.GatewayID) != "" {
+		// Named rather than always sent: Cloudflare routes to the account's
+		// "default" gateway without it, and a wrong id is a 404 that reads
+		// like a missing model.
+		headers["cf-aig-gateway-id"] = strings.TrimSpace(o.GatewayID)
+	}
 
 	return &AI{
-		apiKey:  apiKey,
-		model:   model,
-		baseURL: baseURL,
-		client:  &http.Client{Timeout: 120 * time.Second},
+		provider: provider,
+		apiKey:   o.APIKey,
+		model:    o.Model,
+		baseURL:  baseURL,
+		headers:  headers,
+		client:   &http.Client{Timeout: 120 * time.Second},
 	}
+}
+
+func defaultBaseURL(provider, accountID string) string {
+	switch provider {
+	case ProviderOpenRouter:
+		return "https://openrouter.ai/api/v1"
+	case ProviderCloudflare:
+		// The REST route, which Cloudflare documents as the current one. The
+		// gateway.ai.cloudflare.com/compat endpoint is marked deprecated for
+		// single-model calls, so it is not what a new project should be
+		// pointed at.
+		return "https://api.cloudflare.com/client/v4/accounts/" + strings.TrimSpace(accountID) + "/ai/v1"
+	default:
+		return "https://ai-gateway.vercel.sh/v1"
+	}
+}
+
+// Provider is which gateway this is talking to, for an error message that
+// names the right thing to go and check.
+func (a *AI) Provider() string { return a.provider }
+
+// Model is the model id as configured.
+func (a *AI) Model() string { return a.model }
+
+// Describe names the gateway the way an operator would say it.
+func (a *AI) Describe() string {
+	switch a.provider {
+	case ProviderOpenRouter:
+		return "OpenRouter"
+	case ProviderCloudflare:
+		return "Cloudflare AI Gateway"
+	default:
+		return "Vercel AI Gateway"
+	}
+}
+
+// apply sets the headers every request to this provider needs.
+func (a *AI) apply(req *http.Request) {
+	req.Header.Set("Authorization", "Bearer "+a.apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	for name, value := range a.headers {
+		req.Header.Set(name, value)
+	}
+}
+
+// Ping makes the smallest real call this gateway accepts and reports what
+// came back.
+//
+// Worth having as its own method rather than a documented curl: the failure
+// everybody actually hits is configuration, and the difference between a key
+// the gateway refused, a model it has never heard of and a network that never
+// reached it is three different afternoons.
+func (a *AI) Ping(ctx context.Context) error {
+	_, err := a.Complete(ctx, CompletionRequest{
+		Prompt:    "Reply with the single word: ok",
+		MaxTokens: 5,
+	})
+	return err
 }
 
 // Complete generates a response from a single prompt or conversation.
@@ -127,18 +247,17 @@ func (a *AI) Complete(ctx context.Context, req CompletionRequest) (*CompletionRe
 		return nil, fmt.Errorf("creating request: %w", err)
 	}
 
-	httpReq.Header.Set("Authorization", "Bearer "+a.apiKey)
-	httpReq.Header.Set("Content-Type", "application/json")
+	a.apply(httpReq)
 
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("calling AI Gateway: %w", err)
+		return nil, fmt.Errorf("calling %s: %w", a.Describe(), err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
 		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("AI Gateway error (%d): %s", resp.StatusCode, string(respBody))
+		return nil, fmt.Errorf("%s error (%d): %s", a.Describe(), resp.StatusCode, string(respBody))
 	}
 
 	var result struct {
@@ -205,18 +324,17 @@ func (a *AI) Stream(ctx context.Context, req CompletionRequest, handler StreamHa
 		return fmt.Errorf("creating request: %w", err)
 	}
 
-	httpReq.Header.Set("Authorization", "Bearer "+a.apiKey)
-	httpReq.Header.Set("Content-Type", "application/json")
+	a.apply(httpReq)
 
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
-		return fmt.Errorf("calling AI Gateway: %w", err)
+		return fmt.Errorf("calling %s: %w", a.Describe(), err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
 		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("AI Gateway error (%d): %s", resp.StatusCode, string(respBody))
+		return fmt.Errorf("%s error (%d): %s", a.Describe(), resp.StatusCode, string(respBody))
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
@@ -283,11 +401,39 @@ import (
 // "Failed to generate completion" while the gateway had said "Authentication
 // failed. Create an API key and set in AI_GATEWAY_API_KEY", which is the whole
 // answer.
+// isUnreachable says the request never got an answer.
+//
+// Matched on the words Go's own transport uses, because the alternative is
+// threading a typed error through four layers to answer one question.
+func isUnreachable(msg string) bool {
+	for _, mark := range []string{
+		"i/o timeout",
+		"no such host",
+		"connection refused",
+		"network is unreachable",
+		"context deadline exceeded",
+		"TLS handshake timeout",
+		"actively refused",
+	} {
+		if strings.Contains(msg, mark) {
+			return true
+		}
+	}
+	return false
+}
+
 func aiFailure(c *gin.Context, op string, err error) {
 	log.Printf("[ai] %s: %v", op, err)
 
 	msg := err.Error()
 	switch {
+	case isUnreachable(msg):
+		// No status code, because nothing answered. Worth its own case: the
+		// generic message sends somebody to check a key that is fine, and the
+		// cause is usually their own network or a provider outage.
+		respond.Fail(c, respond.CodeAIError, "The AI gateway could not be reached, so nothing was sent. This is a "+
+			"network problem rather than a key or a model: check this machine's "+
+			"connection, then the provider's status.")
 	case strings.Contains(msg, "(401)"):
 		respond.Fail(c, respond.CodeAIUnauthorized, "The AI gateway rejected the API key. Check AI_GATEWAY_API_KEY " + "in your .env, and that it is a gateway key rather than a provider key.")
 	case strings.Contains(msg, "(403)"):
@@ -321,6 +467,75 @@ type ChatRequest struct {
 	Messages    []ai.Message ` + "`" + `json:"messages" binding:"required"` + "`" + `
 	MaxTokens   int          ` + "`" + `json:"max_tokens"` + "`" + `
 	Temperature float64      ` + "`" + `json:"temperature"` + "`" + `
+}
+
+// Status says whether a model is configured and, when asked to, whether it
+// answers.
+//
+// GET without ?check=1 reports configuration only and costs nothing. With it,
+// one five-token call goes out, which is the difference between a screen that
+// claims to be connected and a screen that has checked.
+//
+// It exists because every AI failure in a new project is configuration, and
+// the three causes look identical from the outside: a key the gateway refused,
+// a model it has never heard of, and a network that never reached it. The
+// first person to find out should not be somebody asking a question.
+func (h *AIHandler) Status(c *gin.Context) {
+	if h.AI == nil {
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{
+			"configured": false,
+			"reason":     "No AI_GATEWAY_API_KEY is set, so no model is configured.",
+		}})
+		return
+	}
+
+	out := gin.H{
+		"configured": true,
+		"provider":   h.AI.Provider(),
+		"gateway":    h.AI.Describe(),
+		"model":      h.AI.Model(),
+	}
+	if c.Query("check") != "1" {
+		c.JSON(http.StatusOK, gin.H{"data": out})
+		return
+	}
+
+	if err := h.AI.Ping(c.Request.Context()); err != nil {
+		// Not an HTTP error: the request to this endpoint worked, and what it
+		// found out is the answer. A 500 here would be read as this endpoint
+		// being broken.
+		log.Printf("[ai] status check: %v", err)
+		out["reachable"] = false
+		out["detail"] = pingDetail(err.Error())
+		c.JSON(http.StatusOK, gin.H{"data": out})
+		return
+	}
+	out["reachable"] = true
+	c.JSON(http.StatusOK, gin.H{"data": out})
+}
+
+// pingDetail is the same classification aiFailure makes, as a sentence for a
+// screen rather than an error envelope.
+func pingDetail(msg string) string {
+	switch {
+	case isUnreachable(msg):
+		return "The gateway could not be reached, so nothing was sent. That is this machine's " +
+			"network or the provider being down, not your key or your model."
+	case strings.Contains(msg, "(401)"):
+		return "The gateway refused the key. Check AI_GATEWAY_API_KEY, and that it is a key for " +
+			"the provider named above."
+	case strings.Contains(msg, "(403)"):
+		return "The key was accepted and the request refused. Usually the plan does not cover " +
+			"this model."
+	case strings.Contains(msg, "(404)"):
+		return "The gateway does not know that model. Check AI_GATEWAY_MODEL against the " +
+			"provider's own list."
+	case strings.Contains(msg, "(429)"):
+		return "The gateway is rate limiting this key. It is configured correctly; try again " +
+			"shortly."
+	default:
+		return "The gateway answered with an error. The server log has its own words."
+	}
 }
 
 // Complete handles a single prompt completion.

@@ -136,23 +136,10 @@ func writeAPIFiles(root string, opts Options) error {
 		filepath.Join(apiRoot, "internal", "services", "ticket.go"):  ticketServiceGo(),
 		filepath.Join(apiRoot, "internal", "routes", "routes.go"):    apiRoutesGo(),
 		filepath.Join(apiRoot, "internal", "routes", "resources.go"): apiRoutesRegistryGo(),
-		// The running app's MCP server: an agent reads this system's own data,
-		// as whoever holds the credential. Every tool answers by calling the
-		// real route, so there is no permission rule here to keep in step.
-		filepath.Join(apiRoot, "internal", "mcp", "server.go"):    apiMCPServerGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "call.go"):      apiMCPCallGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "tools.go"):     apiMCPToolsGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "resources.go"): apiMCPResourcesGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "describe.go"):  apiMCPDescribeGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "skills.go"):    apiMCPSkillsGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "catalogue.go"): apiMCPCatalogueGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "exports.go"):   apiMCPExportsGo(),
-		// The in-app assistant, which shares the MCP tool layer rather than
-		// growing one of its own.
-		filepath.Join(apiRoot, "internal", "ai", "tools.go"):            apiAIToolsGo(),
-		filepath.Join(apiRoot, "internal", "assistant", "assistant.go"): apiAssistantGo(module),
-		filepath.Join(apiRoot, "internal", "handlers", "assistant.go"):  apiAssistantHandlerGo(module),
-		filepath.Join(apiRoot, "internal", "routes", "apidocs.go"):      apiDocsRoutesGo(),
+		// The MCP server and the assistant are in agentFiles, which the upgrade
+		// also writes. Listing them here as well would be two lists to keep in
+		// step, and the one that drifts is the one nobody runs.
+		filepath.Join(apiRoot, "internal", "routes", "apidocs.go"): apiDocsRoutesGo(),
 		filepath.Join(apiRoot, ".air.toml"):                             airConfig(opts),
 		// Test files — give the generated API a working test suite out of the box
 		filepath.Join(apiRoot, "internal", "handlers", "auth_test.go"):               apiAuthTestGo(),
@@ -649,8 +636,21 @@ func main() {
 	// AI service (Vercel AI Gateway)
 	var aiService *ai.AI
 	if cfg.AIGatewayAPIKey != "" {
-		aiService = ai.New(cfg.AIGatewayAPIKey, cfg.AIGatewayModel, cfg.AIGatewayURL)
-		log.Printf("AI service configured via AI Gateway (%s)", cfg.AIGatewayModel)
+		// Said before the first call rather than discovered as a 404 on a URL
+		// with an empty path segment in it.
+		if cfg.AIProvider == ai.ProviderCloudflare && cfg.AICloudflareAccountID == "" {
+			log.Printf("AI is off: AI_PROVIDER=cloudflare needs AI_CLOUDFLARE_ACCOUNT_ID, which is part of the address")
+		} else {
+			aiService = ai.NewWithOptions(ai.Options{
+				Provider:  cfg.AIProvider,
+				APIKey:    cfg.AIGatewayAPIKey,
+				Model:     cfg.AIGatewayModel,
+				BaseURL:   cfg.AIGatewayURL,
+				AccountID: cfg.AICloudflareAccountID,
+				GatewayID: cfg.AICloudflareGatewayID,
+			})
+			log.Printf("AI service configured via %s (%s)", aiService.Describe(), cfg.AIGatewayModel)
+		}
 	}
 
 	// Background jobs (asynq)
@@ -1061,9 +1061,19 @@ type Config struct {
 	GORMStudioDisableSQL bool
 
 	// AI (Vercel AI Gateway)
+	// AIProvider picks the gateway: vercel (default), openrouter, cloudflare.
+	// All three speak the same dialect, so the model, the key and the code
+	// are the same; the address and one header are not.
+	AIProvider      string
 	AIGatewayAPIKey string
 	AIGatewayModel  string
-	AIGatewayURL    string
+	// AIGatewayURL overrides the provider's own address. Empty is the normal
+	// case: the provider decides.
+	AIGatewayURL string
+	// Cloudflare only. The account id is part of the address rather than a
+	// header, so without it there is nothing to call.
+	AICloudflareAccountID string
+	AICloudflareGatewayID string
 
 	// TOTP (Two-Factor Authentication)
 	TOTPIssuer string
@@ -1086,6 +1096,9 @@ type Config struct {
 	// decision from letting an outside agent connect.
 	AssistantEnabled bool
 	AssistantWrites  bool
+	// AssistantMaxSteps caps one answer's model-and-tool loop. 0 takes the
+	// package's own default.
+	AssistantMaxSteps int
 	SentinelEnabled        bool
 	SentinelUsername       string
 	SentinelPassword       string
@@ -1223,9 +1236,15 @@ func Load() (*Config, error) {
 		GORMStudioReadOnly:   getEnv("GORM_STUDIO_READ_ONLY", "false") == "true",
 		GORMStudioDisableSQL: getEnv("GORM_STUDIO_DISABLE_SQL", "false") == "true",
 
+		AIProvider:      getEnv("AI_PROVIDER", "vercel"),
 		AIGatewayAPIKey: getEnv("AI_GATEWAY_API_KEY", ""),
 		AIGatewayModel:  getEnv("AI_GATEWAY_MODEL", "anthropic/claude-sonnet-5.5"),
-		AIGatewayURL:    getEnv("AI_GATEWAY_URL", "https://ai-gateway.vercel.sh/v1"),
+		// No default: an address baked in here would override the provider a
+		// project just chose, which is how switching to OpenRouter sends every
+		// request to Vercel with an OpenRouter key.
+		AIGatewayURL:          getEnv("AI_GATEWAY_URL", ""),
+		AICloudflareAccountID: getEnv("AI_CLOUDFLARE_ACCOUNT_ID", ""),
+		AICloudflareGatewayID: getEnv("AI_CLOUDFLARE_GATEWAY_ID", ""),
 
 		TOTPIssuer: getEnv("TOTP_ISSUER", getEnv("APP_NAME", "grit-app")),
 		// Off by default: switching it on for an existing project would lock out every
@@ -1240,6 +1259,7 @@ func Load() (*Config, error) {
 		MCPInstructions:        getEnv("MCP_INSTRUCTIONS", ""),
 		AssistantEnabled:       getEnv("ASSISTANT_ENABLED", "false") == "true",
 		AssistantWrites:        getEnv("ASSISTANT_WRITES", "false") == "true",
+		AssistantMaxSteps:      getEnvInt("ASSISTANT_MAX_STEPS", 0),
 		SentinelEnabled:        getEnv("SENTINEL_ENABLED", "true") == "true",
 		SentinelUsername:       getEnv("SENTINEL_USERNAME", "admin"),
 		SentinelPassword:       getEnv("SENTINEL_PASSWORD", "sentinel"),
@@ -9020,9 +9040,15 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 			Description: "The people with accounts here, and their roles.",
 			Sample:      func() interface{} { return &models.User{} },
 		})
+		// Blogs are mounted under /admin, not at /blogs. The path at /blogs is
+		// the published list with a slug-keyed detail, and it has no writes at
+		// all, so every blog tool but describe_ answered 404 and an agent that
+		// was told it could create one could not. Registered at the path the
+		// router actually serves, which also means a key for these tools is
+		// refused for somebody who may not administer blogs - which is right.
 		mcp.RegisterResource(mcp.Resource{
 			Name:        "blogs",
-			Path:        "/api/" + APIVersion + "/blogs",
+			Path:        "/api/" + APIVersion + "/admin/blogs",
 			Description: "Blog posts, published and draft.",
 			Sample:      func() interface{} { return &models.Blog{} },
 		})
@@ -9034,7 +9060,7 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		if cfg.AssistantEnabled && svc.AI != nil {
 			toolsForAssistant := mcp.New(r, cfg.AppName, APIVersion, cfg.MCPInstructions, cfg.AssistantWrites)
 			assistantHandler = &handlers.AssistantHandler{
-				Assistant: assistant.New(svc.AI, toolsForAssistant, cfg.AppName, cfg.MCPInstructions),
+				Assistant: assistant.New(svc.AI, toolsForAssistant, cfg.AppName, cfg.MCPInstructions, cfg.AssistantMaxSteps),
 			}
 		}
 	}
@@ -9340,6 +9366,10 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		// this caller could not use and the writes the server has switched off.
 		if mcpServer != nil {
 			admin.GET("/mcp/catalogue", mcpServer.Catalogue)
+			// Whether a model is configured, and on request whether it answers.
+			// Admin-only: it names the provider and the model, and the check
+			// spends a few tokens.
+			admin.GET("/ai/status", aiHandler.Status)
 		}
 
 		// grit:routes:admin

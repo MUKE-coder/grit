@@ -95,12 +95,18 @@ import (
 	"` + module + `/internal/mcp"
 )
 
-// maxSteps caps the model, tool, model, tool loop.
+// defaultMaxSteps caps the model, tool, model, tool loop.
 //
-// Six is enough for ask, read, maybe read again, answer, and short enough
-// that a model which has started going in circles stops costing money. A loop
-// with no cap is the one bug in an agent that bills you while it happens.
-const maxSteps = 6
+// Six was enough for ask, read, answer. It is not enough for what people
+// actually ask an assistant in a business application: "create twenty contacts
+// from this list" is a describe, then writes, then a count, and a model that
+// writes one per turn runs out of steps halfway and reports a job it did not
+// finish. Twenty is room for that and still a cap: a loop with no cap is the
+// one bug in an agent that bills you while it happens.
+//
+// ASSISTANT_MAX_STEPS moves it, because the right number depends on what the
+// people using it ask for.
+const defaultMaxSteps = 20
 
 // Step is one thing that happened, for the caller to show.
 //
@@ -119,10 +125,20 @@ type Answer struct {
 	Text  string ` + backtick(`json:"text"`) + `
 	Steps []Step ` + backtick(`json:"steps"`) + `
 
-	// Truncated says the loop hit maxSteps with the model still working, so
+	// Truncated says the loop hit its step cap with the model still working, so
 	// Text is whatever it had said by then. Worth showing: silently returning
 	// a partial answer as a whole one is how somebody acts on half an answer.
 	Truncated bool ` + backtick(`json:"truncated"`) + `
+
+	// Refused is how many tool calls came back as refusals, counted here
+	// rather than taken from the model's own account of itself.
+	//
+	// It exists because of what a model does when every write fails: asked
+	// to create ten records against an endpoint that answered 404 ten
+	// times, it replied "I created 10 blog posts." The sentence is the
+	// model's and the count is the application's, and when they disagree
+	// the count is the one to believe.
+	Refused int ` + backtick(`json:"refused"`) + `
 
 	InputTokens  int ` + backtick(`json:"input_tokens"`) + `
 	OutputTokens int ` + backtick(`json:"output_tokens"`) + `
@@ -130,14 +146,18 @@ type Answer struct {
 
 // Assistant answers questions by calling this application's own tools.
 type Assistant struct {
-	model *ai.AI
-	tools *mcp.Server
-	app   string
-	extra string
+	model    *ai.AI
+	tools    *mcp.Server
+	app      string
+	extra    string
+	maxSteps int
 }
 
-func New(model *ai.AI, tools *mcp.Server, appName, instructions string) *Assistant {
-	return &Assistant{model: model, tools: tools, app: appName, extra: instructions}
+func New(model *ai.AI, tools *mcp.Server, appName, instructions string, maxSteps int) *Assistant {
+	if maxSteps <= 0 {
+		maxSteps = defaultMaxSteps
+	}
+	return &Assistant{model: model, tools: tools, app: appName, extra: instructions, maxSteps: maxSteps}
 }
 
 // systemPrompt is the only thing standing between a question and an invented
@@ -159,6 +179,14 @@ func (a *Assistant) systemPrompt() string {
 	b.WriteString("4. Answer in one or two short sentences. The data is shown beside your answer, ")
 	b.WriteString("so do not repeat rows back: say what they mean.\n")
 	b.WriteString("5. Before changing anything, say what you are about to change and why.\n")
+	b.WriteString("6. When you are asked for several records at once, do the whole job: ")
+	b.WriteString("call describe_<resource> first so you use the fields that exist, then make ")
+	b.WriteString("every record, then say how many you made and name them. Do not stop after ")
+	b.WriteString("one to ask whether to continue, and never report a record you did not see ")
+	b.WriteString("created.\n")
+	b.WriteString("7. The tools you were given are the only ones you have. If the job needs ")
+	b.WriteString("one you do not have, say which one, rather than describing the work as ")
+	b.WriteString("done.\n")
 
 	if strings.TrimSpace(a.extra) != "" {
 		b.WriteString("\nAbout this installation:\n")
@@ -192,7 +220,7 @@ func (a *Assistant) Ask(ctx context.Context, c *gin.Context, question string, hi
 
 	answer := &Answer{}
 
-	for step := 0; step < maxSteps; step++ {
+	for step := 0; step < a.maxSteps; step++ {
 		turn, err := a.model.Converse(ctx, messages, tools, 1024)
 		if err != nil {
 			return nil, err
@@ -219,6 +247,9 @@ func (a *Assistant) Ask(ctx context.Context, c *gin.Context, question string, hi
 				Output: output,
 				Failed: failed,
 			})
+			if failed {
+				answer.Refused++
+			}
 			messages = append(messages, ai.ToolResult(call.ID, output))
 		}
 
@@ -231,7 +262,8 @@ func (a *Assistant) Ask(ctx context.Context, c *gin.Context, question string, hi
 
 	answer.Truncated = true
 	if strings.TrimSpace(answer.Text) == "" {
-		answer.Text = "I called several tools and did not reach an answer. Try asking for one thing at a time."
+		answer.Text = fmt.Sprintf("I ran %d steps without reaching an answer, so I stopped. "+
+			"Anything the tools already did has been done. Try asking for one thing at a time.", a.maxSteps)
 	}
 	return answer, nil
 }
@@ -243,7 +275,6 @@ func apiAssistantHandlerGo(module string) string {
 	return `package handlers
 
 import (
-	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -305,15 +336,15 @@ func (h *AssistantHandler) Ask(c *gin.Context) {
 
 	answer, err := h.Assistant.Ask(c.Request.Context(), c, req.Question, req.History)
 	if err != nil {
-		// The model or the gateway failed, which is not the caller's fault and
-		// not something they can fix by rephrasing.
+		// The same classifier the AI endpoints use, so a key the gateway
+		// refused, a model it does not know and a network that never reached
+		// it are three different answers here as well. One flat sentence sent
+		// somebody to check a key when their own connection had timed out.
 		//
-		// The detail goes to the log, not to the screen. err here is a Go dial
-		// error carrying the gateway's URL and port, which tells the person
-		// reading it nothing they can act on and tells anybody with an account
-		// where your infrastructure is.
-		log.Printf("[assistant] %v", err)
-		respond.Fail(c, respond.CodeInternalError, "The assistant could not be reached just now. Nothing was changed. Try again in a moment.")
+		// The detail goes to the log: err carries the gateway's host and port,
+		// which tells the reader nothing they can act on and tells anybody
+		// with an account where the infrastructure is.
+		aiFailure(c, "assistant", err)
 		return
 	}
 
