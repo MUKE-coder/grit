@@ -33,6 +33,93 @@ import { useAPIKeys, useCreateAPIKey, useRevokeAPIKey, type APIKey } from "@/hoo
 // The catalogue
 // ---------------------------------------------------------------------------
 
+// The briefing an agent is given, assembled from the tools this key actually
+// holds.
+//
+// Not a nicety. An agent handed a url and a key discovers the tool names and
+// then guesses at the rest, and the guesses are consistent: it passes field
+// values as top-level arguments rather than under data, it writes before
+// calling describe, and it retries a refusal unchanged. Every line below is
+// one of those, written down once so it is not learned by failing.
+//
+// Generated rather than stored, so it cannot drift from the grants: change
+// what the key may do and the briefing changes with it.
+function briefing(opts: {
+  app: string;
+  address: string;
+  token: string;
+  tools: CatalogueTool[];
+  instructions?: string;
+}): string {
+  const reads = opts.tools.filter((tool) => !tool.writes);
+  const writes = opts.tools.filter((tool) => tool.writes);
+  const lines: string[] = [];
+
+  lines.push("You are connected to " + opts.app + " over MCP. Its data is the source of");
+  lines.push("truth for every question about it: use the tools below rather than anything");
+  lines.push("you remember, and never state a figure, name, date or status a tool did not");
+  lines.push("give you in this conversation.");
+  lines.push("");
+  lines.push("Connection");
+  lines.push("  url     " + opts.address);
+  lines.push("  header  Authorization: Bearer " + opts.token);
+  lines.push("");
+
+  if (reads.length > 0) {
+    lines.push("Tools that read");
+    for (const tool of reads) {
+      lines.push("  " + tool.name + " - " + firstSentence(tool.description));
+    }
+    lines.push("");
+  }
+  if (writes.length > 0) {
+    lines.push("Tools that change things");
+    for (const tool of writes) {
+      lines.push("  " + tool.name + " - " + firstSentence(tool.description));
+    }
+    lines.push("");
+  }
+
+  lines.push("How to call them");
+  lines.push("  - Field values go in a data object, never as top-level arguments:");
+  lines.push("    create_x {\"data\": {\"name\": \"Acme\"}}");
+  lines.push("  - Call describe_<resource> before your first write. Only the fields it lists");
+  lines.push("    exist, and a write carrying anything else is rejected whole.");
+  lines.push("  - List tools take page, page_size, search and sort. Ids are strings.");
+  if (writes.length > 0) {
+    lines.push("  - Say what you are about to change, and what it will become, before you");
+    lines.push("    change it.");
+  }
+  lines.push("");
+
+  lines.push("When something is refused");
+  lines.push("  These tools run as the person who created this key, so you reach exactly");
+  lines.push("  what they reach. A refusal is an answer: read the code and the message,");
+  lines.push("  say what happened, and do not retry the same call. A shorter list than");
+  lines.push("  expected is usually a permission rather than missing data.");
+
+  if (opts.instructions && opts.instructions.trim() !== "") {
+    lines.push("");
+    lines.push("About this installation");
+    for (const line of opts.instructions.trim().split("
+")) {
+      lines.push("  " + line);
+    }
+  }
+
+  return lines.join("
+") + "
+";
+}
+
+// A tool description is two or three sentences, written for the model that
+// reads the schema. The briefing is read by a person deciding what to paste,
+// so it gets the first sentence and no more.
+function firstSentence(text: string): string {
+  const end = text.indexOf(". ");
+  return end === -1 ? text : text.slice(0, end + 1);
+}
+
 interface CatalogueTool {
   name: string;
   description: string;
@@ -47,6 +134,8 @@ interface CatalogueGroup {
 }
 
 interface Catalogue {
+  app: string;
+  instructions?: string;
   endpoint: string;
   required_endpoint: string;
   writes_enabled: boolean;
@@ -318,7 +407,7 @@ function ConnectPanel({ catalogue, onDone }: { catalogue: Catalogue; onDone: () 
   };
 
   if (issued) {
-    return <IssuedKey token={issued} endpoint={catalogue.endpoint} name={name} onDone={onDone} />;
+    return <IssuedKey token={issued} catalogue={catalogue} granted={picked} name={name} onDone={onDone} />;
   }
 
   return (
@@ -541,16 +630,28 @@ function GrantRow({
 
 function IssuedKey({
   token,
-  endpoint,
+  catalogue,
+  granted,
   name,
   onDone,
 }: {
   token: string;
-  endpoint: string;
+  catalogue: Catalogue;
+  granted: Set<string>;
   name: string;
   onDone: () => void;
 }) {
-  const address = apiBase() + endpoint;
+  const address = apiBase() + catalogue.endpoint;
+  const tools = catalogue.groups
+    .flatMap((group) => group.tools)
+    .filter((tool) => !tool.endpoint || granted.has(tool.endpoint));
+  const prompt = briefing({
+    app: catalogue.app,
+    address,
+    token,
+    tools,
+    instructions: catalogue.instructions,
+  });
   const config = JSON.stringify(
     { mcpServers: { [name.toLowerCase().replace(/[^a-z0-9]+/g, "-")]: { url: address, headers: { Authorization: "Bearer " + token } } } },
     null,
@@ -579,6 +680,20 @@ function IssuedKey({
         </div>
         <pre className="mt-2 overflow-x-auto rounded-lg border border-border bg-background p-3 font-mono text-xs leading-relaxed text-text-secondary">
           {config}
+        </pre>
+      </div>
+
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm font-medium text-foreground">What to tell the agent</p>
+          <CopyButton value={prompt} label="Copy prompt" />
+        </div>
+        <p className="mt-1 text-sm leading-relaxed text-text-secondary">
+          Paste this where your agent takes instructions. It lists the tools
+          this key holds, how to call them, and what to do when one is refused.
+        </p>
+        <pre className="mt-2 max-h-80 overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-xs leading-relaxed text-text-secondary">
+          {prompt}
         </pre>
       </div>
 

@@ -43,13 +43,22 @@ import {
 type Category =
   | "Operations"
   | "Security & Access"
+  | "AI & Integrations"
   | "Data & Files"
   | "Communication"
   | "Settings";
 
+// AI & Integrations is its own tab rather than a corner of Security.
+//
+// Both tabs are about who may do what, which is why the agent screens started
+// out under Security, and it was wrong: somebody connecting Claude Code or
+// minting a key for a script is not doing a security review, and they looked
+// for it under a heading that reads like one. The thing a tab is FOR beats the
+// thing it has in common with its neighbour.
 const CATEGORIES: Category[] = [
   "Operations",
   "Security & Access",
+  "AI & Integrations",
   "Data & Files",
   "Communication",
   "Settings",
@@ -86,11 +95,12 @@ const TILES: SystemTile[] = [
   { href: "/system/roles",          category: "Security & Access", title: "Roles & permissions", description: "Define what each role can see and do, and assign roles to users.",           icon: <ShieldCheck className="h-5 w-5" /> },
   { href: "/system/access-reviews", category: "Security & Access", title: "Access Reviews",      description: "Point-in-time snapshots of who holds which role — for audits and attestations.", icon: <UserCheck className="h-5 w-5" /> },
   { href: "/system/gdpr",           category: "Security & Access", title: "GDPR",                description: "Export or erase a user's data, with a tamper-evident deletion journal.",     icon: <Shield className="h-5 w-5" /> },
-  { href: "/system/ai-agents",      category: "Security & Access", title: "AI and agents",       description: "Let Claude Code, Cursor or any MCP client read this system, with only the tools you tick.", icon: <Bot className="h-5 w-5" /> },
-  { href: "/system/api-keys",       category: "Security & Access", title: "API keys",            description: "Long-lived credentials for scripts and integrations, instead of a login.", icon: <KeyRound className="h-5 w-5" /> },
-  { href: "/system/audit",          category: "Security & Access", title: "Audit log",           description: "Every authenticated write, hash-chained so a changed row can be detected.", icon: <ShieldCheck className="h-5 w-5" /> },
+    { href: "/system/audit",          category: "Security & Access", title: "Audit log",           description: "Every authenticated write, hash-chained so a changed row can be detected.", icon: <ShieldCheck className="h-5 w-5" /> },
   { href: "/system/threats",        category: "Security & Access", title: "Upload threats",      description: "Files the scanner refused: renamed executables, polyglots, web shells, known malware.", icon: <Shield className="h-5 w-5" /> },
   { href: "/system/sso",            category: "Security & Access", title: "Single sign-on",      description: "Let a customer's team sign in with their own identity provider — OIDC or SAML.",     icon: <ShieldCheck className="h-5 w-5" /> },
+  // ── AI & Integrations ───────────────────────────────────────────────────
+  { href: "/system/ai-agents", category: "AI & Integrations", title: "AI and agents", description: "Let Claude Code, Cursor or any MCP client use this system, with only the tools you tick.", icon: <Bot className="h-5 w-5" /> },
+  { href: "/system/api-keys",  category: "AI & Integrations", title: "API keys",      description: "Long-lived credentials for scripts and integrations, instead of a login.",             icon: <KeyRound className="h-5 w-5" /> },
   // ── Data & Files ────────────────────────────────────────────────────────
   { href: "/system/backups",     category: "Data & Files", title: "Data & Backup",       description: "Create, schedule and restore database backups.",                                     icon: <Database className="h-5 w-5" /> , module: "backup" },
   { href: "/system/files",       category: "Data & Files", title: "File Storage",        description: "Browse uploads, manage retention, audit usage.",                                      icon: <Upload className="h-5 w-5" /> , module: "files" },

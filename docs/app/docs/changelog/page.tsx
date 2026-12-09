@@ -91,6 +91,71 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.609.0 */}
+            <div className="mb-12" id="v3.609.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.609.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>AI and agents is its own tab, and the corner is back</h3>
+
+                <p>
+                  The system hub has an <strong>AI &amp; Integrations</strong>{" "}
+                  tab. AI and agents and API keys were under Security &amp;
+                  Access, which is where they belong if you group by what they
+                  have in common and wrong if you group by what somebody is
+                  doing: connecting Claude Code is not a security review, and it
+                  was filed under a heading that reads like one.
+                </p>
+                <p>
+                  Ask has moved out of the top bar into a floating dock in the
+                  bottom corner, beside the quick-access button, which is back.
+                  That button was deleted in v3.532.0 for covering the last row
+                  of every page, and that was the wrong fix for the right
+                  problem: what was broken was not a button in the corner, it
+                  was that nothing reserved the corner. The layout reserves it
+                  now, and a test holds the padding and the dock together.
+                </p>
+                <p>
+                  Both panels open through a portal. A 48px dock creates a
+                  stacking context, and without the portal it decides how tall a
+                  full-height overlay inside it may be.
+                </p>
+
+                <h3>What to tell the agent</h3>
+
+                <p>
+                  Connecting an agent now hands you a prompt to paste where that
+                  agent takes instructions, built from the tools the key
+                  actually holds, so it cannot drift from the grants.
+                </p>
+                <p>
+                  Its content came from watching an agent work. Given a url, a
+                  key and a list of tool names, a model guesses the rest, and the
+                  guesses are consistent: it passes field values as top-level
+                  arguments rather than under <code>data</code>, it writes before
+                  it describes, and it retries a refusal unchanged. The briefing
+                  says each of those once.
+                </p>
+
+                <h3>A write tool that was refused for the wrong reason</h3>
+
+                <p>
+                  <code>create_contact</code> with the fields at the top level
+                  marshalled a nil into <code>null</code>, so the API received an
+                  empty body and answered <em>name is required</em> - naming a
+                  field that had in fact been given. The refusal now says the
+                  values go in a <code>data</code> object, names the keys that
+                  were sent at the top level instead, and shows the call. Found
+                  by connecting an agent and asking it to create twenty records.
+                </p>
+              </div>
+            </div>
+
             {/* v3.608.0 */}
             <div className="mb-12" id="v3.608.0">
               <div className="flex items-center gap-3 mb-4">

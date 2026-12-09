@@ -286,6 +286,7 @@ func adminFileMap(root string, opts Options) map[string]string {
 		filepath.Join(adminRoot, "components", "chrome", "SessionWatchdog.tsx"):    adminSessionWatchdogComponent(),
 		filepath.Join(adminRoot, "components", "chrome", "system-guard.tsx"):       adminSystemGuardComponent(),
 		filepath.Join(adminRoot, "components", "chrome", "QuickAccess.tsx"):        adminQuickAccessComponent(),
+		filepath.Join(adminRoot, "components", "chrome", "FloatingDock.tsx"):       adminFloatingDock(),
 		filepath.Join(adminRoot, "components", "chrome", "CommandPalette.tsx"):     adminCommandPaletteComponent(),
 		filepath.Join(adminRoot, "components", "chrome", "TopBar.tsx"):             adminTopBarComponent(),
 

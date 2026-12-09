@@ -577,6 +577,7 @@ func adminAskLauncher() string {
 	return `"use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 
@@ -636,6 +637,9 @@ export function AskLauncher() {
 
   return (
     <>
+      {/* The dock's primary button: the one thing on screen that is allowed
+          to be accent-filled, because it is the one somebody is being invited
+          to try. */}
       <button
         ref={launcher}
         type="button"
@@ -643,22 +647,26 @@ export function AskLauncher() {
         aria-label="Ask about your data"
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 pointer-coarse:h-11 text-sm font-medium text-text-secondary transition-grit hover:bg-bg-hover hover:text-foreground"
+        className="` + dockButtonClasses + ` bg-accent text-accent-fg hover:bg-accent-hover"
       >
-        <Sparkles className="h-4 w-4" aria-hidden="true" />
-        <span className="hidden sm:inline">Ask</span>
+        <Sparkles className="h-6 w-6" aria-hidden="true" />
       </button>
 
-      {open ? (
-        <>
-          <div
-            role="presentation"
-            onClick={close}
-            className="fixed inset-0 z-40 bg-black/40"
-          />
-          <AskPanel onClose={close} writes={data.writes} />
-        </>
-      ) : null}
+      {/* Through a portal, or the panel inherits the dock's stacking context
+          and a 48px corner decides how tall a full-height overlay may be. */}
+      {open
+        ? createPortal(
+            <>
+              <div
+                role="presentation"
+                onClick={close}
+                className="fixed inset-0 z-40 bg-black/40"
+              />
+              <AskPanel onClose={close} writes={data.writes} />
+            </>,
+            document.body,
+          )
+        : null}
     </>
   );
 }

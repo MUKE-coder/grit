@@ -20,21 +20,32 @@ import (
 //	                  sat beneath it: the "Last" pagination button at 1440,
 //	                  the search field at 375.
 //
-// v3.532.0 removed both rather than clearing room for them. The toggle is a
-// normal button in the TopBar's own row, and the quick-access button is gone:
-// it offered one action from on top of the last row of whatever was
-// underneath it, and Cmd+K offers every action and covers nothing.
+// v3.532.0 removed both rather than clearing room for them, and that was the
+// wrong fix for the quick-access button. What was broken was not a button in
+// the corner, which is where this category of product has put its assistant
+// for a decade; it was that nothing reserved the corner.
 //
-// So this test now guards the absence. A fixed element over the content is
-// easy to reach for and the overlap it causes is only visible at one width,
-// on one scroll position, which is how both of these shipped.
+// v3.609.0 brings it back in a dock with the Ask button, and reserves the
+// room: <main> carries bottom padding taller than the dock. This test holds
+// those two together, because they live in different files and the one that
+// gets edited is the dock.
+//
+// The menu toggle stays as it was. It was fixed over a sticky page header, so
+// no amount of padding could have cleared it: a sticky element pins to the
+// viewport rather than to its parent's box.
 func TestNothingFloatsOverTheAdminsContent(t *testing.T) {
 	layout := adminLayoutComponent()
 
-	if strings.Contains(layout, "<QuickAccess") {
-		t.Error("the floating quick-access button is back in the layout. It covers the " +
-			"last row of the page, offers one action, and the command palette " +
-			"already offers every action from no pixels at all")
+	if !strings.Contains(layout, "<FloatingDock />") {
+		t.Error("the layout does not mount the FloatingDock, so neither quick access nor " +
+			"Ask is reachable from a page")
+	}
+	// 24px inset + a 48px button = 72px. pb-28 is 112px, which clears it with
+	// room to spare; anything under pb-20 puts the last row under the dock.
+	if !strings.Contains(layout, "pb-28") {
+		t.Error("<main> does not reserve the dock's corner. The last row of every page " +
+			"ends up underneath the floating buttons, which is exactly why the " +
+			"quick-access button was deleted in v3.532.0")
 	}
 	if strings.Contains(layout, "fixed top-3 left-3") {
 		t.Error("the menu toggle is fixed over the page again, which puts it on top of " +

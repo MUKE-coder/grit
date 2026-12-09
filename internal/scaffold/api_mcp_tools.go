@@ -180,9 +180,10 @@ func resourceTools(entry Resource) []tool {
 		{
 			Name:     "create_" + singular,
 			Resource: entry.Name,
-			Description: "Add a record to " + entry.Name + ". Pass the field values as data, using the " +
-				"JSON names from describe_" + entry.Name + ". Returns the created record, including " +
-				"its id and anything the server filled in.",
+			Description: "Add a record to " + entry.Name + ". The field values go in a data object, " +
+				"keyed by the JSON names describe_" + entry.Name + " lists, not as top-level " +
+				"arguments. Returns the created record, including its id and anything the " +
+				"server filled in.",
 			Method:  http.MethodPost,
 			Pattern: base,
 			Writes:  true,
@@ -190,9 +191,9 @@ func resourceTools(entry Resource) []tool {
 				"data": map[string]interface{}{"type": "object", "description": "Field values, by JSON name."},
 			}, "data"),
 			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
-				body, err := json.Marshal(args["data"])
-				if err != nil {
-					return text("data is not valid JSON: "+err.Error(), true)
+				body, bad := requireData(args, ` + "`" + `create_` + "`" + ` + singular + ` + "`" + ` {"data": {"name": "Example"}}` + "`" + `)
+				if bad != nil {
+					return bad
 				}
 				return s.proxy(c, http.MethodPost, entry.Path, nil, body)
 			},
@@ -214,9 +215,9 @@ func resourceTools(entry Resource) []tool {
 				if bad != nil {
 					return bad
 				}
-				body, err := json.Marshal(args["data"])
-				if err != nil {
-					return text("data is not valid JSON: "+err.Error(), true)
+				body, badData := requireData(args, ` + "`" + `update_` + "`" + ` + singular + ` + "`" + ` {"id": "...", "data": {"name": "Example"}}` + "`" + `)
+				if badData != nil {
+					return badData
 				}
 				return s.proxy(c, http.MethodPut, entry.Path+"/"+url.PathEscape(id), nil, body)
 			},
@@ -259,6 +260,43 @@ func resourceTools(entry Resource) []tool {
 			},
 		},
 	}
+}
+
+// requireData reads the field values a write tool is given, and refuses
+// clearly when they were passed the other obvious way.
+//
+// The schema says the values live under "data", and a caller reading only the
+// tool name and the field list sends them at the top level instead. That used
+// to marshal a nil into "null", which the API received as an empty body and
+// answered "name is required" - naming a field that had in fact been given,
+// which sends the caller off correcting the wrong thing. Found by connecting
+// an agent and asking it to create twenty records.
+func requireData(args map[string]interface{}, example string) ([]byte, map[string]interface{}) {
+	raw, present := args["data"]
+	fields, isObject := raw.(map[string]interface{})
+	if !present || !isObject || len(fields) == 0 {
+		// The keys they did send, named back, because "data is required" on
+		// its own reads as a missing field rather than a misplaced one.
+		var sent []string
+		for key := range args {
+			if key != "data" {
+				sent = append(sent, key)
+			}
+		}
+		sort.Strings(sent)
+		message := "The field values go in a data object. "
+		if len(sent) > 0 {
+			message += "You sent " + strings.Join(sent, ", ") + " at the top level. "
+		}
+		message += "Call it like this: " + example
+		return nil, text(message, true)
+	}
+
+	body, err := json.Marshal(fields)
+	if err != nil {
+		return nil, text("data is not valid JSON: "+err.Error(), true)
+	}
+	return body, nil
 }
 
 func requireID(args map[string]interface{}) (string, map[string]interface{}) {

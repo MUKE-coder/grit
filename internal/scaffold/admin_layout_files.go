@@ -409,6 +409,7 @@ import { SessionWatchdog } from "@/components/chrome/SessionWatchdog";
 import { TopBar } from "@/components/chrome/TopBar";
 import { CommandPalette } from "@/components/chrome/CommandPalette";
 import { EmailVerifiedBanner } from "@/components/chrome/EmailVerifiedBanner";
+import { FloatingDock } from "@/components/chrome/FloatingDock";
 // grit:layout:imports
 
 // v3.29: navbar is gone — pages now drop a <PageHeader> at the top of
@@ -525,16 +526,18 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
 
         {/* grit:layout:banner */}
         <EmailVerifiedBanner />
-        {/* No bottom padding reserved any more. It was clearing the floating
-            quick-access button, which offered one action from on top of the
-            last row of whatever was underneath it. Cmd+K offers every action
-            and covers nothing. */}
-        <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 pb-12 md:px-8 focus:outline-none">
+        {/* pb-28 is the dock's room: 24px of inset plus a 48px button is
+            72px, and 112px leaves a margin rather than a collision. The
+            floating quick-access button was removed in v3.532.0 precisely
+            because nothing reserved this, so the last row of every page sat
+            underneath it. A test holds this number against the dock. */}
+        <main id="main" tabIndex={-1} className="flex-1 px-4 py-6 pb-28 md:px-8 focus:outline-none">
           {inBrowser ? children : null}
         </main>
       </div>
 
       {user && <CommandPalette />}
+      {user && <FloatingDock />}
     </div>
   );
 }

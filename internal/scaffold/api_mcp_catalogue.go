@@ -49,6 +49,17 @@ type catalogueGroup struct {
 }
 
 type catalogue struct {
+	// App is this installation's name, for the screen to put in the prompt it
+	// hands somebody to paste into their agent. An agent told it is connected
+	// to "the API" will write about the API; told it is connected to
+	// Northwind, it will write about Northwind.
+	App string ` + backtick(`json:"app"`) + `
+
+	// Instructions is what an operator has written for connected agents, as
+	// the server would send it on connect. Shown on the screen so the prompt
+	// and the handshake cannot say different things.
+	Instructions string ` + backtick(`json:"instructions,omitempty"`) + `
+
 	// Endpoint is where an agent connects.
 	Endpoint string ` + backtick(`json:"endpoint"`) + `
 
@@ -72,6 +83,8 @@ type catalogue struct {
 func (s *Server) Catalogue(c *gin.Context) {
 	base := "/api/" + apiVersion + "/mcp"
 	out := catalogue{
+		App:              s.name,
+		Instructions:     s.instructions,
 		Endpoint:         base,
 		RequiredEndpoint: "POST " + base,
 		WritesEnabled:    s.writes,

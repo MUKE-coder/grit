@@ -495,6 +495,7 @@ func adminTanStackFileMap(root string, opts Options) map[string]string {
 		// quick-access menu, session watchdog) — reused from the Next.js admin.
 		filepath.Join(adminRoot, "src", "components", "chrome", "CollapsibleSidebar.tsx"): nextToTanStack(adminCollapsibleSidebarComponent(opts)),
 		filepath.Join(adminRoot, "src", "components", "chrome", "QuickAccess.tsx"):        nextToTanStack(adminQuickAccessComponent()),
+		filepath.Join(adminRoot, "src", "components", "chrome", "FloatingDock.tsx"):       nextToTanStack(adminFloatingDock()),
 		filepath.Join(adminRoot, "src", "components", "chrome", "SessionWatchdog.tsx"):    nextToTanStack(adminSessionWatchdogComponent()),
 		filepath.Join(adminRoot, "src", "components", "chrome", "CommandPalette.tsx"):     nextToTanStack(adminCommandPaletteComponent()),
 		filepath.Join(adminRoot, "src", "components", "chrome", "TopBar.tsx"):             nextToTanStack(adminTopBarComponent()),

@@ -11,6 +11,7 @@ func adminQuickAccessComponent() string {
 	return `"use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   LayoutGrid, X, Settings2, Trash2, Home, MessageSquare, Link as LinkIcon, getIcon,
@@ -86,6 +87,10 @@ export function QuickAccess() {
   const persist = (next: QuickConfig) => {
     setConfig(next);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    // The dock reads the corner out of this same key. storage only fires in
+    // other tabs, so without this, moving the dock does nothing until a
+    // reload and reads as broken.
+    window.dispatchEvent(new Event("grit:quick-access"));
   };
 
   const allDefaults = useMemo(() => [...NAV_ACTIONS, ...resourceActions(), ...SYSTEM_ACTIONS], []);
@@ -99,20 +104,25 @@ export function QuickAccess() {
     [allDefaults, config],
   );
 
-  const corner = CORNERS.find((c) => c.key === config.position) ?? CORNERS[0];
   const run = (to: string) => { setOpen(false); router.push(to); };
 
   return (
     <>
+      {/* Positioned by the FloatingDock, which owns the corner and the room
+          reserved for it. Neutral rather than accent: the dock holds two
+          buttons and only one of them can be the loud one. */}
       <button
         onClick={() => setOpen(true)}
         title="Quick access"
-        className={cx("fixed z-40 flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-accent-fg shadow-lg transition-transform hover:bg-accent-hover hover:scale-105", corner.cls)}
+        aria-label="Quick access"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className="` + dockButtonClasses + ` border border-border bg-bg-elevated text-text-secondary hover:bg-bg-hover hover:text-foreground"
       >
         <LayoutGrid className="h-6 w-6" />
       </button>
 
-      {open && (
+      {open && createPortal((
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setOpen(false)}>
           <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" />
           <div onClick={(e) => e.stopPropagation()} className="relative z-10 w-full max-w-5xl overflow-hidden rounded-2xl border border-border bg-bg-secondary shadow-2xl">
@@ -156,7 +166,7 @@ export function QuickAccess() {
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
 
       {configuring && (
         <QuickAccessConfig config={config} defaults={allDefaults} onClose={() => setConfiguring(false)} onChange={persist} />

@@ -27,7 +27,6 @@ import { resources } from "@/resources";
 import { useSystemHealth } from "@/hooks/use-system-health";
 import { DarkModeToggle } from "./DarkModeToggle";
 import { NotificationBell } from "./NotificationBell";
-import { AskLauncher } from "@/components/ai/AskLauncher";
 import { RefreshCw, Menu } from "@/lib/icons";
 
 // Queries that belong to the panel rather than to any page: the signed-in
@@ -213,7 +212,6 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
         >
           <RefreshCw className={"h-4 w-4 " + (isFetching ? "animate-spin" : "")} />
         </button>
-        <AskLauncher />
         <DarkModeToggle />
         <NotificationBell />
       </div>
