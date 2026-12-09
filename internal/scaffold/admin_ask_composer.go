@@ -23,25 +23,26 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, Mic, Paperclip, Send, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { readSheetPreview } from "@/lib/excel-utils";
+import { apiClient } from "@/lib/api-client";
+import { getApiErrorMessage } from "@/lib/api-core";
+import { readSheetAsCSV } from "@/lib/excel-utils";
 
-// What a file may contribute, in characters.
-//
-// Generous enough for a contact list and small enough that nobody sends a
-// novel by accident. A model given 200,000 characters answers slowly, costs
-// real money and usually answers worse.
-const MAX_FILE_CHARS = 20000;
-const MAX_TOTAL_CHARS = 60000;
-const SHEET_ROWS = 50;
+// 8 MB, the same number the server refuses above. Checked here as well so a
+// 40 MB file is turned away before it is uploaded rather than after.
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 const SHEET_TYPES = [".xlsx", ".xls", ".csv", ".tsv"];
 const TEXT_TYPES = [".txt", ".md", ".json", ".log", ".yaml", ".yml"];
 
 export interface Attachment {
+  // id is the file as the server kept it. Everything else here describes it;
+  // this is the thing a tool can actually read all of.
+  id?: string;
   name: string;
   kind: "sheet" | "text";
   text: string;
   rows?: number;
+  headers?: string[];
   truncated?: boolean;
 }
 
@@ -50,27 +51,58 @@ function extensionOf(name: string): string {
   return dot === -1 ? "" : name.slice(dot).toLowerCase();
 }
 
+// read sends the file and keeps what comes back.
+//
+// It used to parse the file here and send the first fifty rows as the whole
+// of it. That was fine for answering a question about a small sheet and
+// quietly wrong for everything else: a 1,766-row export arrived as fifty
+// rows, so "import these" imported fifty and said it was done.
+//
+// Now the file is uploaded and the server answers with its id and a sample.
+// The sample is what the model reads; the id is what import_rows uses. An
+// xlsx is still parsed here first, because the server reads CSV and the
+// browser is where the spreadsheet reader already is.
 async function read(file: File): Promise<Attachment> {
   const extension = extensionOf(file.name);
+  const sheet = SHEET_TYPES.includes(extension);
 
-  if (SHEET_TYPES.includes(extension)) {
-    const sheet = await readSheetPreview(file, SHEET_ROWS);
-    const body = [sheet.headers.join("\t"), ...sheet.lines].join("\n");
-    return {
-      name: file.name,
-      kind: "sheet",
-      text: body.slice(0, MAX_FILE_CHARS),
-      rows: sheet.total,
-      truncated: sheet.truncated || body.length > MAX_FILE_CHARS,
-    };
+  let payload: Blob = file;
+  let name = file.name;
+  if (sheet && (extension === ".xlsx" || extension === ".xls")) {
+    // Converted to CSV on the way out, so the whole workbook is uploaded as
+    // something the server can stream, not just the rows a preview read.
+    const csv = await readSheetAsCSV(file);
+    payload = new Blob([csv], { type: "text/csv" });
+    name = file.name.replace(/\.xlsx?$/i, ".csv");
   }
 
-  const text = await file.text();
+  const body = new FormData();
+  body.append("file", payload, name);
+
+  // Content-Type undefined on purpose. The client sets application/json for
+  // every request, and axios only computes a multipart boundary when the
+  // header is not already set: left alone, the upload goes out labelled JSON
+  // and the server finds no file in it.
+  const { data } = await apiClient.post<{
+    data: {
+      id: string;
+      name: string;
+      kind: "sheet" | "text";
+      rows: number;
+      headers?: string[];
+      text: string;
+      truncated: boolean;
+    };
+  }>("/api/ai/chat-files", body, { headers: { "Content-Type": undefined } });
+
   return {
-    name: file.name,
-    kind: "text",
-    text: text.slice(0, MAX_FILE_CHARS),
-    truncated: text.length > MAX_FILE_CHARS,
+    id: data.data.id,
+    name: data.data.name,
+    kind: data.data.kind,
+    text: data.data.text,
+    rows: data.data.rows,
+    headers: data.data.headers,
+    truncated: data.data.truncated,
   };
 }
 
@@ -187,21 +219,24 @@ export function AskComposer({
         setTrouble(file.name + " is not a kind this reads. Spreadsheets, CSV and text files.");
         continue;
       }
+      if (file.size > MAX_FILE_BYTES) {
+        setTrouble(
+          file.name +
+            " is larger than 8 MB. For a file that size the resource's own import screen is better: it checks every row before writing any of them.",
+        );
+        continue;
+      }
       try {
         added.push(await read(file));
-      } catch {
-        setTrouble(file.name + " could not be read.");
+      } catch (err) {
+        // The server's own sentence, when there is one. "could not be read"
+        // for a file that was refused for being 9 MB sends somebody looking
+        // for a problem with the file.
+        setTrouble(getApiErrorMessage(err, file.name + " could not be read."));
       }
     }
 
-    const together = [...files, ...added];
-    const size = together.reduce((sum, file) => sum + file.text.length, 0);
-    if (size > MAX_TOTAL_CHARS) {
-      setTrouble("That is more than fits in one question. Remove a file, or ask about one at a time.");
-      setReading(false);
-      return;
-    }
-    setFiles(together);
+    setFiles([...files, ...added]);
     setReading(false);
     box.current?.focus();
   };
@@ -262,7 +297,7 @@ export function AskComposer({
               <span className="max-w-[12rem] truncate text-foreground">{file.name}</span>
               <span className="text-text-muted">
                 {file.kind === "sheet"
-                  ? (file.rows ?? 0) + (file.rows === 1 ? " row" : " rows") + (file.truncated ? ", first 50 sent" : "")
+                  ? (file.rows ?? 0) + (file.rows === 1 ? " row" : " rows") + (file.truncated ? ", all of it kept" : "")
                   : file.truncated
                     ? "shortened"
                     : "text"}

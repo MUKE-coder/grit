@@ -256,6 +256,66 @@ restore_many_invoices  POST /api/v1/invoices/bulk          (write) unarchives`}
           second turn can still see the file.
         </p>
 
+        <h2>A file you attach is kept, and imported whole</h2>
+        <p>
+          An attachment is uploaded rather than pasted. It goes to{' '}
+          <code>POST /api/v1/ai/chat-files</code>, is stored in{' '}
+          <code>chat_attachments</code> against the person who attached it and
+          their organization, and comes back as a download link on the turn it
+          belongs to, in that conversation, for as long as the conversation
+          exists. Deleting the conversation deletes the files with it. Text
+          formats only, up to 8&nbsp;MB: CSV, spreadsheets, JSON, Markdown,
+          plain text. An <code>.xlsx</code> is converted to CSV in the browser
+          first, because the sheet is the data and the workbook is not.
+        </p>
+        <p>
+          What the model is shown is a <strong>sample</strong>: the column names,
+          the true row count, and the first twelve rows. That is deliberate.
+          Seventeen hundred rows in a prompt is most of a context window spent
+          on data the model is only going to copy back out, and the copy is
+          where it invents a phone number.
+        </p>
+        <p>
+          So the rows never go near it. The model gets one tool,{' '}
+          <code>import_rows</code>, and the only thing it is asked to work out
+          is the <strong>mapping</strong>: which of the file&apos;s columns feed
+          which of the table&apos;s. A Google Contacts export is 39 columns
+          called things like <code>E-mail 1 - Value</code>, and a contacts table
+          has three. Working that out is what a model is good at.
+        </p>
+        <pre><code>{`import_rows({
+  file_id:  "01a25b95-082f-7209-bf2b-240616cea073",
+  resource: "contacts",
+  mapping:  {
+    "name":  "First Name + Last Name",
+    "email": "E-mail 1 - Value",
+    "phone": "Phone 1 - Value",
+  },
+})`}</code></pre>
+        <p>
+          Two source columns join with <code>+</code>, and a quoted piece is a
+          literal, so <code>&quot;Dr&quot; + Last Name</code> works and an empty
+          middle name does not leave two spaces. Column names are matched
+          through punctuation and case, so <code>email 1 value</code> finds{' '}
+          <code>E-mail 1 - Value</code>. A column the model invented is reported
+          back rather than filled with nothing, and a mapping that matches no
+          real column is refused with the file&apos;s own column names in the
+          message, so the next attempt can be right.
+        </p>
+        <p>
+          The server then streams the whole file through the resource&apos;s own
+          CSV import: the same route the import screen posts to, the same
+          validation, the same organization scope, the same per-row errors and
+          the same background job. <code>import_status</code> reads the
+          progress. The tool is offered only for resources that have an import,
+          which is every resource <code>grit generate resource</code> makes.
+        </p>
+        <p>
+          A small file skips all of this. Under a dozen rows there is no sample
+          to be a sample of, the model sees the whole thing, and it creates the
+          records directly, which is both faster and easier to read.
+        </p>
+
         <h2>A knowledge base</h2>
         <p>
           Tables hold the records. Nothing in a table says that a customer is a

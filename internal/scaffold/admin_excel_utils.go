@@ -79,6 +79,25 @@ export async function readSheetPreview(file: File, maxRows = 50): Promise<SheetP
   };
 }
 
+// readSheetAsCSV turns a whole workbook's first sheet into CSV.
+//
+// The whole sheet, not a preview. The assistant uploads what somebody
+// attaches so a tool can stream every row of it server-side, and the server
+// reads CSV; the spreadsheet reader lives here, in the browser, so this is
+// where an xlsx becomes something the server can read.
+//
+// SheetJS writes the CSV, so quoting, embedded commas and newlines inside a
+// cell are its problem rather than a loop's.
+export async function readSheetAsCSV(file: File): Promise<string> {
+  const [buf, XLSX] = await Promise.all([file.arrayBuffer(), loadXLSX()]);
+  const wb = XLSX.read(buf, { type: "array", cellDates: true });
+  const sheetName = wb.SheetNames[0];
+  if (!sheetName) {
+    return "";
+  }
+  return XLSX.utils.sheet_to_csv(wb.Sheets[sheetName], { blankrows: false });
+}
+
 // ─── Export ──────────────────────────────────────────────────────────
 
 export type ExportFormat = "csv" | "json" | "xlsx";

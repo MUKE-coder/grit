@@ -92,6 +92,28 @@ type Server struct {
 	// what the next agent is told. The field above is the fallback: what the
 	// environment said when the process started.
 	live func(*gin.Context) string
+
+	// file reads a file somebody attached to a conversation, when the
+	// assistant is wired up. A hook rather than a database handle, for the
+	// same reason as live: this package reaches the application through the
+	// router and through functions handed to it, and depends on none of it.
+	// Nil in an installation with no assistant, and import_rows is then not
+	// offered rather than offered and broken.
+	file func(*gin.Context, string) (*AttachedFile, error)
+}
+
+// AttachedFile is a file from a conversation, as the tools see it.
+type AttachedFile struct {
+	Name    string
+	Headers []string
+	Content string
+}
+
+// WithFiles wires up the attachment reader. Called from routes.go, where the
+// chat store is already built.
+func (s *Server) WithFiles(read func(*gin.Context, string) (*AttachedFile, error)) *Server {
+	s.file = read
+	return s
 }
 
 // serves reports whether the engine has this exact route.
@@ -232,6 +254,7 @@ func apiMCPCallGo() string {
 import (
 	"bytes"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -322,6 +345,50 @@ func (s *Server) dispatch(c *gin.Context, method, path string, query url.Values,
 	}
 	// The real client's address, so a rate limit counts the person rather
 	// than the loopback this request appears to come from.
+	req.Header.Set("X-Forwarded-For", c.ClientIP())
+	req.RemoteAddr = c.Request.RemoteAddr
+
+	rec := newRecorder()
+	s.engine.ServeHTTP(rec, req)
+	return rec.status, rec.body.String()
+}
+
+// dispatchUpload is dispatch with a file instead of a JSON body.
+//
+// One route needs it: a resource's own CSV import, which is a multipart form
+// because that is what the import screen posts. Reusing that route rather
+// than writing a second import path is the whole point. A tool that inserted
+// rows itself would have to re-implement the validation, the organisation
+// scope, the per-row error collection and the background job, and would get
+// one of them wrong.
+func (s *Server) dispatchUpload(c *gin.Context, path, field, filename string, content []byte) (int, string) {
+	if strings.Contains(path, "/mcp") {
+		return http.StatusBadRequest, "the MCP endpoint cannot call itself"
+	}
+
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile(field, filename)
+	if err != nil {
+		return http.StatusInternalServerError, err.Error()
+	}
+	if _, err := part.Write(content); err != nil {
+		return http.StatusInternalServerError, err.Error()
+	}
+	if err := form.Close(); err != nil {
+		return http.StatusInternalServerError, err.Error()
+	}
+
+	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, path, &body)
+	if err != nil {
+		return http.StatusBadRequest, err.Error()
+	}
+	for _, name := range headersCarriedInward {
+		if value := c.GetHeader(name); value != "" {
+			req.Header.Set(name, value)
+		}
+	}
+	req.Header.Set("Content-Type", form.FormDataContentType())
 	req.Header.Set("X-Forwarded-For", c.ClientIP())
 	req.RemoteAddr = c.Request.RemoteAddr
 

@@ -53,6 +53,10 @@ func repairImportServices(root string, opts Options) error {
 	if err := repairWAFImportExclusion(root, opts); err != nil {
 		return err
 	}
+	// Its own pass, and after that one: see the comment on it.
+	if err := repairWAFChatFilesExclusion(root, opts); err != nil {
+		return err
+	}
 	if !fileContains(filepath.Join(apiRoot, "internal", "imports", "limit.go"), "func Wait(") {
 		return nil
 	}
@@ -120,6 +124,62 @@ func repairWAFImportExclusionSource(src string) (string, []string, []string) {
 	at := start + pos + len(wafUploadsEntry)
 	return src[:at] + wafImportExclusion + src[at:],
 		[]string{"CSV imports over 1 MB are no longer refused by the WAF's body cap"}, nil
+}
+
+// wafChatFilesExclusion steps the WAF aside for the assistant's attachments,
+// for the two reasons the import exclusion above gives, and for the same
+// spreadsheets. It was found by uploading a real Google Contacts export: at
+// 143 KB it went through, and the 2 MB one the same person would send next
+// came back 413 WAF_BODY_TOO_LARGE, "Request body exceeds inspection limit",
+// which names nothing anybody can act on.
+const wafChatFilesExclusion = `		// A spreadsheet attached to a conversation, for the two reasons above:
+		// it is over the WAF's body cap, and a CSV's cells read as injection.
+		"/ai/chat-files",
+`
+
+// repairWAFChatFilesExclusion is its own pass with its own gate, because the
+// pass above returns the moment it sees "/*/import": a project that got the
+// import exclusion on an earlier upgrade would never reach this one.
+func repairWAFChatFilesExclusion(root string, opts Options) error {
+	routes := filepath.Join(opts.APIRoot(root), "internal", "routes", "routes.go")
+	if !fileExists(routes) {
+		return nil
+	}
+	m, err := manifest.Load(root)
+	if err != nil {
+		return err
+	}
+	return repairSourceFile(root, m, routes, repairWAFChatFilesExclusionSource)
+}
+
+func repairWAFChatFilesExclusionSource(src string) (string, []string, []string) {
+	const decl = "func wafExcludedRoutes() []string {"
+	start := strings.Index(src, decl)
+	// The newline is the whole gate. routes.go names /ai/chat-files three
+	// times: twice as a route it mounts, where the quoted path is followed by
+	// ", chatHandler", and once in this list, where it is followed by a comma
+	// and a line break. A gate on the bare path matched the routes the pass
+	// above this one had already added, so this one never ran at all.
+	if start < 0 || strings.Contains(src, "\"/ai/chat-files\",\n") {
+		return src, nil, nil
+	}
+	// After the import exclusion, which is where the template has it, so a
+	// repaired routes.go is byte-identical to a fresh one. The pass above
+	// runs first and puts that block in; a project whose list it could not
+	// recognise has neither, and the uploads line is the fallback.
+	end := strings.Index(src[start:], "\n}\n")
+	anchor := wafImportExclusion
+	pos := strings.Index(src[start:], anchor)
+	if pos < 0 || (end >= 0 && pos > end) {
+		anchor = wafUploadsEntry
+		pos = strings.Index(src[start:], anchor)
+	}
+	if end < 0 || pos < 0 || pos > end {
+		return src, nil, []string{`the WAF refuses any attachment over 1 MB with a message naming an inspection limit: add "/ai/chat-files" to wafExcludedRoutes`}
+	}
+	at := start + pos + len(anchor)
+	return src[:at] + wafChatFilesExclusion + src[at:],
+		[]string{"a spreadsheet over 1 MB can be attached to a conversation: the WAF no longer refuses it"}, nil
 }
 
 // addImportLikeGenerate puts path in an importer's import block where grit

@@ -60,6 +60,9 @@ func repairAIUsage(root string, opts Options) error {
 		if err := repairSourceFile(root, m, models, repairChatModelSource); err != nil {
 			return err
 		}
+		if err := repairSourceFile(root, m, models, repairChatAttachmentModelSource); err != nil {
+			return err
+		}
 	}
 
 	routes := filepath.Join(apiRoot, "internal", "routes", "routes.go")
@@ -93,7 +96,10 @@ func repairAIUsage(root string, opts Options) error {
 	if err := repairSourceFile(root, m, routes, repairChatRoutesSource); err != nil {
 		return err
 	}
-	return repairSourceFile(root, m, routes, repairAssistantStoreSource)
+	if err := repairSourceFile(root, m, routes, repairAssistantStoreSource); err != nil {
+		return err
+	}
+	return repairSourceFile(root, m, routes, repairChatFilesSource)
 }
 
 // knowledgeModelRegistration is the pair of tables the knowledge base needs.
@@ -375,6 +381,36 @@ func repairChatModelSource(src string) (string, []string, []string) {
 	}, nil
 }
 
+// chatAttachmentRegistration is the table a kept attachment lives in. Its own
+// pass, with its own gate: a project that got the conversation tables on an
+// earlier upgrade would never see a gate keyed on &ChatSession{} open again,
+// and the attachment table would be missing while every chat worked.
+const chatAttachmentRegistration = `		// Files brought into a conversation, kept whole so the one the model
+		// was shown a sample of can still be imported in full.
+		&ChatAttachment{},
+`
+
+const chatMessageModelAnchor = "\t\t&ChatMessage{},\n"
+
+// repairChatAttachmentModelSource registers the attachment table.
+func repairChatAttachmentModelSource(src string) (string, []string, []string) {
+	if strings.Contains(src, "&ChatAttachment{}") {
+		return src, nil, nil
+	}
+	if strings.Count(src, chatMessageModelAnchor) != 1 {
+		return src, nil, []string{
+			"the model list has no &ChatMessage{} line to anchor on, so the attachment " +
+				"table was not registered: add &ChatAttachment{} to Models(), or every " +
+				"upload answers with a missing table",
+		}
+	}
+	out := strings.Replace(src, chatMessageModelAnchor, chatMessageModelAnchor+chatAttachmentRegistration, 1)
+	return out, []string{
+		"the attachment table is in the model list, so migrate creates it and an " +
+			"attached file survives the answer it came with",
+	}, nil
+}
+
 // chatRoutesAnchor is the last knowledge read, which the pass before this one
 // guarantees.
 const chatRoutesAnchor = "		protected.GET(\"/knowledge/:id\", knowledgeHandler.Get)\n"
@@ -437,6 +473,133 @@ func repairAssistantStoreSource(src string) (string, []string, []string) {
 	return src, nil, nil
 }
 
+const chatFilesAnchor = "\t\tprotected.DELETE(\"/ai/chats/:id\", chatHandler.Delete)\n"
+
+const chatFilesRoutes = "\t\tprotected.POST(\"/ai/chat-files\", chatHandler.Upload)\n" +
+	"\t\tprotected.GET(\"/ai/chat-files/:id\", chatHandler.Download)\n"
+
+// repairChatFilesSource mounts the attachment routes and hands the
+// assistant's tools a way to read what was attached.
+//
+// Without the hook import_rows is not offered at all, which is the right
+// failure: a tool that cannot reach the file would answer "no such file" to
+// every call, and an agent cannot tell that from a refusal. So a project that
+// gets the routes and not the hook has uploads that work and an import that
+// is simply absent, and nothing says why. Hence both in one pass, gated on
+// the hook rather than on the routes: the routes are the easy half.
+func repairChatFilesSource(src string) (string, []string, []string) {
+	if strings.Contains(src, "WithFiles(") {
+		return src, nil, nil
+	}
+	if !strings.Contains(src, "toolsForAssistant") {
+		// No assistant in this project. Not a fault: ASSISTANT_ENABLED is
+		// off, or the AI service is not configured, and there is nothing
+		// here to repair.
+		return src, nil, nil
+	}
+	if strings.Count(src, chatFilesAnchor) != 1 {
+		return src, nil, []string{
+			"routes.go has no /ai/chats/:id delete route to anchor on, so attached " +
+				"files were not mounted: a file in a conversation cannot be downloaded " +
+				"and import_rows is not offered",
+		}
+	}
+
+	out := src
+	if !strings.Contains(out, "/ai/chat-files") {
+		out = strings.Replace(out, chatFilesAnchor, chatFilesAnchor+chatFilesRoutes, 1)
+	}
+
+	// Anchored on the line that builds the tools, because that is the one
+	// line every shape of this block has had. An earlier draft anchored on
+	// "inApp := assistant.New(", which a project three releases old does not
+	// have: it builds the handler literal in one statement. The anchor has
+	// to be the thing that cannot be written another way.
+	const hookAnchor = "toolsForAssistant := mcp.New("
+	at := strings.Index(out, hookAnchor)
+	if at == -1 || strings.Count(out, hookAnchor) != 1 {
+		return src, nil, []string{
+			"routes.go does not build the assistant's tools the way this release " +
+				"expects, so import_rows was not wired up: a spreadsheet attached to a " +
+				"conversation can be read but not imported",
+		}
+	}
+	lineStart := strings.LastIndex(out[:at], "\n") + 1
+	indent := out[lineStart:at]
+	lineEnd := strings.Index(out[at:], "\n")
+	if lineEnd == -1 {
+		return src, nil, []string{"routes.go ends mid-statement, so import_rows was not wired up"}
+	}
+	insertAt := at + lineEnd + 1
+
+	hook := indent + "toolsForAssistant.WithFiles(func(c *gin.Context, id string) (*mcp.AttachedFile, error) {\n" +
+		indent + "\tstore := &chat.Store{DB: db}\n" +
+		indent + "\tfile, err := store.Attachment(c.Request.Context(), chat.Owner{\n" +
+		indent + "\t\tUserID:         c.GetString(\"user_id\"),\n" +
+		indent + "\t\tOrganizationID: c.GetString(\"organization_id\"),\n" +
+		indent + "\t}, id)\n" +
+		indent + "\tif err != nil {\n" +
+		indent + "\t\treturn nil, err\n" +
+		indent + "\t}\n" +
+		indent + "\tvar headers []string\n" +
+		indent + "\tif file.Headers != \"\" {\n" +
+		indent + "\t\t_ = json.Unmarshal([]byte(file.Headers), &headers)\n" +
+		indent + "\t}\n" +
+		indent + "\treturn &mcp.AttachedFile{\n" +
+		indent + "\t\tName:    file.Name,\n" +
+		indent + "\t\tHeaders: headers,\n" +
+		indent + "\t\tContent: file.Content,\n" +
+		indent + "\t}, nil\n" +
+		indent + "})\n"
+	out = out[:insertAt] + hook + out[insertAt:]
+
+	// Two imports the hook needs. An import already present is left alone:
+	// json is likely there and chat is not, and adding either twice is a
+	// file that does not compile.
+	out = addRoutesImport(out, "\t\"encoding/json\"\n", "\t\"context\"\n")
+	out = addChatImport(out)
+
+	return out, []string{
+		"attached files are kept and downloadable, and import_rows can read one: " +
+			"a spreadsheet in a conversation is imported whole rather than by the " +
+			"rows the model was shown",
+	}, nil
+}
+
+// addRoutesImport inserts one stdlib import after another, when it is absent.
+func addRoutesImport(src, line, after string) string {
+	if strings.Contains(src, line) {
+		return src
+	}
+	if !strings.Contains(src, after) {
+		return src
+	}
+	return strings.Replace(src, after, after+line, 1)
+}
+
+// addChatImport adds the project's own chat package to routes.go.
+//
+// Anchored on the assistant import, which is beside it alphabetically and is
+// guaranteed present: this pass has already returned if toolsForAssistant is
+// absent, and that needs the assistant package.
+func addChatImport(src string) string {
+	if strings.Contains(src, "/internal/chat\"") {
+		return src
+	}
+	marker := "/internal/assistant\"\n"
+	at := strings.Index(src, marker)
+	if at == -1 {
+		return src
+	}
+	// The module path is whatever precedes it on that line, so the new
+	// import is written with the same prefix rather than a guessed one.
+	lineStart := strings.LastIndex(src[:at], "\n") + 1
+	prefix := src[lineStart : at+len("/internal/")]
+	insert := prefix + "chat\"\n"
+	cut := at + len(marker)
+	return src[:cut] + insert + src[cut:]
+}
+
 // addAssistantStore puts DB: db into the assistant handler, whichever way the
 // literal happens to be written.
 //
@@ -487,5 +650,3 @@ func addAssistantStore(src string) (string, bool, bool) {
 const knowledgeHandlerLine = "	knowledgeHandler := &handlers.KnowledgeHandler{DB: db}\n"
 
 const chatHandlerLine = "	chatHandler := &handlers.ChatHandler{DB: db}\n"
-
-

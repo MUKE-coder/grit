@@ -229,7 +229,7 @@ func adminConversation() string {
  */
 
 import { useState } from "react";
-import { AlertTriangle, Check, Loader2 } from "lucide-react";
+import { AlertTriangle, Check, Loader2, Paperclip } from "lucide-react";
 
 import { apiUrl, csrfToken } from "@/lib/api-client";
 import { type Attachment } from "./AskComposer";
@@ -396,6 +396,48 @@ export async function ask(
 // One question and its answer
 // ---------------------------------------------------------------------------
 
+// AttachedFile is one chip under a question: what was attached, how big it
+// was, and a way to get it back.
+function AttachedFile({ file }: { file: Attachment }) {
+  const size =
+    file.rows && file.rows > 0
+      ? file.rows.toLocaleString() + (file.rows === 1 ? " row" : " rows")
+      : "";
+
+  const body = (
+    <>
+      <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span className="truncate">{file.name}</span>
+      {size ? <span className="shrink-0 text-text-muted">{size}</span> : null}
+    </>
+  );
+
+  if (!file.id) {
+    return (
+      <span className="flex max-w-[16rem] items-center gap-1.5 rounded-lg border border-border px-2 py-1 text-xs text-text-secondary">
+        {body}
+      </span>
+    );
+  }
+
+  return (
+    <a
+      href={fileHref(file.id)}
+      download={file.name}
+      className="flex max-w-[16rem] items-center gap-1.5 rounded-lg border border-border px-2 py-1 text-xs text-text-secondary transition-colors hover:border-accent/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+    >
+      {body}
+    </a>
+  );
+}
+
+// fileHref is apiUrl, not a hand-built path. A path written by hand skips
+// the version rewrite and lands on the unversioned alias, which exists for
+// clients that cannot be updated and is not where this should be.
+export function fileHref(id: string): string {
+  return apiUrl("/api/ai/chat-files/" + encodeURIComponent(id));
+}
+
 export function ExchangeView({ exchange }: { exchange: Exchange }) {
   return (
     <div className="space-y-3">
@@ -404,9 +446,17 @@ export function ExchangeView({ exchange }: { exchange: Exchange }) {
       </p>
 
       {exchange.attachments.length > 0 ? (
-        <p className="ml-auto w-fit text-xs text-text-muted">
-          {exchange.attachments.map((file) => file.name).join(", ")}
-        </p>
+        <ul className="ml-auto flex w-fit flex-wrap justify-end gap-1.5">
+          {exchange.attachments.map((file, at) => (
+            <li key={file.id ?? at}>
+              {/* A link when the file was kept, plain text when it was not.
+                  Reopening a conversation and finding the spreadsheet it is
+                  about is the point; a dead chip would be worse than none,
+                  so only a file with an id gets one. */}
+              <AttachedFile file={file} />
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       {exchange.running ? <Progress steps={exchange.steps} /> : null}

@@ -91,6 +91,115 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.616.0 */}
+            <div className="mb-12" id="v3.616.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.616.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>The file you attach is kept, and imported whole</h3>
+
+                <p>
+                  Somebody attached a 1,578-row contacts export and asked for it
+                  to be imported. What came back was: &quot;Only about 50 of the
+                  rows came through, so I&apos;d need the rest pasted in
+                  batches.&quot; That was honest and it was the product&apos;s
+                  fault. The file never left the browser. It was read there,
+                  the first fifty rows were pasted into the prompt as text, and
+                  the rest was dropped. A preview was being used as an import
+                  mechanism.
+                </p>
+                <p>
+                  An attachment is uploaded now, to{" "}
+                  <code>POST /api/v1/ai/chat-files</code>, and stored whole in a
+                  new <code>chat_attachments</code> table scoped to the person
+                  who attached it and their organization. It comes back as a
+                  download link on the turn it belongs to, in that conversation,
+                  for as long as the conversation exists, which was the other
+                  half of the same report. Deleting the conversation deletes its
+                  files. Text formats up to 8&nbsp;MB; an <code>.xlsx</code> is
+                  converted to CSV in the browser first.
+                </p>
+                <p>
+                  The model is shown a sample: the column names, the true row
+                  count, and the first twelve rows. It is told in as many words
+                  that it is a sample, and told not to create the rows from it.
+                  Seventeen hundred rows in a prompt is most of a context window
+                  spent on data the model is only going to copy back out, and
+                  the copy is where it invents a phone number.
+                </p>
+                <p>
+                  Instead it gets one tool, <code>import_rows</code>, and one
+                  thing to work out: the mapping. Which of the file&apos;s
+                  columns feed which of the table&apos;s. A Google Contacts
+                  export is 39 columns called things like{" "}
+                  <code>E-mail 1 - Value</code> and a contacts table has three,
+                  and working that out is the part a model is good at. Two
+                  source columns join with <code>+</code>, a quoted piece is a
+                  literal, an empty middle name does not leave two spaces, and
+                  column names match through punctuation and case so{" "}
+                  <code>email 1 value</code> finds <code>E-mail 1 - Value</code>.
+                  A column the model invented is reported back rather than
+                  filled with nothing, and a mapping matching no real column is
+                  refused with the file&apos;s own columns in the message.
+                </p>
+                <p>
+                  The server then streams the whole file through the
+                  resource&apos;s own CSV import: the same route the import
+                  screen posts to, the same validation, the same organization
+                  scope, the same per-row errors, the same background job.{" "}
+                  <code>import_status</code> reads the progress. Tested against
+                  the 1,578-row export that produced the report: 1,517 rows in,
+                  nothing failed, emoji in the names intact. Under a dozen rows
+                  none of this happens, because the model can see the whole file
+                  and creating the records directly is faster.
+                </p>
+
+                <h3>Three ways the same feature was not reaching an upgrade</h3>
+
+                <p>
+                  The new table is registered in <code>Models()</code>, which an
+                  upgrade repairs rather than rewrites. The pass that registers
+                  the conversation tables returns the moment it sees{" "}
+                  <code>&amp;ChatSession{"{}"}</code>, so on a project that got
+                  those last release the attachment table would never have been
+                  registered and every upload would have answered with a missing
+                  table. Its own pass, its own gate: the third time this shape
+                  has cost a release, and there is a test now that reads the
+                  registration order out of the source.
+                </p>
+                <p>
+                  Sentinel&apos;s WAF inspects request bodies up to 1&nbsp;MB and
+                  refuses anything larger, which is why every generated
+                  resource&apos;s CSV import is already excluded from it. The
+                  attachment route was not. The 143&nbsp;KB file that produced
+                  the report went through; the 2&nbsp;MB one the same person
+                  sends next came back 413 with a message naming an inspection
+                  limit, which tells nobody anything. It is excluded now.
+                </p>
+                <p>
+                  And the gate on that exclusion matched the wrong thing.{" "}
+                  <code>routes.go</code> names <code>/ai/chat-files</code> three
+                  times: twice as a route it mounts, once in the WAF list. A
+                  gate on the bare path matched the routes a pass before it had
+                  just added, so it never ran. The gate is the path followed by
+                  a comma and a line break, which only the list has.
+                </p>
+
+                <h3>Also</h3>
+
+                <p>
+                  <code>internal/mcp/import_test.go</code> ships into the
+                  project: ten tests over the mapping builder, because what it
+                  protects is a silent wrong answer rather than a crash.
+                </p>
+              </div>
+            </div>
+
             {/* v3.615.0 */}
             <div className="mb-12" id="v3.615.0">
               <div className="flex items-center gap-3 mb-4">

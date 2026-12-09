@@ -23,6 +23,33 @@ Also worth knowing:
 ---
 
 
+## v3.616.0 - December 9, 2026
+
+### The file you attach is kept, and imported whole
+
+Somebody attached a 1,578-row contacts export and asked for it to be imported. What came back was: "Only about 50 of the rows came through, so I'd need the rest pasted in batches." That was honest and it was the product's fault. The file never left the browser. It was read there, the first fifty rows were pasted into the prompt as text, and the rest was dropped. A preview was being used as an import mechanism.
+
+An attachment is uploaded now, to{" "} `POST /api/v1/ai/chat-files`, and stored whole in a new `chat_attachments` table scoped to the person who attached it and their organization. It comes back as a download link on the turn it belongs to, in that conversation, for as long as the conversation exists, which was the other half of the same report. Deleting the conversation deletes its files. Text formats up to 8 MB; an `.xlsx` is converted to CSV in the browser first.
+
+The model is shown a sample: the column names, the true row count, and the first twelve rows. It is told in as many words that it is a sample, and told not to create the rows from it. Seventeen hundred rows in a prompt is most of a context window spent on data the model is only going to copy back out, and the copy is where it invents a phone number.
+
+Instead it gets one tool, `import_rows`, and one thing to work out: the mapping. Which of the file's columns feed which of the table's. A Google Contacts export is 39 columns called things like{" "} `E-mail 1 - Value` and a contacts table has three, and working that out is the part a model is good at. Two source columns join with `+`, a quoted piece is a literal, an empty middle name does not leave two spaces, and column names match through punctuation and case so{" "} `email 1 value` finds `E-mail 1 - Value`. A column the model invented is reported back rather than filled with nothing, and a mapping matching no real column is refused with the file's own columns in the message.
+
+The server then streams the whole file through the resource's own CSV import: the same route the import screen posts to, the same validation, the same organization scope, the same per-row errors, the same background job.{" "} `import_status` reads the progress. Tested against the 1,578-row export that produced the report: 1,517 rows in, nothing failed, emoji in the names intact. Under a dozen rows none of this happens, because the model can see the whole file and creating the records directly is faster.
+
+### Three ways the same feature was not reaching an upgrade
+
+The new table is registered in `Models()`, which an upgrade repairs rather than rewrites. The pass that registers the conversation tables returns the moment it sees{" "} `&ChatSession{"{}"}`, so on a project that got those last release the attachment table would never have been registered and every upload would have answered with a missing table. Its own pass, its own gate: the third time this shape has cost a release, and there is a test now that reads the registration order out of the source.
+
+Sentinel's WAF inspects request bodies up to 1 MB and refuses anything larger, which is why every generated resource's CSV import is already excluded from it. The attachment route was not. The 143 KB file that produced the report went through; the 2 MB one the same person sends next came back 413 with a message naming an inspection limit, which tells nobody anything. It is excluded now.
+
+And the gate on that exclusion matched the wrong thing.{" "} `routes.go` names `/ai/chat-files` three times: twice as a route it mounts, once in the WAF list. A gate on the bare path matched the routes a pass before it had just added, so it never ran. The gate is the path followed by a comma and a line break, which only the list has.
+
+### Also
+
+`internal/mcp/import_test.go` ships into the project: ten tests over the mapping builder, because what it protects is a silent wrong answer rather than a crash.
+
+
 ## v3.615.0 - December 9, 2026
 
 ### An assistant page, and conversations that are kept

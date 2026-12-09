@@ -164,3 +164,44 @@ func TestImportCodegenNames(t *testing.T) {
 		}
 	}
 }
+
+// The attachment route needs the same step-aside, for the same two reasons.
+// Found by uploading a real Google Contacts export: 143 KB went through and a
+// 2 MB one answered 413 with a message naming an inspection limit.
+func TestRepairWAFChatFilesExclusion(t *testing.T) {
+	fresh := apiRoutesGo()
+	// Contains, not a bare route string: routes.go names /ai/chat-files three
+	// times, twice as a route it mounts. The first draft of this test asserted
+	// on the bare path and failed on its own routes.
+	if !strings.Contains(fresh, wafChatFilesExclusion) {
+		t.Fatal("the routes template does not exclude the assistant's attachments from the WAF")
+	}
+
+	// A project that already has the import exclusion, which is what closes
+	// the gate on the pass before this one.
+	old := strings.Replace(fresh, wafChatFilesExclusion, "", 1)
+	if strings.Contains(old, wafChatFilesExclusion) {
+		t.Fatal("the exclusion block is in the template twice, so the repair cannot reproduce it")
+	}
+	if untouched, fixed, warn := repairWAFImportExclusionSource(old); untouched != old || len(fixed) != 0 || len(warn) != 0 {
+		t.Fatalf("the import pass should be done on this project: fixed=%v warn=%v", fixed, warn)
+	}
+
+	out, fixed, warn := repairWAFChatFilesExclusionSource(old)
+	if len(warn) > 0 || len(fixed) != 1 {
+		t.Fatalf("fixed %v, warned %v", fixed, warn)
+	}
+	if out != fresh {
+		t.Error("the repaired routes.go differs from a fresh one")
+	}
+
+	again, fixed, warn := repairWAFChatFilesExclusionSource(out)
+	if again != out || len(fixed) != 0 || len(warn) != 0 {
+		t.Error("the pass is not idempotent: a second upgrade excludes the route twice")
+	}
+
+	_, fixed, warn = repairWAFChatFilesExclusionSource("func wafExcludedRoutes() []string {\n\treturn nil\n}\n")
+	if len(fixed) != 0 || len(warn) != 1 {
+		t.Errorf("a hand-written list must warn rather than be edited blind: fixed=%v warn=%v", fixed, warn)
+	}
+}

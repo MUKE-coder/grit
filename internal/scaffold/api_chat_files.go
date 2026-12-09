@@ -111,6 +111,61 @@ func (m *ChatMessage) BeforeCreate(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+// ChatAttachment is a file somebody brought into a conversation, kept whole.
+//
+// The file used to exist only as the first fifty rows of it, pasted into the
+// question as text, and that was the whole of it: nothing was stored, so the
+// file could not be downloaded later, and a 1,700-row contact list arrived at
+// the model as fifty rows with a note saying there were more. Asked to import
+// them it imported fifty, which is the worst possible outcome, because it
+// looks like it worked.
+//
+// So the bytes are kept. The model still sees a sample, because a model does
+// not need 1,700 rows to work out that "Phone 1 - Value" is the phone number;
+// it needs the headers and a few lines. What it does with the rest is call
+// import_rows with a mapping, and the server streams the whole file into the
+// resource's own import.
+//
+// Content is the file as text in a column rather than an object in storage.
+// A conversation's files should die with the conversation, and a row does
+// that by foreign key while an object key needs a sweeper that will one day
+// be wrong. MaxAttachment is the honest limit of that choice.
+type ChatAttachment struct {
+	ID        string    ` + backtick(`gorm:"primarykey;size:36" json:"id"`) + `
+	CreatedAt time.Time ` + backtick(`json:"created_at"`) + `
+
+	// SessionID and MessageID are empty between the upload and the question
+	// being asked. A file chosen and then abandoned is an orphan, and
+	// SweepOrphans is what collects it.
+	SessionID string ` + backtick(`gorm:"size:36;index" json:"session_id,omitempty"`) + `
+	MessageID string ` + backtick(`gorm:"size:36;index" json:"message_id,omitempty"`) + `
+
+	// UserID is who uploaded it, and it is the only thing that authorises a
+	// download. An attachment is as private as the conversation it is in.
+	UserID         string ` + backtick(`gorm:"size:36;index;not null" json:"-"`) + `
+	OrganizationID string ` + backtick(`gorm:"size:36;index" json:"-"`) + `
+
+	Name string ` + backtick(`gorm:"size:255;not null" json:"name"`) + `
+	// Kind is "sheet" for a spreadsheet or CSV, "text" for anything else.
+	Kind string ` + backtick(`gorm:"size:16" json:"kind"`) + `
+	Size int    ` + backtick(`json:"size"`) + `
+	Rows int    ` + backtick(`json:"rows"`) + `
+
+	// Headers is the sheet's header row as a JSON array, so a tool can map
+	// columns without reading the file again.
+	Headers string ` + backtick(`gorm:"type:text" json:"-"`) + `
+	Content string ` + backtick(`gorm:"type:text" json:"-"`) + `
+}
+
+func (ChatAttachment) TableName() string { return "chat_attachments" }
+
+func (a *ChatAttachment) BeforeCreate(tx *gorm.DB) error {
+	if a.ID == "" {
+		a.ID = ids.New()
+	}
+	return nil
+}
 `
 }
 
@@ -123,6 +178,8 @@ package chat
 
 import (
 	"context"
+	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -146,12 +203,38 @@ var ErrNotFound = errors.New("no such conversation")
 // the browser.
 var ErrNoTitle = errors.New("a conversation needs a name")
 
+// ErrTooLarge is a file past MaxAttachment. Named rather than described,
+// because the handler answers it with a 413 and a sentence about the import
+// screen, and a database error must not get the same answer.
+var ErrTooLarge = errors.New("that file is too large to keep in a conversation")
+
 // MaxTitle is how much of the first question becomes the name in the list.
 const MaxTitle = 120
 
 // MaxListed is how many conversations the sidebar asks for. Older ones are
 // still reachable by id; nobody scrolls past a hundred.
 const MaxListed = 100
+
+// MaxAttachment is the largest file a conversation will keep, in bytes.
+//
+// Eight megabytes of CSV is on the order of eighty thousand rows, which is
+// past the point where a chat window is the right tool and the resource's own
+// import screen is the right one. The limit exists because the file lives in
+// a column: see the note on ChatAttachment for why that is the right trade
+// and this is its price.
+const MaxAttachment = 8 << 20
+
+// SampleRows is how much of a sheet the model is shown.
+//
+// Not a budget, a sufficiency. A model works out that "Phone 1 - Value" holds
+// a phone number from the header and two examples; it does not read better
+// with fifty. The rest of the file is reachable by id, so showing more buys
+// nothing and costs tokens on every turn of the conversation afterwards.
+const SampleRows = 12
+
+// MaxSampleChars caps the sample however few rows it is. One row of a hundred
+// columns of prose is still a wall.
+const MaxSampleChars = 8000
 
 // Store is the conversations of everybody using this installation.
 type Store struct {
@@ -281,8 +364,191 @@ func (s *Store) Delete(ctx context.Context, who Owner, id string) error {
 		if result.RowsAffected == 0 {
 			return ErrNotFound
 		}
-		return tx.Where("session_id = ?", id).Delete(&models.ChatMessage{}).Error
+		if err := tx.Where("session_id = ?", id).Delete(&models.ChatMessage{}).Error; err != nil {
+			return err
+		}
+		// And the files. This is the whole reason an attachment is a row
+		// rather than an object in storage: deleting the conversation
+		// deletes what was in it, here, now, with no sweeper to get wrong.
+		return tx.Where("session_id = ?", id).Delete(&models.ChatAttachment{}).Error
 	})
+}
+
+// PutAttachment keeps a file somebody has chosen, before the question that
+// will carry it has been asked.
+//
+// It is an orphan until SaveQuestion links it, because the conversation it
+// belongs to may not exist yet: the first file of a new chat is chosen before
+// anything has been typed.
+func (s *Store) PutAttachment(ctx context.Context, who Owner, file models.ChatAttachment) (*models.ChatAttachment, error) {
+	if who.UserID == "" {
+		return nil, ErrNotFound
+	}
+	if len(file.Content) > MaxAttachment {
+		return nil, ErrTooLarge
+	}
+	file.UserID = who.UserID
+	file.OrganizationID = who.OrganizationID
+	file.Size = len(file.Content)
+	if err := s.DB.WithContext(ctx).Create(&file).Error; err != nil {
+		return nil, err
+	}
+	return &file, nil
+}
+
+// Attachment reads one back, for the person who uploaded it and nobody else.
+func (s *Store) Attachment(ctx context.Context, who Owner, id string) (*models.ChatAttachment, error) {
+	var file models.ChatAttachment
+	err := s.scoped(ctx, who).Where("id = ?", id).First(&file).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &file, nil
+}
+
+// AttachmentsFor is a conversation's files, without their contents.
+//
+// Without, because this draws the chips under each question and a thread of
+// ten questions with a spreadsheet each would otherwise be eighty megabytes
+// of JSON to render four file names.
+func (s *Store) AttachmentsFor(ctx context.Context, who Owner, sessionID string) ([]models.ChatAttachment, error) {
+	var files []models.ChatAttachment
+	err := s.scoped(ctx, who).
+		Model(&models.ChatAttachment{}).
+		Select("id", "created_at", "session_id", "message_id", "name", "kind", "size", "rows").
+		Where("session_id = ?", sessionID).
+		Order("created_at").
+		Find(&files).Error
+	return files, err
+}
+
+// LinkAttachments attaches the files to the turn that carried them.
+//
+// Scoped to the uploader, so passing somebody else's id adopts nothing. It
+// does not report how many it linked: an id that has already been swept is
+// not worth failing a question over.
+func (s *Store) LinkAttachments(ctx context.Context, who Owner, sessionID, messageID string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.scoped(ctx, who).
+		Model(&models.ChatAttachment{}).
+		Where("id IN ?", ids).
+		Where("session_id = ?", "").
+		Updates(map[string]interface{}{
+			"session_id": sessionID,
+			"message_id": messageID,
+		}).Error
+}
+
+// SweepOrphans deletes files chosen and never sent.
+//
+// Somebody attaches a spreadsheet, changes their mind and closes the tab. The
+// row is already written, and nothing else will ever come for it.
+func (s *Store) SweepOrphans(ctx context.Context, olderThan time.Duration) (int64, error) {
+	result := s.DB.WithContext(ctx).
+		Where("session_id = ?", "").
+		Where("created_at < ?", time.Now().Add(-olderThan)).
+		Delete(&models.ChatAttachment{})
+	return result.RowsAffected, result.Error
+}
+
+// Sheet is what a file turns out to be once it has been read.
+type Sheet struct {
+	// Rows is the data rows in the whole file, not in the sample. A model
+	// told it is looking at 12 of 1,766 asks what to do about the rest; one
+	// shown 12 reports 12 and is believed.
+	Rows      int
+	Headers   []string
+	Text      string
+	Truncated bool
+}
+
+var sheetSuffixes = []string{".csv", ".tsv", ".xlsx", ".xls"}
+
+// KindOf decides how a file is introduced to the model, which is the whole
+// difference between rows read as rows and rows read as a paragraph.
+func KindOf(name string) string {
+	lower := strings.ToLower(name)
+	for _, suffix := range sheetSuffixes {
+		if strings.HasSuffix(lower, suffix) {
+			return "sheet"
+		}
+	}
+	return "text"
+}
+
+// Sample is the part of a file the model is shown.
+//
+// For a sheet that is the header row and SampleRows of data, re-joined with
+// tabs so a comma inside a quoted field cannot be read as a column boundary.
+// For anything else it is the first MaxSampleChars of it.
+//
+// The point is that this is explicitly a sample. The file itself is kept, and
+// import_rows works from the file, so showing more here would buy nothing and
+// cost tokens on every turn of the conversation afterwards.
+func Sample(kind, content string) Sheet {
+	if kind != "sheet" {
+		text := content
+		truncated := false
+		if len(text) > MaxSampleChars {
+			text = text[:MaxSampleChars]
+			truncated = true
+		}
+		return Sheet{Text: text, Truncated: truncated}
+	}
+
+	records, err := csv.NewReader(strings.NewReader(content)).ReadAll()
+	if err != nil {
+		// A file csv cannot parse is still a file, and its first lines are
+		// still worth showing. Read as prose rather than refused: a model
+		// that sees the mess can say what is wrong with it, which is more
+		// use than an error that says only "could not read".
+		return Sample("text", content)
+	}
+	if len(records) == 0 {
+		return Sheet{}
+	}
+
+	headers := records[0]
+	data := records[1:]
+	lines := make([]string, 0, SampleRows+1)
+	lines = append(lines, strings.Join(headers, "\t"))
+	for i, row := range data {
+		if i >= SampleRows {
+			break
+		}
+		lines = append(lines, strings.Join(row, "\t"))
+	}
+
+	text := strings.Join(lines, "\n")
+	if len(text) > MaxSampleChars {
+		text = text[:MaxSampleChars]
+	}
+	return Sheet{
+		Rows:      len(data),
+		Headers:   headers,
+		Text:      text,
+		Truncated: len(data) > SampleRows,
+	}
+}
+
+// DescribeAttachment records what reading the file found, so a later tool can
+// map its columns without parsing it again.
+func (s *Store) DescribeAttachment(ctx context.Context, id string, sheet Sheet) error {
+	headers := ""
+	if len(sheet.Headers) > 0 {
+		if encoded, err := json.Marshal(sheet.Headers); err == nil {
+			headers = string(encoded)
+		}
+	}
+	return s.DB.WithContext(ctx).
+		Model(&models.ChatAttachment{}).
+		Where("id = ?", id).
+		Updates(map[string]interface{}{"rows": sheet.Rows, "headers": headers}).Error
 }
 
 // Title trims a question down to something that fits a sidebar.
@@ -329,7 +595,7 @@ func testStore(t *testing.T) *Store {
 	if err != nil {
 		t.Fatalf("opening the test database: %v", err)
 	}
-	if err := db.AutoMigrate(&models.ChatSession{}, &models.ChatMessage{}); err != nil {
+	if err := db.AutoMigrate(&models.ChatSession{}, &models.ChatMessage{}, &models.ChatAttachment{}); err != nil {
 		t.Fatalf("migrating: %v", err)
 	}
 	return &Store{DB: db}
@@ -544,12 +810,18 @@ func apiChatHandlerGo() string {
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net/http"
+	"path/filepath"
+	"strconv"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"{{MODULE}}/internal/chat"
+	"{{MODULE}}/internal/models"
 	"{{MODULE}}/internal/respond"
 )
 
@@ -620,13 +892,113 @@ func (h *ChatHandler) Get(c *gin.Context) {
 		})
 	}
 
+	files, err := h.store().AttachmentsFor(c.Request.Context(), chatOwner(c), session.ID)
+	if err != nil {
+		// Not fatal. A conversation whose file list cannot be read is still
+		// a conversation worth reopening, and the chips are the smallest
+		// part of it.
+		log.Printf("[chat] reading the files of %s: %v", session.ID, err)
+	}
+
 	respond.OK(c, gin.H{
 		"id":              session.ID,
 		"title":           session.Title,
 		"created_at":      session.CreatedAt,
 		"last_message_at": session.LastMessageAt,
 		"messages":        turns,
+		"files":           files,
 	})
+}
+
+// Upload is POST /api/v1/ai/chats/attachments.
+//
+// The file is kept whole and the caller is handed its id plus a sample. It
+// used to be neither: the browser read fifty rows, pasted them into the
+// question as text, and the file itself was never anywhere. So it could not
+// be downloaded from the history, and a job that needed every row got fifty.
+func (h *ChatHandler) Upload(c *gin.Context) {
+	who := chatOwner(c)
+	if who.UserID == "" {
+		respond.Unauthorized(c, "Sign in to attach a file.")
+		return
+	}
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		respond.Fail(c, respond.CodeInvalidFile, "No file was sent.")
+		return
+	}
+	defer file.Close()
+
+	// One byte past the limit, so a file exactly at it is accepted and one
+	// over is refused rather than silently cut in half.
+	body, err := io.ReadAll(io.LimitReader(file, chat.MaxAttachment+1))
+	if err != nil {
+		respond.Fail(c, respond.CodeInvalidFile, "That file could not be read.")
+		return
+	}
+	if len(body) > chat.MaxAttachment {
+		respond.Fail(c, respond.CodePayloadTooLarge,
+			"That file is larger than 8 MB. For a file that size, use the resource's own import screen: it validates every row before writing any of them and runs in the background.")
+		return
+	}
+	if !utf8.Valid(body) {
+		respond.Fail(c, respond.CodeInvalidFile,
+			"That file is not text. Spreadsheets, CSV, JSON, Markdown and plain text can be read here.")
+		return
+	}
+
+	stored, err := h.store().PutAttachment(c.Request.Context(), who, models.ChatAttachment{
+		Name:    filepath.Base(header.Filename),
+		Kind:    chat.KindOf(header.Filename),
+		Content: string(body),
+	})
+	if errors.Is(err, chat.ErrTooLarge) {
+		respond.Fail(c, respond.CodePayloadTooLarge, "That file is larger than 8 MB.")
+		return
+	}
+	if err != nil {
+		respond.ServerError(c, "DB_ERROR", err, "That file could not be kept.")
+		return
+	}
+
+	// Parsed after it is stored, so a file whose shape surprises the reader
+	// is still downloadable and still in the conversation.
+	sample := chat.Sample(stored.Kind, stored.Content)
+	if err := h.store().DescribeAttachment(c.Request.Context(), stored.ID, sample); err != nil {
+		log.Printf("[chat] describing %s: %v", stored.ID, err)
+	}
+
+	c.JSON(http.StatusCreated, gin.H{"data": gin.H{
+		"id":        stored.ID,
+		"name":      stored.Name,
+		"kind":      stored.Kind,
+		"size":      stored.Size,
+		"rows":      sample.Rows,
+		"headers":   sample.Headers,
+		"text":      sample.Text,
+		"truncated": sample.Truncated,
+	}})
+}
+
+// Download is GET /api/v1/ai/chats/attachments/:id, so a file in a
+// conversation can be opened again months later.
+func (h *ChatHandler) Download(c *gin.Context) {
+	file, err := h.store().Attachment(c.Request.Context(), chatOwner(c), c.Param("id"))
+	if errors.Is(err, chat.ErrNotFound) {
+		respond.NotFound(c, "No such file.")
+		return
+	}
+	if err != nil {
+		respond.ServerError(c, "DB_ERROR", err, "That file could not be read.")
+		return
+	}
+	// attachment, always. The content is whatever somebody uploaded, and
+	// rendering it inline on this origin is how an HTML file somebody
+	// attached becomes a script running as them.
+	c.Header("Content-Disposition", "attachment; filename="+strconv.Quote(file.Name))
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, "application/octet-stream", []byte(file.Content))
 }
 
 type renameChat struct {

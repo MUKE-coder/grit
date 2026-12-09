@@ -61,6 +61,7 @@ var reservedModels = map[string]string{
 	"KnowledgeChunk":    "a searchable passage of a knowledge-base document",
 	"ChatSession":       "one saved conversation with the assistant",
 	"ChatMessage":       "one turn of a saved conversation",
+	"ChatAttachment":    "a file attached to a saved conversation, kept whole so it can be imported",
 	"UserActivity":      "the audit log",
 	"ThreatEvent":       "the upload scanner",
 	"AccessReview":      "access reviews",

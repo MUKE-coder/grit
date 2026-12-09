@@ -140,7 +140,7 @@ func writeAPIFiles(root string, opts Options) error {
 		// also writes. Listing them here as well would be two lists to keep in
 		// step, and the one that drifts is the one nobody runs.
 		filepath.Join(apiRoot, "internal", "routes", "apidocs.go"): apiDocsRoutesGo(),
-		filepath.Join(apiRoot, ".air.toml"):                             airConfig(opts),
+		filepath.Join(apiRoot, ".air.toml"):                        airConfig(opts),
 		// Test files — give the generated API a working test suite out of the box
 		filepath.Join(apiRoot, "internal", "handlers", "auth_test.go"):               apiAuthTestGo(),
 		filepath.Join(apiRoot, "internal", "handlers", "sso_test.go"):                apiSSOTestGo(),
@@ -2145,6 +2145,7 @@ func Models() []interface{} {
 		// next question in it is answered with the last one in view.
 		&ChatSession{},
 		&ChatMessage{},
+		&ChatAttachment{},
 		// Uploads the scanner refused or flagged. Beside ActivityLog because
 		// a threat writes to both: the row here for the queries an operator
 		// actually runs (by file hash, by client fingerprint), and a chained
@@ -8338,6 +8339,7 @@ func apiRoutesGo() string {
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"net/http"
 	"strings"
@@ -8361,6 +8363,7 @@ import (
 	"` + "{{MODULE}}" + `/internal/llms"
 	"` + "{{MODULE}}" + `/internal/aiusage"
 	"` + "{{MODULE}}" + `/internal/assistant"
+	"` + "{{MODULE}}" + `/internal/chat"
 	"` + "{{MODULE}}" + `/internal/mcp"
 	"` + "{{MODULE}}" + `/internal/saga"
 	"` + "{{MODULE}}" + `/internal/sagas"
@@ -8432,7 +8435,7 @@ func wafExcludedRoutes() []string {
 		"/articles", "/articles/*",
 		"/admin/articles", "/admin/articles/*",
 		"/uploads", "/uploads/*",
-` + wafImportExclusion + `		// Public form-share submissions. Auth is the share's bcrypt password
+` + wafImportExclusion + wafChatFilesExclusion + `		// Public form-share submissions. Auth is the share's bcrypt password
 		// The token is the credential, and Sentinel rate-limits the path. The subtree match covers
 		// the .../submit route too.
 		"/public/forms/*",
@@ -9091,6 +9094,30 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 			toolsForAssistant.InstructionsFrom(func(c *gin.Context) string {
 				return settings.String(c.Request.Context(), "mcp.instructions")
 			})
+			// How import_rows reaches a file somebody attached. Only the
+			// assistant's tools get it: an outside agent holding an API key
+			// has no conversation and so no attachments, and a hook it
+			// cannot use would be a tool that answers "no such file" to
+			// every call.
+			toolsForAssistant.WithFiles(func(c *gin.Context, id string) (*mcp.AttachedFile, error) {
+				store := &chat.Store{DB: db}
+				file, err := store.Attachment(c.Request.Context(), chat.Owner{
+					UserID:         c.GetString("user_id"),
+					OrganizationID: c.GetString("organization_id"),
+				}, id)
+				if err != nil {
+					return nil, err
+				}
+				var headers []string
+				if file.Headers != "" {
+					_ = json.Unmarshal([]byte(file.Headers), &headers)
+				}
+				return &mcp.AttachedFile{
+					Name:    file.Name,
+					Headers: headers,
+					Content: file.Content,
+				}, nil
+			})
 			inApp := assistant.New(svc.AI, toolsForAssistant, cfg.AppName, cfg.MCPInstructions, cfg.AssistantMaxSteps)
 			inApp.InstructionsFrom(func(c *gin.Context) string {
 				return settings.String(c.Request.Context(), "mcp.instructions")
@@ -9220,6 +9247,11 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		protected.GET("/ai/chats/:id", chatHandler.Get)
 		protected.PATCH("/ai/chats/:id", chatHandler.Rename)
 		protected.DELETE("/ai/chats/:id", chatHandler.Delete)
+		// Its own path rather than /ai/chats/attachments: gin will not route
+		// a literal segment and a :id wildcard at the same position, and
+		// /ai/chats/:id is already taken.
+		protected.POST("/ai/chat-files", chatHandler.Upload)
+		protected.GET("/ai/chat-files/:id", chatHandler.Download)
 
 		// AI — only mounted when the module is enabled, so an app that
 		// doesn't use it exposes no AI surface at all (MODULE_AI=false).

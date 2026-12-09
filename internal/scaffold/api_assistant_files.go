@@ -156,14 +156,24 @@ type Answer struct {
 
 // Attachment is a file the person brought into the conversation.
 //
-// It arrives as text rather than as bytes, because the browser already has a
-// spreadsheet reader for the import screen and the server has none. A file
-// parsed where it was chosen costs no upload, no temporary storage and no new
-// dependency, and the person can see what was read before it is sent.
+// Two halves, and the split is the point. Text is a sample: enough for the
+// model to see what the columns are and what is in them. ID is the whole
+// file, kept server-side, which a tool can stream without any of it passing
+// through the model.
 //
-// Text, not a file handle: the model gets what the file says, and the tools it
-// then calls are the same tools as ever. Nothing here can write anything.
+// It used to be the first half alone, and that was a quiet failure rather
+// than a missing feature. Fifty rows of a 1,766-row contact list went into
+// the question as if they were the file, so "import these" imported fifty and
+// reported success. A model cannot import what it was not given, and giving
+// it 1,766 rows is not the answer either: that is 146KB of context and 1,766
+// tool calls against a twenty-step budget. The answer is that the model
+// writes the column mapping, which is a thing models are good at, and the
+// server moves the rows.
 type Attachment struct {
+	// ID is the stored file, when there is one. Empty for a file that was
+	// read in the browser and never uploaded, which is still supported: the
+	// sample alone is enough to answer a question about a small sheet.
+	ID   string ` + backtick(`json:"id,omitempty"`) + `
 	Name string ` + backtick(`json:"name"`) + `
 	// Kind is "sheet" for a spreadsheet or CSV, "text" for anything read as
 	// prose. It decides how the content is introduced, which is the whole
@@ -175,6 +185,12 @@ type Attachment struct {
 	// 50 of 2,000 rows asks what to do; one shown 50 silently reports 50.
 	Rows      int  ` + backtick(`json:"rows,omitempty"`) + `
 	Truncated bool ` + backtick(`json:"truncated,omitempty"`) + `
+
+	// Headers is the sheet's column names, named separately from the sample
+	// so a mapping can quote them exactly. A header read out of a fenced
+	// sample is a header a model has retyped, and it retypes
+	// "E-mail 1 - Value" as "Email 1 - Value" about half the time.
+	Headers []string ` + backtick(`json:"headers,omitempty"`) + `
 }
 
 // Watcher is told about each step as it finishes.
@@ -286,7 +302,7 @@ func describeAttachments(attachments []Attachment) string {
 				fmt.Fprintf(&b, " of %d rows", file.Rows)
 			}
 			if file.Truncated {
-				b.WriteString(", of which the first are shown. Say so if the job needs the rest")
+				b.WriteString(", of which the first few are shown below as a sample")
 			}
 			b.WriteString(":\n")
 		default:
@@ -296,6 +312,57 @@ func describeAttachments(attachments []Attachment) string {
 		b.WriteString(strings.TrimSpace(file.Text))
 		b.WriteString("\n---\n")
 	}
+
+	if note := importNote(attachments); note != "" {
+		b.WriteString("\n")
+		b.WriteString(note)
+	}
+	return b.String()
+}
+
+// importNote is the difference between a model that imports 12 rows and one
+// that imports 1,766.
+//
+// Without it a model shown a sample does the obvious thing: it reads the rows
+// in front of it and calls create_ once per row. That is correct for what it
+// can see and wrong for what was asked, and it reports success either way,
+// which is the worst shape a wrong answer can take.
+//
+// So the sample is named as a sample, the whole file is named as reachable,
+// and the one tool that reaches it is named. Only for files that have both an
+// id and more rows than were shown: telling a model about import_rows for a
+// six-row sheet it can already see in full would send it the long way round.
+func importNote(attachments []Attachment) string {
+	var whole []Attachment
+	for _, file := range attachments {
+		if file.ID != "" && file.Kind == "sheet" && file.Truncated {
+			whole = append(whole, file)
+		}
+	}
+	if len(whole) == 0 {
+		return ""
+	}
+
+	var b strings.Builder
+	b.WriteString("What is between the fences above is a SAMPLE, not the file. ")
+	b.WriteString("The whole file is held on the server and can be imported ")
+	b.WriteString("without passing through you:\n")
+	for _, file := range whole {
+		fmt.Fprintf(&b, "- %s: file_id %s, %d rows", file.Name, file.ID, file.Rows)
+		if len(file.Headers) > 0 {
+			fmt.Fprintf(&b, ", columns: %s", strings.Join(file.Headers, " | "))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("\nTo put these rows into a table, call import_rows ONCE with the ")
+	b.WriteString("file_id, the resource, and a mapping from the resource's own ")
+	b.WriteString("columns to these column names. Work the mapping out from the ")
+	b.WriteString("sample: the column names will not match the table's and are not ")
+	b.WriteString("meant to. Two or more source columns can be joined with +, so ")
+	b.WriteString("a mapping of {\"name\": \"First Name + Last Name\"} is how a first and a last name ")
+	b.WriteString("become one. Call describe_<resource> first to see what the table ")
+	b.WriteString("wants. Do NOT create the rows one at a time from the sample: that ")
+	b.WriteString("imports only what you were shown and reports it as the whole file.\n")
 	return b.String()
 }
 
@@ -555,6 +622,7 @@ func (h *AssistantHandler) AskStream(c *gin.Context) {
 // every file the chat holds, and where the answer will be written.
 type conversation struct {
 	store   *chat.Store
+	who     chat.Owner
 	id      string
 	title   string
 	history []ai.WireMessage
@@ -580,6 +648,7 @@ func (h *AssistantHandler) conversation(c *gin.Context, req *askRequest) *conver
 		UserID:         c.GetString("user_id"),
 		OrganizationID: c.GetString("organization_id"),
 	}
+	convo.who = who
 	if who.UserID == "" {
 		convo.history = req.History
 		convo.store = nil
@@ -653,11 +722,31 @@ func (c *conversation) saveQuestion(ctx *gin.Context, req askRequest) {
 			attached = string(encoded)
 		}
 	}
-	c.note(ctx, models.ChatMessage{
+	message := models.ChatMessage{
 		Role:        "user",
 		Text:        req.Question,
 		Attachments: attached,
-	})
+	}
+	c.note(ctx, message)
+
+	// And claim the uploaded files for this turn. Until now they are
+	// orphans: the file is chosen before the question is typed, and the
+	// conversation it belongs to may not have existed when it was uploaded.
+	// An id that cannot be claimed is left alone rather than failing the
+	// question: by the time anybody notices, the answer matters more.
+	var ids []string
+	for _, file := range req.Attachments {
+		if file.ID != "" {
+			ids = append(ids, file.ID)
+		}
+	}
+	if len(ids) > 0 {
+		linking, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := c.store.LinkAttachments(linking, c.who, c.id, message.ID, ids); err != nil {
+			log.Printf("[assistant] linking %d files to %s: %v", len(ids), c.id, err)
+		}
+	}
 }
 
 func (c *conversation) saveAnswer(ctx *gin.Context, req askRequest, answer *assistant.Answer) {

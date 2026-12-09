@@ -233,6 +233,10 @@ func (s *Server) allTools() []tool {
 			tools = append(tools, candidate)
 		}
 	}
+
+	// Last, because it is the only tool whose availability depends on the
+	// resources above having been checked against the router.
+	tools = append(tools, s.importTools()...)
 	return tools
 }
 
