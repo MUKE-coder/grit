@@ -30,8 +30,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"{{MODULE}}/internal/aiusage"
+	"{{MODULE}}/internal/models"
 )
 
 // tool is one thing an agent can do.
@@ -649,6 +653,31 @@ func (s *Server) toolList(c *gin.Context) []map[string]interface{} {
 	return out
 }
 
+// CallerID and CallerKeyID are who to attribute a call to.
+//
+// Exported because the assistant records the same pair for a question, and
+// two copies of "how do you read the caller" is how one of them goes stale.
+//
+// Both, not one: a key acts as its owner, so the person is still the person,
+// and the key is what says an agent did it rather than somebody typing. A
+// screen that could not tell those apart would report every agent's work as
+// the work of whoever created its key.
+func CallerID(c *gin.Context) string {
+	id, _ := c.Get("user_id")
+	if value, ok := id.(string); ok {
+		return value
+	}
+	return ""
+}
+
+func CallerKeyID(c *gin.Context) string {
+	id, _ := c.Get("api_key_id")
+	if value, ok := id.(string); ok {
+		return value
+	}
+	return ""
+}
+
 func (s *Server) callTool(c *gin.Context, params map[string]interface{}) map[string]interface{} {
 	name, _ := params["name"].(string)
 	args := map[string]interface{}{}
@@ -658,7 +687,22 @@ func (s *Server) callTool(c *gin.Context, params map[string]interface{}) map[str
 
 	for _, candidate := range s.available(c) {
 		if candidate.Name == name {
-			return candidate.run(s, c, args)
+			// Timed here rather than inside run, because what matters is what
+			// the caller waited for: the dispatch, the middleware, the
+			// handler and the database, which is the whole of it.
+			started := time.Now()
+			result := candidate.run(s, c, args)
+			failed, _ := result["isError"].(bool)
+			aiusage.Record(models.AIUsage{
+				Kind:         "tool",
+				Tool:         name,
+				OK:           !failed,
+				DurationMS:   int(time.Since(started).Milliseconds()),
+				UserID:       CallerID(c),
+				APIKeyID:     CallerKeyID(c),
+				Conversation: c.GetString("ai_conversation"),
+			})
+			return result
 		}
 	}
 

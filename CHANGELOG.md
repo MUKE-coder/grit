@@ -23,6 +23,29 @@ Also worth knowing:
 ---
 
 
+## v3.613.0 - December 9, 2026
+
+### AI analytics
+
+A screen under System, AI and agents: questions asked, how many tool calls worked, what a typical answer takes, tokens, questions and calls by day, which tools get used, and who is asking. Every figure is counted from rows the application wrote itself as the work happened.
+
+Cost is the one figure that can be absent, and the screen says so rather than showing a zero. OpenRouter reports a cost per call and it is summed; the others do not, and working one out here from a rate card would put a number in somebody{"'"}s budget that nobody could check. Where there is no cost, the tile shows tokens and says the gateway reports none.
+
+Writes go through a buffer. The recorder is called on the request path of every tool call, and an INSERT in front of one would make writing down how fast it was the slowest part of it. A full queue drops the measurement and says so in the log, because a usage log must never be the reason a request failed.
+
+### whoami was refused on every connecting agent
+
+`whoami` is offered to every agent and reads{" "} `/auth/me`, which a narrowed key was not granted. So the first thing a connecting agent reported was that it could not tell you whose permissions it was working under - the one fact that makes every other answer readable.
+
+A key may always ask whose it is now. It acts as its owner already, so reading that reveals nothing it could not reach anyway, and this takes effect without reissuing anything.
+
+### Two repairs, because an upgrade rewrites neither file
+
+The table is registered in `models/user.go`, which is where people add their own models and which Grit never touches, and the recorder is started in{" "} `routes.go`, which is yours. A repair does both, and adds the two admin routes the AI screens read. Without them the screens load and answer 404 against their own API.
+
+The route half is a second pass rather than part of the first, which it was until it was tested: the early return for &ldquo;already initialised&rdquo; meant a project that got the first half on an earlier upgrade would never have got the second.
+
+
 ## v3.612.0 - December 9, 2026
 
 ### The admin page that would not compile

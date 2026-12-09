@@ -133,6 +133,8 @@ interface CatalogueGroup {
 
 interface Catalogue {
   app: string;
+  /** Granted on every key without being ticked: the MCP endpoint, and the one whoami reads. */
+  always_endpoints?: string[];
   instructions?: string;
   endpoint: string;
   required_endpoint: string;
@@ -651,7 +653,10 @@ function ConnectPanel({ catalogue, onDone }: { catalogue: Catalogue; onDone: () 
             // The MCP endpoint itself is always granted. Without it the key
             // cannot reach the server at all, and every tool it was given is
             // unreachable in a way that reads as the grant being wrong.
-            const endpoints = [catalogue.required_endpoint, ...Array.from(picked)];
+            const endpoints = [
+              ...(catalogue.always_endpoints ?? [catalogue.required_endpoint]),
+              ...Array.from(picked),
+            ];
             create.mutate(
               { name: name.trim(), kind: "secret", endpoints },
               { onSuccess: (result) => setIssued(result.token) },

@@ -106,6 +106,16 @@ func ToolResult(callID, content string) WireMessage {
 	return WireMessage{Role: "tool", ToolCallID: callID, Content: content}
 }
 
+// microsOf turns a gateway's reported cost into millionths, and nothing into
+// nothing.
+func microsOf(cost *float64) *int64 {
+	if cost == nil {
+		return nil
+	}
+	micros := int64(*cost * 1000000)
+	return &micros
+}
+
 // Converse sends a conversation and returns one turn.
 //
 // One round trip, deliberately. The loop that runs tools and asks again lives
@@ -176,6 +186,10 @@ func (a *AI) Converse(ctx context.Context, messages []WireMessage, tools []Tool,
 		Usage struct {
 			PromptTokens     int ` + backtick(`json:"prompt_tokens"`) + `
 			CompletionTokens int ` + backtick(`json:"completion_tokens"`) + `
+			// OpenRouter reports this; the others leave it out, and a
+			// missing key decodes to zero, which is why the field below is
+			// a pointer rather than a comparison with zero.
+			Cost *float64 ` + backtick(`json:"cost"`) + `
 		} ` + backtick(`json:"usage"`) + `
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -191,6 +205,7 @@ func (a *AI) Converse(ctx context.Context, messages []WireMessage, tools []Tool,
 		Usage: &Usage{
 			InputTokens:  result.Usage.PromptTokens,
 			OutputTokens: result.Usage.CompletionTokens,
+			CostMicros:   microsOf(result.Usage.Cost),
 		},
 	}
 	for _, call := range message.ToolCalls {

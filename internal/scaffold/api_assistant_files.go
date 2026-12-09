@@ -88,11 +88,15 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"` + module + `/internal/ai"
+	"` + module + `/internal/aiusage"
+	"` + module + `/internal/ids"
 	"` + module + `/internal/mcp"
+	"` + module + `/internal/models"
 )
 
 // defaultMaxSteps caps the model, tool, model, tool loop.
@@ -139,6 +143,12 @@ type Answer struct {
 	// model's and the count is the application's, and when they disagree
 	// the count is the one to believe.
 	Refused int ` + backtick(`json:"refused"`) + `
+
+	// CostMicros is what the gateway charged for this answer, in
+	// millionths, when it reported one. Nil when it did not: a figure
+	// worked out here from a rate card would be a number people put in a
+	// budget and nobody could check.
+	CostMicros *int64 ` + backtick(`json:"cost_micros,omitempty"`) + `
 
 	InputTokens  int ` + backtick(`json:"input_tokens"`) + `
 	OutputTokens int ` + backtick(`json:"output_tokens"`) + `
@@ -335,6 +345,35 @@ func (a *Assistant) AskWatching(
 
 	answer := &Answer{}
 
+	// One id for this question and every tool it calls, put on the context so
+	// the tool layer stamps the same one without being handed anything. It is
+	// what lets the screen say "this question made nine calls" with no join
+	// table.
+	conversation := ids.New()
+	c.Set("ai_conversation", conversation)
+	started := time.Now()
+
+	// Recorded however this returns, the error paths included: a question
+	// that failed is still a question somebody asked, and a screen counting
+	// only the successes describes a system nobody is struggling with.
+	defer func() {
+		aiusage.Record(models.AIUsage{
+			Kind:         "ask",
+			UserID:       mcp.CallerID(c),
+			APIKeyID:     mcp.CallerKeyID(c),
+			Conversation: conversation,
+			OK:           strings.TrimSpace(answer.Text) != "",
+			DurationMS:   int(time.Since(started).Milliseconds()),
+			Steps:        len(answer.Steps),
+			Refused:      answer.Refused,
+			InputTokens:  answer.InputTokens,
+			OutputTokens: answer.OutputTokens,
+			CostMicros:   answer.CostMicros,
+			Provider:     a.model.Provider(),
+			Model:        a.model.Model(),
+		})
+	}()
+
 	for step := 0; step < a.maxSteps; step++ {
 		turn, err := a.model.Converse(ctx, messages, tools, 1024)
 		if err != nil {
@@ -343,6 +382,13 @@ func (a *Assistant) AskWatching(
 		if turn.Usage != nil {
 			answer.InputTokens += turn.Usage.InputTokens
 			answer.OutputTokens += turn.Usage.OutputTokens
+			if turn.Usage.CostMicros != nil {
+				total := *turn.Usage.CostMicros
+				if answer.CostMicros != nil {
+					total += *answer.CostMicros
+				}
+				answer.CostMicros = &total
+			}
 		}
 
 		if len(turn.ToolCalls) == 0 {

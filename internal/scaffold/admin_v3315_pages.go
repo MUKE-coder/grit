@@ -100,6 +100,7 @@ const TILES: SystemTile[] = [
   { href: "/system/sso",            category: "Security & Access", title: "Single sign-on",      description: "Let a customer's team sign in with their own identity provider — OIDC or SAML.",     icon: <ShieldCheck className="h-5 w-5" /> },
   // ── AI & Integrations ───────────────────────────────────────────────────
   { href: "/system/ai-agents", category: "AI & Integrations", title: "AI and agents", description: "Let Claude Code, Cursor or any MCP client use this system, with only the tools you tick.", icon: <Bot className="h-5 w-5" /> },
+  { href: "/system/ai-analytics", category: "AI & Integrations", title: "AI analytics", description: "What the assistant and your agents did, how well, and what it cost.", icon: <TrendingUp className="h-5 w-5" /> },
   { href: "/system/api-keys",  category: "AI & Integrations", title: "API keys",      description: "Long-lived credentials for scripts and integrations, instead of a login.",             icon: <KeyRound className="h-5 w-5" /> },
   // ── Data & Files ────────────────────────────────────────────────────────
   { href: "/system/backups",     category: "Data & Files", title: "Data & Backup",       description: "Create, schedule and restore database backups.",                                     icon: <Database className="h-5 w-5" /> , module: "backup" },

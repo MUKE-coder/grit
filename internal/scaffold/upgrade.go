@@ -185,6 +185,9 @@ func Upgrade(uOpts UpgradeOptions) error {
 		if err := writeAIFiles(root, opts); err != nil {
 			return fmt.Errorf("updating the AI client: %w", err)
 		}
+		if err := writeAIUsageFiles(root, opts); err != nil {
+			return fmt.Errorf("updating the AI usage recorder: %w", err)
+		}
 		// The sagas package, for a project that predates it. Created once: it
 		// holds the developer's sagas and the generator injects into it.
 		if _, err := writeSagaRegistry(root, opts); err != nil {
@@ -926,6 +929,12 @@ func Upgrade(uOpts UpgradeOptions) error {
 		// developer's file and never rewritten, so this arrives as a repair.
 		if err := repairMCPBlogPath(root, opts); err != nil {
 			fmt.Printf("  ⚠ pointing the blog MCP tools at /admin/blogs: %v\n", err)
+		}
+		// The usage table and the recorder that fills it. Both registrations
+		// live in files an upgrade never rewrites, so without this the screen
+		// loads and every figure is zero.
+		if err := repairAIUsage(root, opts); err != nil {
+			fmt.Printf("  ⚠ registering the AI usage table: %v\n", err)
 		}
 		// /llms.txt and /llms-full.txt, which an agent pointed at this service
 		// reads before it calls anything. After the four-state repair, beside

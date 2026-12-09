@@ -65,6 +65,15 @@ type CompletionResponse struct {
 type Usage struct {
 	InputTokens  int ` + "`" + `json:"input_tokens"` + "`" + `
 	OutputTokens int ` + "`" + `json:"output_tokens"` + "`" + `
+
+	// CostMicros is what the gateway says this call cost, in millionths of
+	// its currency, and nil when it says nothing.
+	//
+	// Reported rather than calculated. OpenRouter returns a cost on every
+	// response; the others do not, and working one out here from a rate card
+	// copied into a template would produce a number people put in budgets
+	// and nobody could check.
+	CostMicros *int64 ` + "`" + `json:"cost_micros,omitempty"` + "`" + `
 }
 
 // StreamHandler is called for each chunk of a streamed response.

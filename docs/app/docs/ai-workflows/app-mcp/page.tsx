@@ -231,6 +231,20 @@ restore_many_invoices  POST /api/v1/invoices/bulk          (write) unarchives`}
           </li>
         </ul>
 
+        <h2>What it all did</h2>
+        <p>
+          <strong>System → AI analytics</strong> counts what the assistant and your agents
+          actually did: questions asked, how many tool calls worked, what a typical answer takes,
+          tokens, which tools get used and who is asking. Every figure comes from rows the
+          application wrote as the work happened, not from the model&apos;s account of itself.
+        </p>
+        <p>
+          Cost appears only where the gateway reports one. OpenRouter returns a cost per call and
+          it is summed; the others do not, and a figure worked out from a rate card would be a
+          number somebody puts in a budget and nobody can check. Where there is none, the tile
+          shows tokens and says so.
+        </p>
+
         <h2>Who can see what</h2>
         <p>
           Nothing here is a new permission system. An agent reaches what its key&apos;s owner

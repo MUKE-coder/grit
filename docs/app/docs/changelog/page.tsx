@@ -91,6 +91,77 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.613.0 */}
+            <div className="mb-12" id="v3.613.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.613.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>AI analytics</h3>
+
+                <p>
+                  A screen under System, AI and agents: questions asked, how
+                  many tool calls worked, what a typical answer takes, tokens,
+                  questions and calls by day, which tools get used, and who is
+                  asking. Every figure is counted from rows the application
+                  wrote itself as the work happened.
+                </p>
+                <p>
+                  Cost is the one figure that can be absent, and the screen
+                  says so rather than showing a zero. OpenRouter reports a cost
+                  per call and it is summed; the others do not, and working one
+                  out here from a rate card would put a number in somebody{"'"}s
+                  budget that nobody could check. Where there is no cost, the
+                  tile shows tokens and says the gateway reports none.
+                </p>
+                <p>
+                  Writes go through a buffer. The recorder is called on the
+                  request path of every tool call, and an INSERT in front of
+                  one would make writing down how fast it was the slowest part
+                  of it. A full queue drops the measurement and says so in the
+                  log, because a usage log must never be the reason a request
+                  failed.
+                </p>
+
+                <h3>whoami was refused on every connecting agent</h3>
+
+                <p>
+                  <code>whoami</code> is offered to every agent and reads{" "}
+                  <code>/auth/me</code>, which a narrowed key was not granted.
+                  So the first thing a connecting agent reported was that it
+                  could not tell you whose permissions it was working under -
+                  the one fact that makes every other answer readable.
+                </p>
+                <p>
+                  A key may always ask whose it is now. It acts as its owner
+                  already, so reading that reveals nothing it could not reach
+                  anyway, and this takes effect without reissuing anything.
+                </p>
+
+                <h3>Two repairs, because an upgrade rewrites neither file</h3>
+
+                <p>
+                  The table is registered in <code>models/user.go</code>, which
+                  is where people add their own models and which Grit never
+                  touches, and the recorder is started in{" "}
+                  <code>routes.go</code>, which is yours. A repair does both,
+                  and adds the two admin routes the AI screens read. Without
+                  them the screens load and answer 404 against their own API.
+                </p>
+                <p>
+                  The route half is a second pass rather than part of the
+                  first, which it was until it was tested: the early return for
+                  &ldquo;already initialised&rdquo; meant a project that got
+                  the first half on an earlier upgrade would never have got the
+                  second.
+                </p>
+              </div>
+            </div>
+
             {/* v3.612.0 */}
             <div className="mb-12" id="v3.612.0">
               <div className="flex items-center gap-3 mb-4">

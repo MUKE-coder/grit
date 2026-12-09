@@ -63,6 +63,16 @@ type catalogue struct {
 	// Endpoint is where an agent connects.
 	Endpoint string ` + backtick(`json:"endpoint"`) + `
 
+	// AlwaysEndpoints are added to every agent key without being ticked.
+	//
+	// The MCP endpoint itself, because a key that cannot reach it has every
+	// tool and no way to call one. And /auth/me, because whoami is offered to
+	// every agent and dispatches there: without the grant it is refused, and
+	// the first thing a connecting agent reports is that it cannot tell you
+	// whose permissions it is working under. It reveals nothing the key
+	// holder does not already have - it is their own account.
+	AlwaysEndpoints []string ` + backtick(`json:"always_endpoints"`) + `
+
 	// RequiredEndpoint has to be in every agent key's allowlist, or the key
 	// cannot reach the MCP endpoint at all and every tool it was granted is
 	// unreachable. The screen adds it without asking; it is listed here so
@@ -77,12 +87,25 @@ type catalogue struct {
 	Groups []catalogueGroup ` + backtick(`json:"groups"`) + `
 }
 
+// alwaysGranted is what every agent key carries whether or not anybody ticks
+// it: the endpoint the agent speaks through, and the one whoami reads.
+//
+// Written here rather than in the screen so that anything building a key by
+// hand, or a second screen later, cannot forget half of it.
+func alwaysGranted(base string) []string {
+	return []string{
+		"POST " + base,
+		"GET /api/" + apiVersion + "/auth/me",
+	}
+}
+
 // Catalogue serves the permission screen. Mount it where only an operator can
 // reach it: it describes every tool in the system, including the ones this
 // caller could not use.
 func (s *Server) Catalogue(c *gin.Context) {
 	base := "/api/" + apiVersion + "/mcp"
 	out := catalogue{
+		AlwaysEndpoints:  alwaysGranted(base),
 		App:              s.name,
 		Instructions:     s.instructionsFor(c),
 		Endpoint:         base,

@@ -127,12 +127,28 @@ const (
 // Publishable reports whether this key is one that lives in public.
 func (k *APIKey) Publishable() bool { return k.Kind == KindPublishable }
 
+// alwaysAllowed are the routes an allowlist never has to name.
+//
+// One entry: the caller's own account. A key already acts as its owner, so
+// reading whose key it is reveals nothing it could not reach anyway, and
+// refusing it has a cost that showed up the first time somebody connected an
+// agent: whoami is offered to every agent, it reads this route, and a
+// narrowed key was refused. The first thing the agent then says is that it
+// cannot tell you whose permissions it is working under, which is the one
+// fact that makes every other answer readable.
+var alwaysAllowed = map[string]bool{
+	"GET /api/v1/auth/me": true,
+}
+
 // AllowsEndpoint reports whether the key may call a method and path.
 //
 // An empty allowlist means yes. A pattern ending in * matches a prefix, which
 // is what lets one entry cover a resource and its detail routes.
 func (k *APIKey) AllowsEndpoint(method, path string) bool {
 	if len(k.Endpoints) == 0 {
+		return true
+	}
+	if alwaysAllowed[strings.ToUpper(method)+" "+path] {
 		return true
 	}
 	want := strings.ToUpper(method) + " " + path

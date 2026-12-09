@@ -2133,6 +2133,10 @@ func Models() []interface{} {
 		// A native client's one-time code, swapped for tokens over POST.
 		&OAuthExchangeCode{},
 		&ActivityLog{},
+		// What the assistant and connected agents did, which the AI analytics
+		// screen counts. Beside ActivityLog because it answers the same kind
+		// of question about a different actor.
+		&AIUsage{},
 		// Uploads the scanner refused or flagged. Beside ActivityLog because
 		// a threat writes to both: the row here for the queries an operator
 		// actually runs (by file hash, by client fingerprint), and a chained
@@ -8347,6 +8351,7 @@ import (
 	"` + "{{MODULE}}" + `/internal/events"
 	"` + "{{MODULE}}" + `/internal/health"
 	"` + "{{MODULE}}" + `/internal/llms"
+	"` + "{{MODULE}}" + `/internal/aiusage"
 	"` + "{{MODULE}}" + `/internal/assistant"
 	"` + "{{MODULE}}" + `/internal/mcp"
 	"` + "{{MODULE}}" + `/internal/saga"
@@ -8875,7 +8880,13 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	// a setting the first cache load never saw.
 	settings.RegisterDefaults()
 	settings.Init(db)
+	// What the assistant and connected agents do is written down from here
+	// on, through a buffer: the recorder is called on the request path of
+	// every tool call, and an INSERT in front of one would make writing down
+	// how fast it was the slowest part of it.
+	aiusage.Init(db)
 	settingsHandler := &handlers.SettingsHandler{DB: db}
+	aiUsageHandler := &handlers.AIUsageHandler{DB: db}
 	flagsEngine := flags.New(db, realtimeHub)
 	featureFlagHandler := handlers.NewFeatureFlagHandler(db, flagsEngine)
 ` + routesRealtimeHandlerNew + `
@@ -9385,6 +9396,9 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 			// Admin-only: it names the provider and the model, and the check
 			// spends a few tokens.
 			admin.GET("/ai/status", aiHandler.Status)
+			// What the assistant and the agents have been doing. Admin-only:
+			// it names who asked what and what it cost.
+			admin.GET("/ai/analytics", aiUsageHandler.Report)
 		}
 
 		// grit:routes:admin

@@ -3,6 +3,7 @@ package scaffold
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // The agent layer: the MCP server, the in-app assistant, and the model client
@@ -23,7 +24,9 @@ func agentFiles(root string, opts Options) map[string]string {
 	apiRoot := opts.APIRoot(root)
 	module := opts.Module()
 
-	return map[string]string{
+	// tools.go imports the project's own packages now, so it carries the
+	// module placeholder like the rest of the generated Go in here.
+	files := map[string]string{
 		// The running app's MCP server: an agent reads this system's own data,
 		// as whoever holds the credential. Every tool answers by calling the
 		// real route, so there is no permission rule here to keep in step.
@@ -42,6 +45,11 @@ func agentFiles(root string, opts Options) map[string]string {
 		filepath.Join(apiRoot, "internal", "assistant", "assistant.go"): apiAssistantGo(module),
 		filepath.Join(apiRoot, "internal", "handlers", "assistant.go"):  apiAssistantHandlerGo(module),
 	}
+
+	for path, content := range files {
+		files[path] = strings.ReplaceAll(content, "{{MODULE}}", module)
+	}
+	return files
 }
 
 // writeAgentFiles delivers that list.

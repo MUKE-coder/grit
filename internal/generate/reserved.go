@@ -56,6 +56,7 @@ var reservedModels = map[string]string{
 	// notify.Once reads to decide whether to send it again.
 	"NotificationClaim": "notify.Once",
 	"ActivityLog":       "the audit log",
+	"AIUsage":           "what the assistant and connected agents did, which the AI analytics screen counts",
 	"UserActivity":      "the audit log",
 	"ThreatEvent":       "the upload scanner",
 	"AccessReview":      "access reviews",

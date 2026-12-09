@@ -325,6 +325,7 @@ func adminFileMap(root string, opts Options) map[string]string {
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "audit", "page.tsx"):          adminAuditPage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "threats", "page.tsx"):        adminThreatsPage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "api-keys", "page.tsx"):       adminAPIKeysPage(),
+		filepath.Join(adminRoot, "app", "(dashboard)", "system", "ai-analytics", "page.tsx"):   adminAIAnalyticsPage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "ai-agents", "page.tsx"):      adminAIAgentsPage(),
 		// Ask: the same tools the MCP server offers, driven by somebody typing a
 		// question instead of by an agent.
