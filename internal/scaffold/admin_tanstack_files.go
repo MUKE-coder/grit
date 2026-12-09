@@ -498,17 +498,23 @@ func adminTanStackFileMap(root string, opts Options) map[string]string {
 		filepath.Join(adminRoot, "src", "components", "chrome", "SessionWatchdog.tsx"):    nextToTanStack(adminSessionWatchdogComponent()),
 		filepath.Join(adminRoot, "src", "components", "chrome", "CommandPalette.tsx"):     nextToTanStack(adminCommandPaletteComponent()),
 		filepath.Join(adminRoot, "src", "components", "chrome", "TopBar.tsx"):             nextToTanStack(adminTopBarComponent()),
-		filepath.Join(adminRoot, "src", "hooks", "use-system-health.ts"):                  nextToTanStack(adminUseSystemHealth()),
-		filepath.Join(adminRoot, "src", "components", "ui", "pill.tsx"):                   nextToTanStack(adminPillPrimitive()),
-		filepath.Join(adminRoot, "src", "components", "ui", "empty-state.tsx"):            nextToTanStack(adminEmptyStatePrimitive()),
-		filepath.Join(adminRoot, "src", "components", "ui", "segmented.tsx"):              nextToTanStack(adminSegmentedPrimitive()),
-		filepath.Join(adminRoot, "src", "components", "ui", "tabs-underline.tsx"):         nextToTanStack(adminUnderlineTabsPrimitive()),
-		filepath.Join(adminRoot, "src", "components", "ui", "radio-card.tsx"):             nextToTanStack(adminRadioCardPrimitive()),
-		filepath.Join(adminRoot, "src", "components", "ui", "hub-tile.tsx"):               nextToTanStack(adminHubTilePrimitive()),
-		filepath.Join(adminRoot, "src", "components", "ui", "note.tsx"):                   nextToTanStack(adminNotePrimitive()),
-		filepath.Join(adminRoot, "src", "components", "ui", "copy-button.tsx"):            nextToTanStack(adminCopyButtonPrimitive()),
-		filepath.Join(adminRoot, "src", "components", "ui", "stat-strip.tsx"):             nextToTanStack(adminStatStripPrimitive()),
-		filepath.Join(adminRoot, "src", "components", "chrome", "system-guard.tsx"):       nextToTanStack(adminSystemGuardComponent()),
+		// TopBar imports the Ask launcher, so these three are not optional here:
+		// leaving them out of this tree breaks the Vite build rather than
+		// quietly dropping a feature.
+		filepath.Join(adminRoot, "src", "components", "ai", "AskLauncher.tsx"):      nextToTanStack(adminAskLauncher()),
+		filepath.Join(adminRoot, "src", "components", "ai", "AskPanel.tsx"):         nextToTanStack(adminAskPanel()),
+		filepath.Join(adminRoot, "src", "components", "ai", "ToolOutput.tsx"):       nextToTanStack(adminToolOutput()),
+		filepath.Join(adminRoot, "src", "hooks", "use-system-health.ts"):            nextToTanStack(adminUseSystemHealth()),
+		filepath.Join(adminRoot, "src", "components", "ui", "pill.tsx"):             nextToTanStack(adminPillPrimitive()),
+		filepath.Join(adminRoot, "src", "components", "ui", "empty-state.tsx"):      nextToTanStack(adminEmptyStatePrimitive()),
+		filepath.Join(adminRoot, "src", "components", "ui", "segmented.tsx"):        nextToTanStack(adminSegmentedPrimitive()),
+		filepath.Join(adminRoot, "src", "components", "ui", "tabs-underline.tsx"):   nextToTanStack(adminUnderlineTabsPrimitive()),
+		filepath.Join(adminRoot, "src", "components", "ui", "radio-card.tsx"):       nextToTanStack(adminRadioCardPrimitive()),
+		filepath.Join(adminRoot, "src", "components", "ui", "hub-tile.tsx"):         nextToTanStack(adminHubTilePrimitive()),
+		filepath.Join(adminRoot, "src", "components", "ui", "note.tsx"):             nextToTanStack(adminNotePrimitive()),
+		filepath.Join(adminRoot, "src", "components", "ui", "copy-button.tsx"):      nextToTanStack(adminCopyButtonPrimitive()),
+		filepath.Join(adminRoot, "src", "components", "ui", "stat-strip.tsx"):       nextToTanStack(adminStatStripPrimitive()),
+		filepath.Join(adminRoot, "src", "components", "chrome", "system-guard.tsx"): nextToTanStack(adminSystemGuardComponent()),
 		// UserMenu owns the sign-out action; PageHeader is imported by every
 		// system page. Both were missing, so logout did nothing and the system
 		// pages could not render.

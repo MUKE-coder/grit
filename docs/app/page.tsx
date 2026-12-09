@@ -223,16 +223,17 @@ export default function HomePage() {
             <div className="grid gap-6 md:grid-cols-[1fr_auto] md:items-center">
               <div>
                 <p className="font-mono text-xs uppercase tracking-wider text-accent">For agents</p>
-                <h3 className="mt-2 text-2xl font-semibold tracking-tight text-fg">An MCP server for your app</h3>
+                <h3 className="mt-2 text-2xl font-semibold tracking-tight text-fg">Your app is an MCP server</h3>
                 <p className="mt-3 max-w-2xl text-sm leading-relaxed text-fg-muted">
-                  Let Claude or Cursor use your product. Every tool call runs in process through
-                  your own router, so an agent is held to the same permissions, tenancy,
-                  validation and audit trail a person is, and one connection is one revocable
-                  key narrowed to exactly the tools it was given.
+                  Let Claude or Cursor use your product, and let your own team ask it questions
+                  from a panel in the admin. Every resource you generate brings its own tools, and
+                  every tool call runs in process through your own router, so both are held to the
+                  same permissions, tenancy, validation and audit trail a person is. Tick what an
+                  agent may reach; it leaves with one revocable key.
                 </p>
               </div>
-              <Button href="/docs/plugins/mcp" variant="secondary" size="md">
-                Explore the plugin
+              <Button href="/docs/ai-workflows/app-mcp" variant="secondary" size="md">
+                How it works
                 <ButtonArrow />
               </Button>
             </div>

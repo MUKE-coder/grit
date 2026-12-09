@@ -908,6 +908,11 @@ export const docsMetadata: Record<string, DocPage> = {
     description:
       'Grit UI &ndash; 100 ready-made React components for marketing, SaaS, ecommerce, auth and layout. Install with grit ui add, or npx shadcn add in any React project.',
   },
+  '/docs/ai-workflows/app-mcp': {
+    title: 'Your app as an MCP server',
+    description:
+      'Every Grit project answers an agent over MCP and answers its own team from an Ask panel in the admin, on the same tools: your API routes, called through your router with your permissions. Per-resource tools register themselves, grants are endpoints on an API key, and both write switches are off by default.',
+  },
   '/docs/ai-workflows/mcp': {
     title: 'MCP Server',
     description:

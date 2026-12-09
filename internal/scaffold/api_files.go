@@ -149,11 +149,11 @@ func writeAPIFiles(root string, opts Options) error {
 		filepath.Join(apiRoot, "internal", "mcp", "exports.go"):   apiMCPExportsGo(),
 		// The in-app assistant, which shares the MCP tool layer rather than
 		// growing one of its own.
-		filepath.Join(apiRoot, "internal", "ai", "tools.go"):                 apiAIToolsGo(),
-		filepath.Join(apiRoot, "internal", "assistant", "assistant.go"):      apiAssistantGo(module),
-		filepath.Join(apiRoot, "internal", "handlers", "assistant.go"):       apiAssistantHandlerGo(module),
-		filepath.Join(apiRoot, "internal", "routes", "apidocs.go"):   apiDocsRoutesGo(),
-		filepath.Join(apiRoot, ".air.toml"):                          airConfig(opts),
+		filepath.Join(apiRoot, "internal", "ai", "tools.go"):            apiAIToolsGo(),
+		filepath.Join(apiRoot, "internal", "assistant", "assistant.go"): apiAssistantGo(module),
+		filepath.Join(apiRoot, "internal", "handlers", "assistant.go"):  apiAssistantHandlerGo(module),
+		filepath.Join(apiRoot, "internal", "routes", "apidocs.go"):      apiDocsRoutesGo(),
+		filepath.Join(apiRoot, ".air.toml"):                             airConfig(opts),
 		// Test files — give the generated API a working test suite out of the box
 		filepath.Join(apiRoot, "internal", "handlers", "auth_test.go"):               apiAuthTestGo(),
 		filepath.Join(apiRoot, "internal", "handlers", "sso_test.go"):                apiSSOTestGo(),
@@ -9063,6 +9063,9 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		if assistantHandler != nil {
 			protected.POST("/ai/ask", assistantHandler.Ask)
 		}
+		// And whether there is one, answered even when there is not, so the
+		// panel in the admin knows whether to draw itself.
+		protected.GET("/ai/ask", handlers.AssistantCapability(assistantHandler))
 		protected.GET("/auth/me", authHandler.Me)
 		// The caller's own permissions, for the frontend's can() helper and nav gating. Any
 		// authenticated user may read their own.

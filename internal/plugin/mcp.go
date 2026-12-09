@@ -83,6 +83,19 @@ Requires API keys (Grit v3.300.0+) and the activity log.`,
 // unable to make a single connection. Said before anything is written, with
 // the fix, because an older project can be brought up to this.
 func mcpPreflight(ctx Context) error {
+	// Since v3.606.0 the scaffold writes internal/mcp itself, and this plugin
+	// writes into the same package. Installing on top produced a project that
+	// did not compile, and because the collision was only noticed at the
+	// fourth file, three were already on disk by then.
+	//
+	// Refused rather than merged: the built-in server does what this plugin
+	// did and more, and two servers in one package is not a thing to repair.
+	if declares(ctx, "internal/mcp/server.go", "func New(engine *gin.Engine") {
+		return fmt.Errorf("this project already has an MCP server built in, so the plugin has nothing to add\n\n" +
+			"Switch it on with MCP_ENABLED=true, and choose what an agent may reach\n" +
+			"under System, AI and agents. MCP_WRITE_ENABLED=true lets it change things.")
+	}
+
 	for _, need := range []struct{ rel, decl, why string }{
 		{"internal/services/api_key.go", "func GenerateAPIKey(",
 			"which is what mints a connection's key"},

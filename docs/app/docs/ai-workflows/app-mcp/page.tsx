@@ -1,0 +1,222 @@
+import Link from 'next/link'
+import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { DocsShell } from '@/components/docs/shell'
+import { CodeBlock } from '@/components/code-block'
+import { getDocMetadata } from '@/config/docs-metadata'
+
+export const metadata = getDocMetadata('/docs/ai-workflows/app-mcp')
+
+export default function AppAsMCPPage() {
+  return (
+    <DocsShell>
+      <div className="mb-10">
+        <span className="tag-mono text-accent/80 mb-3 block">AI Workflows</span>
+        <h1 className="text-4xl font-bold tracking-tight mb-4">Your app as an MCP server</h1>
+        <p className="text-lg text-muted-foreground leading-relaxed">
+          Every Grit project can answer an agent over the Model Context Protocol, and can answer
+          the people who work in it from a panel in the admin. Both run on the same tools, which
+          are your own API routes, called through your own router with your own permissions.
+        </p>
+      </div>
+
+      <div className="prose-grit">
+        <div className="not-prose mb-8 rounded-xl border border-border/60 bg-muted/20 p-5">
+          <p className="text-sm text-muted-foreground">
+            <strong className="text-foreground">Three things share a name.</strong> This page is
+            about your <em>running application</em>, built in since v3.606.0. The{' '}
+            <Link href="/docs/ai-workflows/mcp" className="text-accent hover:underline">
+              CLI MCP server
+            </Link>{' '}
+            is a different thing: it answers questions about your project&apos;s code while you
+            build. The{' '}
+            <Link href="/docs/plugins/mcp" className="text-accent hover:underline">
+              MCP plugin
+            </Link>{' '}
+            did what this page describes before the scaffold did, and is now refused on any
+            project that has the built-in server.
+          </p>
+        </div>
+
+        <h2>Switching it on</h2>
+        <p>
+          Four lines in <code>.env</code>, and only the first is needed to let an agent read.
+        </p>
+
+        <CodeBlock
+          language="bash"
+          filename=".env"
+          code={`MCP_ENABLED=true
+# Let a tool change something. Off by default, deliberately.
+MCP_WRITE_ENABLED=false
+# Said to every agent once, on connect. Where you tell it what this system is
+# for and how your team uses it.
+MCP_INSTRUCTIONS="Northwind runs our wholesale orders. A customer is a company, never a person."
+
+# The Ask panel in the admin, for the people who work here.
+ASSISTANT_ENABLED=true
+ASSISTANT_WRITES=false`}
+        />
+
+        <p>
+          The assistant also needs a model, which is the same{' '}
+          <code>AI_GATEWAY_API_KEY</code> the rest of the AI battery uses. With no key it stays
+          off and the panel does not draw itself.
+        </p>
+
+        <p>
+          The two write switches are separate on purpose. Letting your own team ask a question is
+          one decision, letting an outside agent connect is another, and letting either of them
+          change a row is a third. One switch would have made all three the same decision.
+        </p>
+
+        <h2>The tools are your routes</h2>
+        <p>
+          Every resource you generate registers itself. <code>grit generate resource Invoice</code>{' '}
+          writes a routes file whose <code>init()</code> calls{' '}
+          <code>mcp.RegisterResource</code>, so the tools appear with the resource and leave with
+          it. There is no list to maintain and nothing to remove by hand.
+        </p>
+
+        <p>Each resource gets six:</p>
+
+        <CodeBlock
+          language="text"
+          code={`list_invoices       GET    /api/v1/invoices        page, page_size, search, sort
+get_invoice         GET    /api/v1/invoices/:id
+describe_invoices   -      the fields, their types and which are required
+create_invoice      POST   /api/v1/invoices        (write)
+update_invoice      PATCH  /api/v1/invoices/:id    (write)
+delete_invoice      DELETE /api/v1/invoices/:id    (write)`}
+        />
+
+        <p>
+          A tool call is an HTTP request your API makes to itself. It is built with the caller&apos;s
+          own headers and run through the gin engine, so authentication, roles, policies, tenancy,
+          record scopes, validation, rate limits and the audit log all apply, unchanged and
+          checked again. None of those rules is restated in the MCP package, because there is no
+          second path that could drift from the first.
+        </p>
+
+        <p>
+          That is also why a refusal reads correctly. A tool that is not allowed answers{' '}
+          <code>FORBIDDEN</code> from the same middleware that would have refused a browser, and
+          the model is handed the error unchanged, because an API saying which field was invalid
+          is telling it exactly what to do differently.
+        </p>
+
+        <h2>Connecting an agent</h2>
+        <p>
+          In the admin: <strong>System → AI and agents</strong>. Name the agent, tick what it may
+          reach, and it issues a key, once.
+        </p>
+
+        <p>
+          A grant is an endpoint, not a tool, because that is what a key can actually hold: the
+          key carries an allowlist of routes, and the tools that call those routes are the tools
+          it has. Ticking &ldquo;read invoices&rdquo; grants{' '}
+          <code>GET /api/v1/invoices</code>, which is <code>list_invoices</code>,{' '}
+          <code>get_invoice</code> and <code>describe_invoices</code>: one grant, three tools, and
+          no way to hold one without the others.
+        </p>
+
+        <p>
+          The key acts as the person who made it. It can never reach more than they can, and
+          revoking it is revoking one key rather than rotating a shared secret.
+        </p>
+
+        <CodeBlock
+          language="json"
+          filename=".mcp.json"
+          code={`{
+  "mcpServers": {
+    "northwind": {
+      "url": "https://api.example.com/api/v1/mcp",
+      "headers": { "Authorization": "Bearer grit_sk_..." }
+    }
+  }
+}`}
+        />
+
+        <p>
+          The screen shows this JSON filled in with the real address and the key, and it adds{' '}
+          <code>POST /api/v1/mcp</code> to the allowlist for you: a key that may read invoices but
+          may not reach the endpoint it has to speak through is a key that fails on connect with
+          nothing to show for it.
+        </p>
+
+        <h2>Ask, in the admin</h2>
+        <p>
+          With <code>ASSISTANT_ENABLED</code> set, the top bar grows an <strong>Ask</strong>{' '}
+          button. Somebody types a question in their own words, the model calls the same tools,
+          and the answer comes back with the tool output beside it.
+        </p>
+
+        <p>
+          The panel draws that output rather than trusting the sentence to describe it: an array
+          becomes a table, a single record becomes a field list, and the row count says what is on
+          screen against what exists. So the figures somebody reads are the API&apos;s, not the
+          model&apos;s, and when the two disagree both are visible.
+        </p>
+
+        <p>
+          It renders from the envelope rather than from the tool name, which is what keeps it one
+          component. A resource generated next month shows up correctly without anybody editing
+          the panel.
+        </p>
+
+        <p>Three rules do most of the work:</p>
+
+        <ul>
+          <li>
+            The model may not state a figure, name, date or status it did not get from a tool in
+            that conversation. A model asked how many orders are overdue will produce a number
+            whether or not it knows one, and a plausible wrong number in a business tool is worse
+            than a refusal, because nobody checks it.
+          </li>
+          <li>
+            The loop stops after six steps, and an answer cut short says so instead of passing
+            itself off as whole.
+          </li>
+          <li>
+            Tools run as the person asking. A smaller number than they expected is usually a
+            permission rather than missing data, and the model is told to say so.
+          </li>
+        </ul>
+
+        <h2>Who can see what</h2>
+        <p>
+          Nothing here is a new permission system. An agent reaches what its key&apos;s owner
+          reaches, narrowed by the grants that were ticked. A person using Ask reaches exactly
+          what they reach in the admin. A resource generated with{' '}
+          <Link href="/docs/security/row-rules" className="text-accent hover:underline">
+            <code>--confidential</code>
+          </Link>{' '}
+          stays confidential, because the refusal comes from the same middleware either way.
+        </p>
+
+        <h2>What is not here yet</h2>
+        <p>
+          Charts in the Ask panel, importing a file through it, and uploading a knowledge base for
+          it to read. The tools today are the CRUD routes and your resources&apos; own; an
+          aggregation tool is what charts need first, and it is the next piece.
+        </p>
+      </div>
+
+      <div className="mt-16 flex items-center justify-between border-t border-border/50 pt-8">
+        <Link href="/docs/ai-workflows/mcp">
+          <Button variant="ghost" className="gap-2">
+            <ArrowLeft className="h-4 w-4" />
+            MCP Server (CLI)
+          </Button>
+        </Link>
+        <Link href="/docs/ai-workflows/llms-txt">
+          <Button variant="ghost" className="gap-2">
+            llms.txt
+            <ArrowRight className="h-4 w-4" />
+          </Button>
+        </Link>
+      </div>
+    </DocsShell>
+  )
+}

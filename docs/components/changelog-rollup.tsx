@@ -14,8 +14,9 @@ export type RollupWeek = { label: string; count: number; entries: RollupEntry[] 
 export const changelogRollup: RollupWeek[] = [
   {
     label: "December 7 to 13, 2026",
-    count: 9,
+    count: 10,
     entries: [
+      { version: "3.608.0", title: "Ask is a panel now, and the MCP plugin stops breaking projects" },
       { version: "3.607.0", title: "Ask your own application a question" },
       { version: "3.606.0", title: "Connecting an agent is a screen" },
       { version: "3.605.0", title: "What an agent could be granted, as a list" },

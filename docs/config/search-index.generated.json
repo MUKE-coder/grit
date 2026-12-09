@@ -96,6 +96,12 @@
     "keywords": "antigravity cursor ide ai spec workflow plan build composer inline assistant grit projects faster development code generation docs workflows"
   },
   {
+    "title": "Your app as an MCP server",
+    "href": "/docs/ai-workflows/app-mcp",
+    "section": "AI Workflows",
+    "keywords": "every grit project answers agent mcp own team ask panel admin same tools api routes called through router permissions per resource register themselves grants endpoints key both write switches off default docs ai workflows app server"
+  },
+  {
     "title": "Using Grit with Claude",
     "href": "/docs/ai-workflows/claude",
     "section": "AI Workflows",

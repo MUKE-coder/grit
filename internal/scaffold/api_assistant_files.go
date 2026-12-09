@@ -51,6 +51,14 @@ func (s *Server) ToolSpecs(c *gin.Context) []ToolSpec {
 	return out
 }
 
+// WritesEnabled says whether the write tools are in this caller's list at all.
+//
+// Worth answering to a client, because a panel that offers to change something
+// it will be refused is worse than one that says up front it only reads.
+func (s *Server) WritesEnabled() bool {
+	return s.writes
+}
+
 // Invoke runs one tool and returns what it produced, and whether that was a
 // refusal.
 //
@@ -160,6 +168,13 @@ func (a *Assistant) systemPrompt() string {
 	return b.String()
 }
 
+// Reach is how many tools this caller has and whether any of them change
+// anything. The client asks before showing the panel: a question box that can
+// only ever refuse is worth not drawing.
+func (a *Assistant) Reach(c *gin.Context) (int, bool) {
+	return len(a.tools.ToolSpecs(c)), a.tools.WritesEnabled()
+}
+
 // Ask runs the loop for one question.
 //
 // c carries the caller, and every tool is dispatched through it, so the
@@ -228,6 +243,7 @@ func apiAssistantHandlerGo(module string) string {
 	return `package handlers
 
 import (
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -249,6 +265,24 @@ type askRequest struct {
 	// question with no history is a fresh conversation, which is the common
 	// case and should not require the client to send an empty array.
 	History []ai.WireMessage ` + backtick(`json:"history,omitempty"`) + `
+}
+
+// AssistantCapability is GET /api/v1/ai/ask: is there an assistant here, and
+// what can this caller reach with it.
+//
+// Registered whether or not the assistant was built, and h is nil in the
+// second case. That is deliberate: a client otherwise has to read a 404 as
+// "switched off", which is also what a 404 means when the route has moved, and
+// the two want different handling.
+func AssistantCapability(h *AssistantHandler) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if h == nil || h.Assistant == nil {
+			c.JSON(http.StatusOK, gin.H{"data": gin.H{"enabled": false, "tools": 0, "writes": false}})
+			return
+		}
+		tools, writes := h.Assistant.Reach(c)
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{"enabled": true, "tools": tools, "writes": writes}})
+	}
 }
 
 // Ask is POST /api/v1/ai/ask.
@@ -273,7 +307,13 @@ func (h *AssistantHandler) Ask(c *gin.Context) {
 	if err != nil {
 		// The model or the gateway failed, which is not the caller's fault and
 		// not something they can fix by rephrasing.
-		respond.Fail(c, respond.CodeInternalError, "The assistant could not be reached: "+err.Error())
+		//
+		// The detail goes to the log, not to the screen. err here is a Go dial
+		// error carrying the gateway's URL and port, which tells the person
+		// reading it nothing they can act on and tells anybody with an account
+		// where your infrastructure is.
+		log.Printf("[assistant] %v", err)
+		respond.Fail(c, respond.CodeInternalError, "The assistant could not be reached just now. Nothing was changed. Try again in a moment.")
 		return
 	}
 

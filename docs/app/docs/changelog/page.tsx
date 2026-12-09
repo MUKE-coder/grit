@@ -91,6 +91,87 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.608.0 */}
+            <div className="mb-12" id="v3.608.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.608.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Ask is a panel now, and the MCP plugin stops breaking projects</h3>
+
+                <p>
+                  The assistant shipped last release as an endpoint nobody could
+                  reach. There is an <strong>Ask</strong> button in the admin top
+                  bar now: a question in your own words, the tools run as you, and
+                  the answer arrives with the data beside it.
+                </p>
+                <p>
+                  The panel draws that data rather than trusting the sentence to
+                  describe it. An array becomes a table, a record becomes a field
+                  list, and the footer says what is on screen against what exists,
+                  so a table showing eight of two hundred rows says so. The
+                  figures somebody reads are the API{"'"}s, not the model{"'"}s,
+                  and where the two disagree both are visible.
+                </p>
+                <p>
+                  One component covers every tool there will ever be, because it
+                  reads the response envelope rather than the tool name. A
+                  resource generated next month renders correctly without anybody
+                  touching it. Which columns it picks is decided from the rows: a
+                  body column full of HTML is dropped, a column that is empty in
+                  every row is dropped, and the three that are left are the ones
+                  carrying what the record is.
+                </p>
+                <p>
+                  <code>GET /api/v1/ai/ask</code> answers whether there is an
+                  assistant at all, and is mounted even when there is not, so the
+                  panel can be absent rather than present and always refusing. It
+                  also says whether writes are on, which the empty state repeats
+                  in a sentence: reading <em>it cannot change anything</em> after
+                  a refusal is reading it too late.
+                </p>
+                <p>
+                  A gateway that cannot be reached used to put the Go dial error
+                  on the screen, gateway host and port included. That goes to the
+                  log now and the reader gets a sentence they can act on.
+                </p>
+
+                <h3>grit plugin add mcp left projects that would not compile</h3>
+
+                <p>
+                  Since v3.606.0 the scaffold writes <code>internal/mcp</code>{" "}
+                  itself, and the plugin writes into the same package. The install
+                  checked for a collision file by file, so by the time it found
+                  <code>call.go</code> it had already written three others, and
+                  what it left behind did not build: <code>args.go</code> referred
+                  to a type that lives in the file it had just refused to write.
+                  The person was told the install failed, which reads as nothing
+                  happened.
+                </p>
+                <p>
+                  Two fixes. Every plugin now checks every destination before
+                  writing any file, and names all the collisions at once rather
+                  than one per attempt. And the mcp plugin refuses a project that
+                  has the built-in server, with the switch to set instead. Its
+                  docs page says it is superseded; the one for the built-in server
+                  is{" "}
+                  <a
+                    href="/docs/ai-workflows/app-mcp"
+                    className="text-accent hover:underline"
+                  >
+                    Your app as an MCP server
+                  </a>
+                  , which this release also writes: the switches, how a resource
+                  brings its own tools, what a grant actually grants, and what the
+                  Ask panel will and will not do.
+                </p>
+              </div>
+            </div>
+
             {/* v3.607.0 */}
             <div className="mb-12" id="v3.607.0">
               <div className="flex items-center gap-3 mb-4">

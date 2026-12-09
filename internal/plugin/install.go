@@ -94,14 +94,28 @@ func Install(ctx Context, p Plugin) (*InstalledPlugin, error) {
 		}
 		sortStrings(paths)
 
+		// Every destination is checked before any of them is written.
+		//
+		// Never clobber: a plugin overwriting a file the user has edited is a
+		// data-loss bug, and removal would then delete something the plugin did
+		// not create. Checked in its own pass because the collision used to be
+		// found file by file, so a plugin whose fourth file collided had already
+		// written three, and the project it left behind did not compile. A
+		// conflict is also worth seeing in full: one path at a time means
+		// retrying four times to learn there were four.
+		var taken []string
+		for _, rel := range paths {
+			if _, err := os.Stat(filepath.Join(ctx.Root, rel)); err == nil {
+				taken = append(taken, rel)
+			}
+		}
+		if len(taken) > 0 {
+			return nil, fmt.Errorf("refusing to overwrite %d existing file(s), so nothing was written:\n  %s\n\nMove them aside and retry",
+				len(taken), strings.Join(taken, "\n  "))
+		}
+
 		for _, rel := range paths {
 			abs := filepath.Join(ctx.Root, rel)
-			// Never clobber. A plugin overwriting a file the user has edited is
-			// a data-loss bug, and removal would then delete something the
-			// plugin didn't create.
-			if _, err := os.Stat(abs); err == nil {
-				return nil, fmt.Errorf("refusing to overwrite existing file %s: move it aside and retry", rel)
-			}
 			if err := os.MkdirAll(filepath.Dir(abs), 0755); err != nil {
 				return nil, fmt.Errorf("creating dir for %s: %w", rel, err)
 			}

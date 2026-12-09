@@ -60,6 +60,18 @@ export default function MCPPluginPage() {
       </div>
 
       <div className="prose-grit">
+        <div className="not-prose mb-6 rounded-xl border border-warning/40 bg-warning/5 p-5">
+          <p className="text-sm text-muted-foreground">
+            <strong className="text-foreground">Superseded since v3.606.0.</strong> The scaffold
+            writes this server itself now, with per-resource tools that register themselves and a
+            screen for choosing what an agent may reach. The plugin writes into the same
+            package, so it refuses to install on a project that has the built-in one, and tells
+            you which switch to set instead. See{' '}
+            <Link href="/docs/ai-workflows/app-mcp" className="text-accent hover:underline">
+              Your app as an MCP server
+            </Link>. This page is kept for projects older than v3.606.0.
+          </p>
+        </div>
         <div className="not-prose mb-10 rounded-xl border border-border/60 bg-muted/20 p-5">
           <p className="text-sm text-muted-foreground">
             <strong className="text-foreground">Not the same thing as{' '}

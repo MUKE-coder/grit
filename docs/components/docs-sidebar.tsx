@@ -399,6 +399,7 @@ const navItems: NavItem[] = [
     items: [
       { title: 'Using Grit with Claude', href: '/docs/ai-workflows/claude' },
       { title: 'Using Grit with Antigravity', href: '/docs/ai-workflows/antigravity' },
+      { title: 'Your app as an MCP server', href: '/docs/ai-workflows/app-mcp' },
       { title: 'MCP Server', href: '/docs/ai-workflows/mcp' },
       { title: 'llms.txt', href: '/docs/ai-workflows/llms-txt' },
       { title: 'The expert skills', href: '/docs/expert-skills' },

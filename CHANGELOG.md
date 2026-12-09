@@ -23,6 +23,27 @@ Also worth knowing:
 ---
 
 
+## v3.608.0 - December 9, 2026
+
+### Ask is a panel now, and the MCP plugin stops breaking projects
+
+The assistant shipped last release as an endpoint nobody could reach. There is an **Ask** button in the admin top bar now: a question in your own words, the tools run as you, and the answer arrives with the data beside it.
+
+The panel draws that data rather than trusting the sentence to describe it. An array becomes a table, a record becomes a field list, and the footer says what is on screen against what exists, so a table showing eight of two hundred rows says so. The figures somebody reads are the API{"'"}s, not the model{"'"}s, and where the two disagree both are visible.
+
+One component covers every tool there will ever be, because it reads the response envelope rather than the tool name. A resource generated next month renders correctly without anybody touching it. Which columns it picks is decided from the rows: a body column full of HTML is dropped, a column that is empty in every row is dropped, and the three that are left are the ones carrying what the record is.
+
+`GET /api/v1/ai/ask` answers whether there is an assistant at all, and is mounted even when there is not, so the panel can be absent rather than present and always refusing. It also says whether writes are on, which the empty state repeats in a sentence: reading *it cannot change anything* after a refusal is reading it too late.
+
+A gateway that cannot be reached used to put the Go dial error on the screen, gateway host and port included. That goes to the log now and the reader gets a sentence they can act on.
+
+### grit plugin add mcp left projects that would not compile
+
+Since v3.606.0 the scaffold writes `internal/mcp`{" "} itself, and the plugin writes into the same package. The install checked for a collision file by file, so by the time it found `call.go` it had already written three others, and what it left behind did not build: `args.go` referred to a type that lives in the file it had just refused to write. The person was told the install failed, which reads as nothing happened.
+
+Two fixes. Every plugin now checks every destination before writing any file, and names all the collisions at once rather than one per attempt. And the mcp plugin refuses a project that has the built-in server, with the switch to set instead. Its docs page says it is superseded; the one for the built-in server is{" "} [Your app as an MCP server](https://gritframework.com/docs/ai-workflows/app-mcp) , which this release also writes: the switches, how a resource brings its own tools, what a grant actually grants, and what the Ask panel will and will not do.
+
+
 ## v3.607.0 - December 8, 2026
 
 ### Ask your own application a question
