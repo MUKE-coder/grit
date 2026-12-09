@@ -37,7 +37,7 @@ import (
 	"github.com/MUKE-coder/grit/v3/internal/ui"
 )
 
-var version = "3.616.0"
+var version = "3.617.0"
 
 // usageError marks the errors where showing usage is the helpful thing: an
 // unknown flag, a missing argument. Everything else is a runtime failure, and
@@ -538,7 +538,7 @@ func newCmd() *cobra.Command {
 	cmd.Flags().StringVar(&style, "style", "", "Admin panel style variant (default, modern, minimal, glass)")
 	cmd.Flags().StringVar(&dbProvider, "db", "", "Database engine: postgres (default), mysql, sqlite, memory. Writes DB_PROVIDER in .env; sqlite and memory need no database server at all")
 	cmd.Flags().StringVar(&storageDriver, "storage", "", "Where uploads go: minio (default), local, s3, r2, b2. Writes STORAGE_DRIVER in .env; local keeps files in a folder and needs no Docker and no bucket")
-	cmd.Flags().StringVar(&theme, "theme", "", "Full theme: atlas (default), aurora, pulse, coral, amber, sky, mono, emerald. Controls the sign-in layout, dashboard, fonts and brand colours. Can also be overridden at runtime via THEME=<name> in .env.")
+	cmd.Flags().StringVar(&theme, "theme", "", "Full theme: aurola (default), atlas, aurora, pulse, coral, amber, sky, mono, emerald. Controls the sign-in layout, dashboard, fonts and brand colours. Can also be overridden at runtime via THEME=<name> in .env.")
 
 	// Shorthand architecture flags
 	cmd.Flags().BoolVar(&apiOnly, "api", false, "Shorthand for --arch=api")

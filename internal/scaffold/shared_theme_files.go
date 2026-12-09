@@ -150,6 +150,8 @@ func displayName(name string) string {
 // CSS variables set at the layout root.
 //
 // Themes:
+//   - aurola: the default. White, one violet accent, Geist. Split-screen auth
+//     with a near-black hero panel.
 //   - atlas:  team/organisation. Light, sharp, Inter. Split-screen auth.
 //   - aurora: consumer SaaS. Pastel, friendly, Geist. Centered auth.
 //   - pulse:  ecommerce/brand. Warm, bold, Onest + DM Serif. Split with carousel.
@@ -164,6 +166,7 @@ func sharedThemes() string {
 // the dev servers so the env -> token lookup picks it up.
 
 export type ThemeName =
+  | "aurola"
   | "atlas"
   | "aurora"
   | "pulse"
@@ -228,6 +231,34 @@ export interface ThemeTokens {
 }
 
 export const themes: Record<ThemeName, ThemeTokens> = {
+  // Aurola: the house look and the default. A white page, one violet accent,
+  // near-black display type, Geist. The auth screen is the split: a dark
+  // panel carrying the headline, the form on white beside it.
+  aurola: {
+    name: "aurola",
+    fonts: {
+      ui: '"Geist", "Inter", system-ui, -apple-system, sans-serif',
+      display: '"Geist", "Inter", system-ui, -apple-system, sans-serif',
+      mono: '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+    },
+    colors: {
+      bg: "#ffffff",
+      fg: "#0b0c0e",
+      card: "#ffffff",
+      border: "#e4e4e7",
+      muted: "#6e747d",
+      primary: "#5b47e0",
+      primaryFg: "#ffffff",
+      accent: "#a99bff",
+      // The hero panel is the dark half of the theme, not a tint of the
+      // accent: the whole point of the split is the contrast between them.
+      heroBg: "#08090b",
+      heroFg: "#edeef0",
+    },
+    radius: "0.625rem",
+    authLayout: "split-static",
+  },
+
   atlas: {
     name: "atlas",
     fonts: {

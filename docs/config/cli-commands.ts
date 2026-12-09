@@ -141,7 +141,7 @@ export const CLI_COMMANDS: CliCommand[] = [
       { flag: '--no-saas', desc: 'Operators only: skip the question about customers. Without it, a project whose shape came from flags is still asked, because the shape does not answer whether the app has customers' },
       { flag: '--no-install', desc: 'Do not run pnpm install after scaffolding. Dependencies are installed by default, after any plugin has added its own, so the next command you type is the one that runs the app' },
       { flag: '--style string', desc: 'Admin style: default, modern, minimal, glass' },
-      { flag: '--theme string', desc: 'Full theme: atlas, aurora, pulse' },
+      { flag: '--theme string', desc: 'Full theme: aurola, atlas, aurora, pulse' },
       { flag: '--here', desc: 'Scaffold into the current directory' },
       { flag: '--force', desc: 'Allow scaffolding into a non-empty directory' },
     ],

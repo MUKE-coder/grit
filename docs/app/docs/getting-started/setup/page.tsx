@@ -164,7 +164,7 @@ grit setup myapp --redis off --storage local --mail log`}
             ['--frontend', 'next or tanstack'],
             ['--starter', 'blank or blog'],
             ['--db', 'postgres, mysql, sqlite or memory'],
-            ['--theme', 'atlas, aurora, pulse, coral, amber, sky, mono or emerald'],
+            ['--theme', 'aurola, atlas, aurora, pulse, coral, amber, sky, mono or emerald'],
             ['--redis', 'local, external or off'],
             ['--redis-url', 'External Redis URL'],
             ['--storage', 'minio, s3, r2, local or off'],

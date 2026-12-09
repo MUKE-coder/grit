@@ -17,8 +17,34 @@ import (
 // Values, not indirections: a surface maps these onto its own token names
 // (--color-*, --color-fd-*) in its own stylesheet.
 func themePaletteCSS() string {
-	return `/* atlas (default) */
+	return `/* aurola (default) - the house look. A white page, one violet accent, and a
+ * near-black display type. The grid, the soft accent wash and the Geist pair
+ * are what make it read as a product rather than a template; the dark half
+ * of it is in adminDarkModeCSSAddon, because aurola is the one theme whose
+ * dark surfaces are its own rather than the shared set. */
 :root,
+[data-theme="aurola"] {
+  --bg-primary: #ffffff;
+  --bg-secondary: #f7f7f8;
+  --bg-tertiary: #f0f0f2;
+  --bg-elevated: #ffffff;
+  --bg-hover: #f0f0f2;
+  --border: #e4e4e7;
+  --text-primary: #0b0c0e;
+  --text-secondary: #555b64;
+  /* 4.7:1 on white. #8a9099, which the mock uses for captions, is 2.9:1 and
+     would have shipped a caption nobody over forty can read. */
+  --text-muted: #6e747d;
+  --accent: #5b47e0;
+  --accent-hover: #4a37c9;
+  --accent-fg: #ffffff;
+  --success: #10b981;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --info: #0ea5e9;
+}
+
+/* atlas */
 [data-theme="atlas"] {
   --bg-primary: #ffffff;
   --bg-secondary: #f8fafc;
@@ -274,10 +300,10 @@ func themeVars(name string) map[string]string {
 	css := themePaletteCSS()
 	start := strings.Index(css, want)
 	if start < 0 {
-		if name == "atlas" {
+		if name == DefaultTheme {
 			return map[string]string{}
 		}
-		return themeVars("atlas")
+		return themeVars(DefaultTheme)
 	}
 	block := css[start+len(want):]
 	if end := strings.Index(block, "}"); end >= 0 {

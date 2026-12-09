@@ -128,6 +128,7 @@ export interface AuthShellProps {
 }
 
 // AuthShell renders the layout the active theme was designed around:
+//   aurola -> split-static    (hero panel left, form right)
 //   atlas  -> split-static    (hero panel left, form right)
 //   aurora -> centered        (single card on a pastel wallpaper)
 //   pulse  -> split-carousel  (form left, editorial hero right)

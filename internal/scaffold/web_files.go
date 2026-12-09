@@ -695,7 +695,7 @@ func webRootLayout(opts Options) string {
 	// matching family; fine for now since runtime theme switching is rare).
 	var fontImport, fontVars string
 	switch opts.Theme {
-	case "aurora":
+	case "aurola", "aurora":
 		fontImport = `import { Geist, Geist_Mono } from "next/font/google";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-display" });

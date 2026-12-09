@@ -1200,7 +1200,8 @@ ReactDOM.createRoot(document.getElementById("app")!).render(
 // the active theme is switchable at runtime.
 func desktopClientFontsTS() string {
 	return `// Self-hosted fonts, bundled by Vite. Imported once from main.tsx.
-// atlas → Inter, aurora → Geist, pulse → Onest + DM Serif Display; mono → JetBrains Mono.
+// aurola and aurora → Geist, atlas → Inter, pulse → Onest + DM Serif Display;
+// mono → JetBrains Mono.
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";

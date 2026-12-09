@@ -213,7 +213,8 @@ func newProjectForm(
 				Title("Select visual theme").
 				Description("Drives auth layout, dashboard tokens, fonts, and brand colors.").
 				Options(
-					huh.NewOption(mark("Atlas — split-screen, blue/white, team/organisation (Inter)", "atlas", Recommended.Theme), "atlas"),
+					huh.NewOption(mark("Aurola — split-screen, white with one violet accent (Geist)", "aurola", Recommended.Theme), "aurola"),
+					huh.NewOption("Atlas — split-screen, blue/white, team/organisation (Inter)", "atlas"),
 					huh.NewOption("Aurora — Apple-inspired, monochrome black/white/grey (Geist)", "aurora"),
 					huh.NewOption("Pulse — Cloudflare-inspired, premium blue, elevated cards (Onest)", "pulse"),
 					huh.NewOption("Coral — a card over a blurred glimpse of the app, rose (Inter)", "coral"),

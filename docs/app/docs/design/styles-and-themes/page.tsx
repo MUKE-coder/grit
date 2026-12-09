@@ -10,7 +10,8 @@ import { getDocMetadata } from '@/config/docs-metadata'
 export const metadata = getDocMetadata('/docs/design/styles-and-themes')
 
 const THEMES: { name: string; accent: string; shell: string; feel: string }[] = [
-  { name: 'atlas', accent: '#2563eb', shell: 'split', feel: 'The default. A confident blue, a split sign-in with a brand panel beside the form.' },
+  { name: 'aurola', accent: '#5b47e0', shell: 'split', feel: 'The default. A white page, one violet accent and Geist, with a near-black panel beside the sign-in form. Its dark mode is its own: a neutral near-black rather than the shared one.' },
+  { name: 'atlas', accent: '#2563eb', shell: 'split', feel: 'A confident blue, a split sign-in with a brand panel beside the form. The default before v3.617.0.' },
   { name: 'aurora', accent: '#1d1d1f', shell: 'split', feel: 'Near-black accent, the most restrained of the set. Reads as hardware rather than software.' },
   { name: 'pulse', accent: '#0051c3', shell: 'split', feel: 'A deeper, more saturated blue than atlas. Denser, more utilitarian.' },
   { name: 'coral', accent: '#e11d48', shell: 'modal', feel: 'Warm red. The sign-in is a modal floating over a blurred backdrop.' },

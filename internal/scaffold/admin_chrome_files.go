@@ -1462,6 +1462,38 @@ func adminDarkModeCSSAddon() string {
  * dark canvas. These come after the base dark block on purpose — the
  * surface tokens above stay; only the brand colours refresh. */
 
+/* aurola's dark half is its own, not the shared set above.
+ *
+ * Per-theme dark surfaces were dropped in v3.31 because they were winning
+ * specificity over the base block by accident. This one does it on purpose
+ * and says so: aurola's dark canvas is a neutral near-black with cool greys
+ * over it, and dropping it onto midnight's blue-violet surfaces would leave
+ * the default theme looking like a different theme after one click of the
+ * toggle. It comes after the base block, like the accent lifts below. */
+
+.dark[data-theme="aurola"],
+[data-theme-mode="dark"][data-theme="aurola"] {
+  --bg-primary: #08090b;
+  --bg-secondary: #0f1114;
+  --bg-tertiary: #15181c;
+  --bg-elevated: #1c2025;
+  --bg-hover: #23272d;
+  --border: #23272d;
+  --text-primary: #edeef0;
+  --text-secondary: #a1a7b0;
+  /* 5.3:1 on #08090b. */
+  --text-muted: #7d848e;
+  /* Lifted violet. The label on it is the canvas rather than white, because
+     white on this is 2.1:1 and the brightness is the point. */
+  --accent: #a99bff;
+  --accent-hover: #c4b8ff;
+  --accent-fg: #08090b;
+  --success: #3dd68c;
+  --danger: #ff6b6b;
+  --warning: #f5a524;
+  --info: #8fc7ff;
+}
+
 .dark[data-theme="atlas"],
 [data-theme-mode="dark"][data-theme="atlas"] {
   --accent: #60a5fa;

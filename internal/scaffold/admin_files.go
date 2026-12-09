@@ -1193,7 +1193,7 @@ func adminRootLayout(opts Options) string {
 	// missing family.
 	var fontImport, fontVars, bodyClass string
 	switch opts.Theme {
-	case "aurora":
+	case "aurola", "aurora":
 		fontImport = `import { Geist, Geist_Mono } from "next/font/google";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-display" });

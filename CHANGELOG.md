@@ -23,6 +23,23 @@ Also worth knowing:
 ---
 
 
+## v3.617.0 - December 9, 2026
+
+### Aurola, and it is the default
+
+A ninth theme, and the one a new project now gets. A white page, one violet accent, near-black display type and Geist. The sign-in is the split: a near-black panel carrying the headline, the form on white beside it.
+
+Aurola is the only theme whose dark mode is its own. Every other one flips onto the shared dark surfaces and keeps its accent; aurola brings a neutral near-black canvas ( `#08090b`) with cool greys over it, because dropping it onto the blue-violet set would make the default theme look like a different theme after one click of the toggle. Its accent lifts to `#a99bff` there, with the canvas colour as the button label: white on that violet is 2.1:1, and the brightness is the point of lifting it.
+
+Every value was measured rather than eyeballed. The light muted text is `#6e747d` at 4.7:1 and not the `#8a9099` the mock used, which is 2.9:1 and would have shipped a caption nobody over forty can read.
+
+### What this changes for a project that already exists
+
+Nothing. A theme is written into `.env` as `THEME=` when the project is scaffolded, and `.env` is yours: an upgrade does not touch it. A project with no `THEME` at all still falls back to atlas in code, so it keeps the look it has. Only `grit new` defaults to aurola, and `--theme atlas` still gives you the old one.
+
+To move an existing project across, set `THEME=aurola` and `VITE_THEME=aurola` in `.env` and restart. The fonts are the one thing loaded at build time rather than read from the variable, so a project that switches without re-scaffolding gets aurola's colours and its existing font.
+
+
 ## v3.616.0 - December 9, 2026
 
 ### The file you attach is kept, and imported whole

@@ -44,7 +44,7 @@ type Options struct {
 	// v3.380.0. Set by the upgrade from what is on disk, never by `grit new`.
 	LegacySingleFlat bool
 	Style            string
-	Theme            string // Full theme: atlas (default), aurora, pulse — controls auth pages, dashboard tokens, fonts, brand colors
+	Theme            string // Full theme: aurola (default), atlas, aurora, pulse and five more. Controls auth pages, dashboard tokens, fonts, brand colors
 	// DBProvider is the database engine written into .env as DB_PROVIDER:
 	// postgres (the default), mysql, sqlite or memory. Connect has understood all
 	// of them for a long time; until v3.234.0 the only way to pick one was the
@@ -123,7 +123,7 @@ type Options struct {
 // DefaultVersion is the fallback string written into scaffolded README/docs
 // when Options.Version is empty. Kept in sync with cmd/grit/main.go's
 // version variable on release.
-const DefaultVersion = "3.616.0"
+const DefaultVersion = "3.617.0"
 
 // Normalize maps legacy boolean flags to the new Architecture enum.
 // Call this after constructing Options from CLI flags.
@@ -206,7 +206,7 @@ var ValidStyles = []string{"default", "modern", "minimal", "glass", "centered"}
 const (
 	DefaultDBProvider    = "postgres"
 	DefaultStorageDriver = "minio"
-	DefaultTheme         = "atlas"
+	DefaultTheme         = "aurola"
 )
 
 // DBProviderOrder is the order the picker offers the engines in, commonest
@@ -298,7 +298,7 @@ func (o *Options) ValidateStyle() error {
 // A theme controls auth pages, dashboard tokens, fonts, sidebar treatment,
 // card styling, and the Pulse + Sentinel widget palette — picked once at
 // scaffold time and overridable at runtime via THEME=<name> in .env.
-var ValidThemes = []string{"atlas", "aurora", "pulse", "coral", "amber", "sky", "mono", "emerald"}
+var ValidThemes = []string{"aurola", "atlas", "aurora", "pulse", "coral", "amber", "sky", "mono", "emerald"}
 
 // ValidateTheme checks that the Theme field is a supported value.
 // If empty, it defaults to "atlas" — the team/organisation theme,

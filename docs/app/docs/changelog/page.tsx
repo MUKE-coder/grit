@@ -91,6 +91,64 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.617.0 */}
+            <div className="mb-12" id="v3.617.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.617.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Aurola, and it is the default</h3>
+
+                <p>
+                  A ninth theme, and the one a new project now gets. A white
+                  page, one violet accent, near-black display type and Geist.
+                  The sign-in is the split: a near-black panel carrying the
+                  headline, the form on white beside it.
+                </p>
+                <p>
+                  Aurola is the only theme whose dark mode is its own. Every
+                  other one flips onto the shared dark surfaces and keeps its
+                  accent; aurola brings a neutral near-black canvas (
+                  <code>#08090b</code>) with cool greys over it, because
+                  dropping it onto the blue-violet set would make the default
+                  theme look like a different theme after one click of the
+                  toggle. Its accent lifts to <code>#a99bff</code> there, with
+                  the canvas colour as the button label: white on that violet
+                  is 2.1:1, and the brightness is the point of lifting it.
+                </p>
+                <p>
+                  Every value was measured rather than eyeballed. The light
+                  muted text is <code>#6e747d</code> at 4.7:1 and not the{' '}
+                  <code>#8a9099</code> the mock used, which is 2.9:1 and would
+                  have shipped a caption nobody over forty can read.
+                </p>
+
+                <h3>What this changes for a project that already exists</h3>
+
+                <p>
+                  Nothing. A theme is written into <code>.env</code> as{' '}
+                  <code>THEME=</code> when the project is scaffolded, and{' '}
+                  <code>.env</code> is yours: an upgrade does not touch it. A
+                  project with no <code>THEME</code> at all still falls back to
+                  atlas in code, so it keeps the look it has. Only{' '}
+                  <code>grit new</code> defaults to aurola, and{' '}
+                  <code>--theme atlas</code> still gives you the old one.
+                </p>
+                <p>
+                  To move an existing project across, set{' '}
+                  <code>THEME=aurola</code> and <code>VITE_THEME=aurola</code>{' '}
+                  in <code>.env</code> and restart. The fonts are the one thing
+                  loaded at build time rather than read from the variable, so a
+                  project that switches without re-scaffolding gets aurola&apos;s
+                  colours and its existing font.
+                </p>
+              </div>
+            </div>
+
             {/* v3.616.0 */}
             <div className="mb-12" id="v3.616.0">
               <div className="flex items-center gap-3 mb-4">

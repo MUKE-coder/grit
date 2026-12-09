@@ -61,6 +61,7 @@ type Palette struct {
 // hex rather than read from anywhere, because an email is rendered on somebody
 // else's machine and there are no CSS variables there.
 var palettes = map[string]Palette{
+	"aurola":   {Canvas: "#f7f7f8", Card: "#ffffff", Border: "#e4e4e7", Ink: "#0b0c0e", Muted: "#555b64", Accent: "#5b47e0", AccentFG: "#ffffff"},
 	"atlas":    {Canvas: "#f6f7f9", Card: "#ffffff", Border: "#e2e8f0", Ink: "#0f172a", Muted: "#475569", Accent: "#2563eb", AccentFG: "#ffffff"},
 	"aurora":   {Canvas: "#f5f5f7", Card: "#ffffff", Border: "#d2d2d7", Ink: "#1d1d1f", Muted: "#424245", Accent: "#1d1d1f", AccentFG: "#ffffff"},
 	"pulse":    {Canvas: "#f6f7f9", Card: "#ffffff", Border: "#e0e4e9", Ink: "#1d1f26", Muted: "#4b5563", Accent: "#0051c3", AccentFG: "#ffffff"},

@@ -755,7 +755,7 @@ SENTINEL_USERNAME=admin
 SENTINEL_PASSWORD=sentinel
 SENTINEL_SECRET_KEY=change-me
 
-# Theme — atlas, aurora, pulse, coral, amber, sky, mono, emerald
+# Theme — aurola, atlas, aurora, pulse, coral, amber, sky, mono, emerald
 THEME=atlas`} />
             </div>
 

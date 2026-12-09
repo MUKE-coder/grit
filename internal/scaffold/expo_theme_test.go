@@ -34,9 +34,10 @@ func TestExpoAppWearsTheProjectTheme(t *testing.T) {
 		t.Error("the mobile palette still carries the old purple")
 	}
 
-	// A project with no --theme is atlas, and atlas is not purple either.
+	// A project with no --theme gets DefaultTheme, whatever that is this
+	// release, and it is not the old purple either.
 	none := expoTailwindConfig(Options{ProjectName: "contacts"})
-	if !strings.Contains(none, themeColor("atlas", "accent", "")) {
+	if !strings.Contains(none, themeColor(DefaultTheme, "accent", "")) {
 		t.Error("an unthemed project does not get the default palette")
 	}
 }
@@ -53,8 +54,8 @@ func TestThemeVarsReadsTheSharedPalette(t *testing.T) {
 	}
 	// An unknown name falls back rather than returning nothing: a colour that
 	// is the empty string is a Tailwind build error and an invisible element.
-	if themeVars("no-such-theme")["accent"] != themeVars("atlas")["accent"] {
-		t.Error("an unknown theme does not fall back to atlas")
+	if themeVars("no-such-theme")["accent"] != themeVars(DefaultTheme)["accent"] {
+		t.Error("an unknown theme does not fall back to the default one")
 	}
 	if got := rgba("#059669", 0.1); got != "rgba(5, 150, 105, 0.1)" {
 		t.Errorf("rgba: %s", got)

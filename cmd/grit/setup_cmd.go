@@ -151,7 +151,7 @@ This command only creates new projects. Use grit upgrade for an existing one.`,
 
 	cmd.Flags().StringVar(&arch, "arch", "", "Architecture: single, double, triple, desktop, api, mobile, full")
 	cmd.Flags().StringVar(&frontend, "frontend", "", "Frontend: next (default) or tanstack (vite)")
-	cmd.Flags().StringVar(&theme, "theme", "", "Theme: atlas (default), aurora, pulse, coral, amber, sky, mono, emerald")
+	cmd.Flags().StringVar(&theme, "theme", "", "Theme: aurola (default), atlas, aurora, pulse, coral, amber, sky, mono, emerald")
 	cmd.Flags().StringVar(&db, "db", "", "Database: postgres (default), mysql, sqlite, memory")
 	cmd.Flags().StringVar(&starter, "starter", "", "Starter: blank (default) or blog")
 
