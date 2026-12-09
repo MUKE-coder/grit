@@ -2137,6 +2137,10 @@ func Models() []interface{} {
 		// screen counts. Beside ActivityLog because it answers the same kind
 		// of question about a different actor.
 		&AIUsage{},
+		// What the assistant has been told that is not in a table, and the
+		// passages search returns.
+		&KnowledgeDocument{},
+		&KnowledgeChunk{},
 		// Uploads the scanner refused or flagged. Beside ActivityLog because
 		// a threat writes to both: the row here for the queries an operator
 		// actually runs (by file hash, by client fingerprint), and a chained
@@ -8887,6 +8891,7 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	aiusage.Init(db)
 	settingsHandler := &handlers.SettingsHandler{DB: db}
 	aiUsageHandler := &handlers.AIUsageHandler{DB: db}
+	knowledgeHandler := &handlers.KnowledgeHandler{DB: db}
 	flagsEngine := flags.New(db, realtimeHub)
 	featureFlagHandler := handlers.NewFeatureFlagHandler(db, flagsEngine)
 ` + routesRealtimeHandlerNew + `
@@ -9195,6 +9200,14 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		// render its header. Writing is admin-only, with the other admin routes below.
 		protected.GET("/settings", settingsHandler.List)
 
+		// The knowledge base. Reading is open to anyone signed in, because
+		// the assistant's tools call these as the person asking: narrowing
+		// them to administrators would mean it could only answer for them.
+		// Writing is on the admin group below.
+		protected.GET("/knowledge", knowledgeHandler.List)
+		protected.GET("/knowledge/search", knowledgeHandler.Search)
+		protected.GET("/knowledge/:id", knowledgeHandler.Get)
+
 		// AI — only mounted when the module is enabled, so an app that
 		// doesn't use it exposes no AI surface at all (MODULE_AI=false).
 		if cfg.Modules.AI {
@@ -9387,18 +9400,30 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		admin.PUT("/settings", settingsHandler.Update)
 		admin.DELETE("/settings/:key", settingsHandler.Reset)
 
+		// Whether a model is configured, and on request whether it answers.
+		// Admin-only: it names the provider and the model, and the check
+		// spends a few tokens.
+		admin.GET("/ai/status", aiHandler.Status)
+		// What the assistant and the agents have been doing. Admin-only:
+		// it names who asked what and what it cost.
+		admin.GET("/ai/analytics", aiUsageHandler.Report)
+		// Writing to the knowledge base: what an agent reads as fact about
+		// this business is not something every account should be able to add
+		// to.
+		//
+		// These four are outside the MCP guard below on purpose. None of them
+		// is an MCP route: the assistant reads the knowledge base whether or
+		// not an agent is ever connected, and the analytics screen counts what
+		// the assistant did. Inside the guard, a project with AI switched on
+		// and MCP switched off got three screens whose buttons answered 404.
+		admin.POST("/knowledge", knowledgeHandler.Create)
+		admin.DELETE("/knowledge/:id", knowledgeHandler.Delete)
+
 		// What an agent could be granted, for the screen that hands one a key.
 		// Admin only: it lists every tool in the system, including the ones
 		// this caller could not use and the writes the server has switched off.
 		if mcpServer != nil {
 			admin.GET("/mcp/catalogue", mcpServer.Catalogue)
-			// Whether a model is configured, and on request whether it answers.
-			// Admin-only: it names the provider and the model, and the check
-			// spends a few tokens.
-			admin.GET("/ai/status", aiHandler.Status)
-			// What the assistant and the agents have been doing. Admin-only:
-			// it names who asked what and what it cost.
-			admin.GET("/ai/analytics", aiUsageHandler.Report)
 		}
 
 		// grit:routes:admin

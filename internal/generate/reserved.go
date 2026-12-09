@@ -57,6 +57,8 @@ var reservedModels = map[string]string{
 	"NotificationClaim": "notify.Once",
 	"ActivityLog":       "the audit log",
 	"AIUsage":           "what the assistant and connected agents did, which the AI analytics screen counts",
+	"KnowledgeDocument": "a document in the knowledge base the assistant reads",
+	"KnowledgeChunk":    "a searchable passage of a knowledge-base document",
 	"UserActivity":      "the audit log",
 	"ThreatEvent":       "the upload scanner",
 	"AccessReview":      "access reviews",

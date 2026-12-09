@@ -91,6 +91,108 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.614.0 */}
+            <div className="mb-12" id="v3.614.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.614.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A knowledge base the assistant reads</h3>
+
+                <p>
+                  Tables hold the records. Nothing in a table says that a
+                  customer is a company and never a person, or what your refund
+                  policy is after fourteen days. Somebody has to write that
+                  down, and now there is somewhere to put it: a screen under
+                  System, AI and agents, where you upload a document or paste
+                  the text.
+                </p>
+                <p>
+                  PDFs, spreadsheets, CSV, Markdown, JSON and plain text are
+                  read in the browser, so you see exactly what will be stored
+                  before you save it. A scanned PDF is pictures of words, and
+                  the screen says so rather than saving a document the
+                  assistant would read as blank. Saved text is split into
+                  overlapping passages and searched by keyword, and the same
+                  screen has a Try a question box that runs the identical
+                  search the assistant runs: if a question does not find the
+                  passage there, it will not find it in an answer either.
+                </p>
+                <p>
+                  Connected agents get two tools for it, <code>search_knowledge</code>{" "}
+                  and <code>list_knowledge</code>. Reading is open to anyone
+                  signed in; adding and removing is admin only, because what an
+                  agent reads as fact about your business is not something
+                  every account should be able to edit.
+                </p>
+
+                <h3>The AI analytics screen crashed on a quiet window</h3>
+
+                <p>
+                  The report built its lists as Go slices and left them nil
+                  when a window had no activity in it. A nil slice is JSON{" "}
+                  <code>null</code>, not an empty list, and the screen reads{" "}
+                  <code>.length</code> on every one of them. So the whole page
+                  went to its error boundary and said only that something went
+                  wrong, on exactly the installation that has nothing to show
+                  yet: every one of them, on the day somebody first opens it.
+                </p>
+                <p>
+                  The API sends empty lists now, and the screen guards anyway,
+                  because an admin can be newer than the API it talks to in the
+                  middle of an upgrade. The test asserts on the JSON rather
+                  than on the Go value, since the Go value was never the thing
+                  that was wrong.
+                </p>
+
+                <h3>get_skill cost a turn on every project that had none</h3>
+
+                <p>
+                  It was offered whether or not the project had written any
+                  skills, and a model that sees a tool calls it. On a project
+                  with an empty <code>.grit/skills</code> every task began by
+                  asking for the instructions and getting back a paragraph
+                  explaining how a team could write one. Twice, usually,
+                  because that paragraph reads like something to act on.
+                </p>
+                <p>
+                  It is offered now only where there is a skill to get, and
+                  when there is, its description names them, so a model can
+                  tell whether any of them bears on the question without
+                  spending a call to find out.
+                </p>
+
+                <h3>Four AI routes were inside the MCP guard</h3>
+
+                <p>
+                  <code>/ai/status</code>, <code>/ai/analytics</code> and the
+                  two knowledge writes were anchored on the one line every
+                  project with an MCP server has, the tool catalogue, and so
+                  ended up inside <code>if mcpServer != nil</code>. None of the
+                  four is an MCP route. A project with the assistant switched
+                  on and no agent connected got three screens that loaded,
+                  looked finished, and answered 404 on every button. Upgrading
+                  moves them out.
+                </p>
+                <p>
+                  The repair that mounts the knowledge base had a second
+                  problem of its own: its anchor string had been written
+                  through a tool that ate the escapes, so it compared against
+                  the literal text of an escape sequence rather than against
+                  two tabs. It matched nothing, warned about nothing, and the
+                  upgrade reported success. New projects had the routes and no
+                  existing project did. There is a test now that reads both
+                  sides, the anchor and the template it is supposed to occur
+                  in, rather than one test per side that both pass while the
+                  pair is broken.
+                </p>
+              </div>
+            </div>
+
             {/* v3.613.0 */}
             <div className="mb-12" id="v3.613.0">
               <div className="flex items-center gap-3 mb-4">

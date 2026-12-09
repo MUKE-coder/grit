@@ -121,38 +121,42 @@ export default function AIAnalyticsPage() {
 
       {report.data ? (
         <>
+          {/* Belt as well as braces. The API sends empty lists now, but an
+              admin can be newer than the API it talks to during an upgrade,
+              and reading .length off a null here takes the whole page to its
+              error boundary rather than showing one empty card. */}
           <Tiles report={report.data} />
           <div className="grid gap-4 lg:grid-cols-2">
             <Bars
               title="Questions by day"
-              subtitle={range(report.data.by_day)}
-              values={report.data.by_day.map((day) => day.questions)}
-              labels={report.data.by_day.map((day) => day.day)}
+              subtitle={range(report.data.by_day ?? [])}
+              values={(report.data.by_day ?? []).map((day) => day.questions)}
+              labels={(report.data.by_day ?? []).map((day) => day.day)}
             />
             {report.data.has_cost ? (
               <Bars
                 title="Spend by day"
                 subtitle="As the gateway reported it"
-                values={report.data.by_day.map((day) => day.cost_micros)}
-                labels={report.data.by_day.map((day) => day.day)}
+                values={(report.data.by_day ?? []).map((day) => day.cost_micros)}
+                labels={(report.data.by_day ?? []).map((day) => day.day)}
                 format={money}
                 accent
               />
             ) : (
               <Bars
                 title="Tool calls by day"
-                subtitle={range(report.data.by_day)}
-                values={report.data.by_day.map((day) => day.tool_calls)}
-                labels={report.data.by_day.map((day) => day.day)}
+                subtitle={range(report.data.by_day ?? [])}
+                values={(report.data.by_day ?? []).map((day) => day.tool_calls)}
+                labels={(report.data.by_day ?? []).map((day) => day.day)}
                 accent
               />
             )}
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
-            <Tools rows={report.data.tools} />
-            <People rows={report.data.people} hasCost={report.data.has_cost} />
+            <Tools rows={report.data.tools ?? []} />
+            <People rows={report.data.people ?? []} hasCost={report.data.has_cost} />
           </div>
-          {report.data.models.length > 0 ? <Models rows={report.data.models} /> : null}
+          {(report.data.models ?? []).length > 0 ? <Models rows={report.data.models} /> : null}
         </>
       ) : null}
     </div>

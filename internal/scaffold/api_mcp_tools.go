@@ -146,20 +146,73 @@ func (s *Server) allTools() []tool {
 				return s.listResources()
 			},
 		},
-		{
+	}
+
+	// get_skill exists only where there is a skill to get.
+	//
+	// It used to be offered unconditionally, and a model that sees a tool
+	// calls it: on a project with an empty .grit/skills every task began by
+	// asking for the instructions, getting back a paragraph explaining how a
+	// team could write one, and spending a turn on it. Twice, usually,
+	// because the paragraph reads like something to act on. A tool whose only
+	// possible answer is "there are none" is a tool that costs a turn and
+	// returns nothing.
+	//
+	// The names go in the description too, so a model can tell whether any
+	// of them bears on the question before spending a call to find out.
+	if names := skillNames(); len(names) > 0 {
+		tools = append(tools, tool{
 			Name: "get_skill",
-			Description: "This project's own written instructions for an agent working on it: its " +
-				"domain rules, its conventions, the things a newcomer gets wrong. Call with no " +
-				"name to list them. These are written by the team that runs this system and are " +
-				"more specific than anything you can infer from the data.",
+			Description: "This project's own written instructions for an agent working on it: " +
+				"its domain rules, its conventions, the things a newcomer gets wrong. These " +
+				"are written by the team that runs this system and are more specific than " +
+				"anything you can infer from the data. Available: " + strings.Join(names, ", ") +
+				". Call with no name to list them.",
 			Schema: objectSchema(map[string]interface{}{
-				"name": stringProp("A skill name from the list. Omit to list what exists."),
+				"name": stringProp("One of: " + strings.Join(names, ", ") + ". Omit to list them."),
 			}),
 			run: func(s *Server, _ *gin.Context, args map[string]interface{}) map[string]interface{} {
 				return s.getSkill(args)
 			},
-		},
+		})
 	}
+
+	tools = append(tools,
+		tool{
+			Name: "search_knowledge",
+			Description: "Search what this organisation has written down: policies, handbooks, " +
+				"notes, anything somebody put in the knowledge base. Keyword search, not " +
+				"semantic: ask in the words the document would use. Returns passages with " +
+				"the title they came from, so you can quote and say where it is from. Call " +
+				"this before answering anything about how this business works, what a term " +
+				"means here, or what the rule is - the tables hold the records, and this " +
+				"holds the reasons.",
+			Method:  http.MethodGet,
+			Pattern: "/api/" + apiVersion + "/knowledge/search",
+			Schema: objectSchema(map[string]interface{}{
+				"query": stringProp("What to look for, in the document's own words."),
+				"limit": intProp("How many passages. Default 6."),
+			}, "query"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				query := url.Values{}
+				query.Set("q", stringArg(args, "query", ""))
+				query.Set("limit", strconv.Itoa(intArg(args, "limit", 6)))
+				return s.proxy(c, http.MethodGet, "/api/"+apiVersion+"/knowledge/search", query, nil)
+			},
+		},
+		tool{
+			Name: "list_knowledge",
+			Description: "The documents in the knowledge base, with their titles and sizes and " +
+				"no text. Useful when a question names something that might be written down " +
+				"and search_knowledge found nothing: the titles say what exists.",
+			Method:  http.MethodGet,
+			Pattern: "/api/" + apiVersion + "/knowledge",
+			Schema:  objectSchema(map[string]interface{}{}),
+			run: func(s *Server, c *gin.Context, _ map[string]interface{}) map[string]interface{} {
+				return s.proxy(c, http.MethodGet, "/api/"+apiVersion+"/knowledge", nil, nil)
+			},
+		},
+	)
 
 	for _, entry := range Registered() {
 		for _, candidate := range resourceTools(entry) {

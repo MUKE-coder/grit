@@ -50,6 +50,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   "api-keys": "API keys",
   "ai-agents": "AI and agents",
   "ai-analytics": "AI analytics",
+  knowledge: "Knowledge",
   gdpr: "GDPR",
   sso: "SSO",
   "access-reviews": "Access reviews",

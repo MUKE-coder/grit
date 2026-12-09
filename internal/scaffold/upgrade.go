@@ -188,6 +188,9 @@ func Upgrade(uOpts UpgradeOptions) error {
 		if err := writeAIUsageFiles(root, opts); err != nil {
 			return fmt.Errorf("updating the AI usage recorder: %w", err)
 		}
+		if err := writeKnowledgeFiles(root, opts); err != nil {
+			return fmt.Errorf("updating the knowledge base: %w", err)
+		}
 		// The sagas package, for a project that predates it. Created once: it
 		// holds the developer's sagas and the generator injects into it.
 		if _, err := writeSagaRegistry(root, opts); err != nil {

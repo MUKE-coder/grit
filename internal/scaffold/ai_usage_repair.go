@@ -54,6 +54,9 @@ func repairAIUsage(root string, opts Options) error {
 		if err := repairSourceFile(root, m, models, repairAIUsageModelSource); err != nil {
 			return err
 		}
+		if err := repairSourceFile(root, m, models, repairKnowledgeModelSource); err != nil {
+			return err
+		}
 	}
 
 	routes := filepath.Join(apiRoot, "internal", "routes", "routes.go")
@@ -69,7 +72,49 @@ func repairAIUsage(root string, opts Options) error {
 	if err := repairSourceFile(root, m, routes, repairAIUsageInitSource); err != nil {
 		return err
 	}
-	return repairSourceFile(root, m, routes, repairAIAdminRoutesSource)
+	// Order matters here and only here: the guard pass takes the four routes
+	// out before the two after it put them back at the right depth, and the
+	// knowledge writes anchor on a line the AI pass guarantees.
+	if err := repairSourceFile(root, m, routes, repairAIRoutesOutOfTheGuardSource); err != nil {
+		return err
+	}
+	if err := repairSourceFile(root, m, routes, repairAIAdminRoutesSource); err != nil {
+		return err
+	}
+	if err := repairSourceFile(root, m, routes, repairKnowledgeReadsSource); err != nil {
+		return err
+	}
+	return repairSourceFile(root, m, routes, repairKnowledgeWritesSource)
+}
+
+// knowledgeModelRegistration is the pair of tables the knowledge base needs.
+const knowledgeModelRegistration = `		// What the assistant has been told that is not in a table, and the
+		// passages search returns.
+		&KnowledgeDocument{},
+		&KnowledgeChunk{},
+`
+
+// repairKnowledgeModelSource registers the knowledge tables.
+//
+// Its own pass, not a branch inside the one above: a project that got the
+// usage table on an earlier upgrade returns early there, and a gate inside a
+// repair gates everything after it.
+func repairKnowledgeModelSource(src string) (string, []string, []string) {
+	if strings.Contains(src, "&KnowledgeDocument{}") {
+		return src, nil, nil
+	}
+	if strings.Count(src, aiUsageModelAnchor) != 1 {
+		return src, nil, []string{
+			"the model list has no &ActivityLog{} line to anchor on, so the knowledge " +
+				"tables were not registered: add &KnowledgeDocument{} and &KnowledgeChunk{} " +
+				"to Models(), or the knowledge base reads tables grit migrate never created",
+		}
+	}
+	out := strings.Replace(src, aiUsageModelAnchor, aiUsageModelAnchor+knowledgeModelRegistration, 1)
+	return out, []string{
+		"the knowledge tables are in the model list, so migrate creates them and the " +
+			"assistant can be told things that are not in a table",
+	}, nil
 }
 
 func repairAIUsageModelSource(src string) (string, []string, []string) {
@@ -139,8 +184,50 @@ func repairAIAdminRoutesSource(src string) (string, []string, []string) {
 	return out, fixed, nil
 }
 
-// aiAdminRouteAnchor is a line every project with an MCP server has.
-const aiAdminRouteAnchor = "\t\t\tadmin.GET(\"/mcp/catalogue\", mcpServer.Catalogue)\n"
+// ─── Routes that are not MCP routes, in the MCP guard ───────────────────────
+//
+// v3.611.0 through v3.613.0 anchored the AI admin routes on the one line every
+// project with an MCP server has, the tool catalogue, and so wrote them inside
+// `if mcpServer != nil`. The knowledge base followed them in.
+//
+// None of the four is an MCP route. The assistant reads the knowledge base
+// whether or not an agent is ever connected, and the analytics screen counts
+// what the assistant itself did. A project with AI switched on and MCP
+// switched off got three screens that loaded, looked finished, and answered
+// 404 on every button. This pass takes them out; the two after it put them
+// back at the right depth.
+
+// aiRoutesInsideTheGuard is the block a project generated at v3.611.0 or later
+// has, comments and all. Removed whole, so no comment is orphaned.
+const aiRoutesInsideTheGuard = "\t\t\t// Whether a model is configured, and on request whether it answers.\n\t\t\t// Admin-only: it names the provider and the model, and the check\n\t\t\t// spends a few tokens.\n\t\t\tadmin.GET(\"/ai/status\", aiHandler.Status)\n\t\t\t// What the assistant and the agents have been doing. Admin-only:\n\t\t\t// it names who asked what and what it cost.\n\t\t\tadmin.GET(\"/ai/analytics\", aiUsageHandler.Report)\n"
+
+// aiRoutesAddedInsideTheGuard are the same routes as an upgrade of that era
+// inserted them: bare, because a repair writes no comments.
+var aiRoutesAddedInsideTheGuard = []string{
+	"\t\t\tadmin.GET(\"/ai/status\", aiHandler.Status)\n",
+	"\t\t\tadmin.GET(\"/ai/analytics\", aiUsageHandler.Report)\n",
+	"\t\t\tadmin.POST(\"/knowledge\", knowledgeHandler.Create)\n",
+	"\t\t\tadmin.DELETE(\"/knowledge/:id\", knowledgeHandler.Delete)\n",
+}
+
+func repairAIRoutesOutOfTheGuardSource(src string) (string, []string, []string) {
+	out := strings.Replace(src, aiRoutesInsideTheGuard, "", 1)
+	for _, line := range aiRoutesAddedInsideTheGuard {
+		out = strings.Replace(out, line, "", 1)
+	}
+	if out == src {
+		return src, nil, nil
+	}
+	return out, []string{
+		"the AI and knowledge admin routes are out of the `if mcpServer != nil` " +
+			"block they never belonged in, so they answer on a project that has " +
+			"the assistant switched on and no agent connected",
+	}, nil
+}
+
+// aiAdminRouteAnchor is the last admin route every project has had since long
+// before any of this: settings, which is not optional anywhere.
+const aiAdminRouteAnchor = "\t\tadmin.DELETE(\"/settings/:key\", settingsHandler.Reset)\n"
 
 func addAIAdminRoutes(src string) (string, []string) {
 	if !strings.Contains(src, aiAdminRouteAnchor) {
@@ -150,11 +237,11 @@ func addAIAdminRoutes(src string) (string, []string) {
 	var fixed []string
 	insert := ""
 	if !strings.Contains(src, "/ai/status") {
-		insert += "\t\t\tadmin.GET(\"/ai/status\", aiHandler.Status)\n"
+		insert += "\t\tadmin.GET(\"/ai/status\", aiHandler.Status)\n"
 		fixed = append(fixed, "the AI and agents screen can test the model, instead of answering 404")
 	}
 	if !strings.Contains(src, "/ai/analytics") {
-		insert += "\t\t\tadmin.GET(\"/ai/analytics\", aiUsageHandler.Report)\n"
+		insert += "\t\tadmin.GET(\"/ai/analytics\", aiUsageHandler.Report)\n"
 		fixed = append(fixed, "the AI analytics screen has an endpoint to read")
 	}
 	if insert == "" {
@@ -164,17 +251,89 @@ func addAIAdminRoutes(src string) (string, []string) {
 	// The handler the analytics route needs, built beside the settings
 	// handler: a one-line construction every project already has.
 	if strings.Contains(insert, "aiUsageHandler") && !strings.Contains(src, "aiUsageHandler :=") {
-		const settingsHandler = "\tsettingsHandler := &handlers.SettingsHandler{DB: db}\n"
-		if !strings.Contains(src, settingsHandler) {
+		if !strings.Contains(src, "\tsettingsHandler := &handlers.SettingsHandler{DB: db}\n") {
 			return src, []string{
 				"routes.go has no settings handler to build the AI usage handler beside, " +
 					"so the analytics route was not added: add " +
 					"aiUsageHandler := &handlers.AIUsageHandler{DB: db} and its route by hand",
 			}
 		}
-		src = strings.Replace(src, settingsHandler,
-			settingsHandler+"\taiUsageHandler := &handlers.AIUsageHandler{DB: db}\n", 1)
+		src = strings.Replace(src, "\tsettingsHandler := &handlers.SettingsHandler{DB: db}\n", "\tsettingsHandler := &handlers.SettingsHandler{DB: db}\n"+"\taiUsageHandler := &handlers.AIUsageHandler{DB: db}\n", 1)
 	}
 
 	return strings.Replace(src, aiAdminRouteAnchor, aiAdminRouteAnchor+insert, 1), fixed
+}
+
+// knowledgeSettingsAnchor and knowledgeHandlerAnchor are the two lines in a
+// generated routes.go the knowledge reads are mounted against. Package level
+// so TestEveryRoutesRepairAnchorIsInTheTemplate can read them: an anchor
+// nobody compares against the template is a repair that silently does
+// nothing.
+const knowledgeSettingsAnchor = "\t\tprotected.GET(\"/settings\", settingsHandler.List)\n"
+
+const knowledgeHandlerAnchor = "\taiUsageHandler := &handlers.AIUsageHandler{DB: db}\n"
+
+// repairKnowledgeReadsSource mounts the three read routes and builds the
+// handler.
+//
+// Gated on the List route rather than on the handler, and separate from the
+// writes below, because the two were one pass gated on the handler's name: a
+// project that had the handler and no routes returned early and got neither.
+func repairKnowledgeReadsSource(src string) (string, []string, []string) {
+	if strings.Contains(src, "knowledgeHandler.List") {
+		return src, nil, nil
+	}
+	if strings.Count(src, knowledgeSettingsAnchor) != 1 {
+		return src, nil, []string{
+			"routes.go has no /settings route to anchor on, so the knowledge base was " +
+				"not mounted: add its five routes by hand, or its screen and the " +
+				"assistant's two knowledge tools answer 404",
+		}
+	}
+	if strings.Count(src, knowledgeHandlerAnchor) != 1 {
+		return src, nil, []string{
+			"routes.go has no aiUsageHandler line to build the knowledge handler " +
+				"beside, so the knowledge base was not mounted",
+		}
+	}
+
+	reads := knowledgeSettingsAnchor +
+		"\t\tprotected.GET(\"/knowledge\", knowledgeHandler.List)\n" +
+		"\t\tprotected.GET(\"/knowledge/search\", knowledgeHandler.Search)\n" +
+		"\t\tprotected.GET(\"/knowledge/:id\", knowledgeHandler.Get)\n"
+	out := strings.Replace(src, knowledgeSettingsAnchor, reads, 1)
+	if !strings.Contains(out, "knowledgeHandler :=") {
+		out = strings.Replace(out, knowledgeHandlerAnchor, knowledgeHandlerAnchor+"\tknowledgeHandler := &handlers.KnowledgeHandler{DB: db}\n", 1)
+	}
+	return out, []string{
+		"the knowledge base is readable, so the assistant can search what it has " +
+			"been told that is not in a table",
+	}, nil
+}
+
+// knowledgeWriteAnchor is the analytics route, which the pass before this one
+// guarantees. Its own anchor rather than the settings line the AI routes use:
+// two repairs inserting either side of one marker put the file in an order
+// that depends on what the project already had.
+const knowledgeWriteAnchor = "\t\tadmin.GET(\"/ai/analytics\", aiUsageHandler.Report)\n"
+
+// repairKnowledgeWritesSource mounts the two admin routes its screen needs to
+// add and remove a document.
+func repairKnowledgeWritesSource(src string) (string, []string, []string) {
+	if strings.Contains(src, "knowledgeHandler.Create") {
+		return src, nil, nil
+	}
+	if strings.Count(src, knowledgeWriteAnchor) != 1 {
+		return src, nil, []string{
+			"the knowledge base is readable but not writable: routes.go has no " +
+				"/ai/analytics route to anchor on, so adding a document from its " +
+				"screen answers 404",
+		}
+	}
+	writes := knowledgeWriteAnchor +
+		"\t\tadmin.POST(\"/knowledge\", knowledgeHandler.Create)\n" +
+		"\t\tadmin.DELETE(\"/knowledge/:id\", knowledgeHandler.Delete)\n"
+	return strings.Replace(src, knowledgeWriteAnchor, writes, 1), []string{
+		"the knowledge base is writable, so its screen can save a document",
+	}, nil
 }

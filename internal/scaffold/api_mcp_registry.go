@@ -254,12 +254,16 @@ func (s *Server) getSkill(args map[string]interface{}) map[string]interface{} {
 	return text(string(body), false)
 }
 
-func listSkills() string {
+// skillNames is what .grit/skills holds, sorted, empty when it holds nothing.
+//
+// allTools calls this on every tools/list and offers get_skill only when the
+// answer is not empty. Read each time rather than cached at boot, so a skill
+// added while the server runs is picked up on the next listing: an agent
+// reconnects far more often than an API restarts.
+func skillNames() []string {
 	entries, err := os.ReadDir(skillRoot)
 	if err != nil {
-		return "This project ships no skills. A team can add one by writing " +
-			".grit/skills/<name>.md: the domain rules an agent cannot infer from the data, " +
-			"such as which status means a sale is final, or what must never be deleted."
+		return nil
 	}
 
 	var names []string
@@ -269,10 +273,18 @@ func listSkills() string {
 		}
 		names = append(names, strings.TrimSuffix(entry.Name(), ".md"))
 	}
-	if len(names) == 0 {
-		return "This project ships no skills yet."
-	}
 	sort.Strings(names)
+	return names
+}
+
+func listSkills() string {
+	names := skillNames()
+	if len(names) == 0 {
+		// Unreachable through get_skill, which is not offered at all when this
+		// is empty. Kept short and factual for the case where the last skill
+		// file is deleted between a tools/list and the tools/call that follows.
+		return "This project has no skills."
+	}
 	return "Skills this project ships:\n\n- " + strings.Join(names, "\n- ") +
 		"\n\nCall get_skill with one of these names to read it."
 }

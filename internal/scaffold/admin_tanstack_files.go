@@ -414,8 +414,9 @@ func adminTanStackFileMap(root string, opts Options) map[string]string {
 		// onto TanStack Router so the shared admin components run under Vite (#69).
 		filepath.Join(adminRoot, "src", "lib", "next-compat.tsx"): adminNextCompatShim(),
 		// Lib modules imported by reused table/form components.
-		filepath.Join(adminRoot, "src", "lib", "excel-utils.ts"):  adminExcelUtils(),
-		filepath.Join(adminRoot, "src", "lib", "file-accepts.ts"): adminFileAcceptsLib(),
+		filepath.Join(adminRoot, "src", "lib", "read-document.ts"): nextToTanStack(adminReadDocument()),
+		filepath.Join(adminRoot, "src", "lib", "excel-utils.ts"):   adminExcelUtils(),
+		filepath.Join(adminRoot, "src", "lib", "file-accepts.ts"):  adminFileAcceptsLib(),
 
 		// Hooks (same as Next.js versions)
 		filepath.Join(adminRoot, "src", "hooks", "use-auth.ts"):                       adminTanStackUseAuth(),
@@ -503,6 +504,7 @@ func adminTanStackFileMap(root string, opts Options) map[string]string {
 		// leaving them out of this tree breaks the Vite build rather than
 		// quietly dropping a feature.
 		filepath.Join(adminRoot, "src", "components", "ai", "AskLauncher.tsx"):      nextToTanStack(adminAskLauncher()),
+		filepath.Join(adminRoot, "src", "pages", "system", "knowledge.tsx"):         nextToTanStack(adminKnowledgePage()),
 		filepath.Join(adminRoot, "src", "pages", "system", "ai-analytics.tsx"):      nextToTanStack(adminAIAnalyticsPage()),
 		filepath.Join(adminRoot, "src", "components", "ai", "AskComposer.tsx"):      nextToTanStack(adminAskComposer()),
 		filepath.Join(adminRoot, "src", "components", "ai", "AskPanel.tsx"):         nextToTanStack(adminAskPanel()),
@@ -656,6 +658,7 @@ func adminTanStackPackageJSON(opts Options) string {
     "recharts": "^2.15.0",
     "sonner": "^1.3.0",
     "tailwind-merge": "^2.6.0",
+    "pdfjs-dist": "4.10.38",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "`+zodVersion+`",
     "@repo/shared": "workspace:*",

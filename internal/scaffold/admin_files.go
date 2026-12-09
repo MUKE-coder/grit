@@ -325,6 +325,7 @@ func adminFileMap(root string, opts Options) map[string]string {
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "audit", "page.tsx"):          adminAuditPage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "threats", "page.tsx"):        adminThreatsPage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "api-keys", "page.tsx"):       adminAPIKeysPage(),
+		filepath.Join(adminRoot, "app", "(dashboard)", "system", "knowledge", "page.tsx"):      adminKnowledgePage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "ai-analytics", "page.tsx"):   adminAIAnalyticsPage(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "ai-agents", "page.tsx"):      adminAIAgentsPage(),
 		// Ask: the same tools the MCP server offers, driven by somebody typing a
@@ -371,7 +372,8 @@ func adminFileMap(root string, opts Options) map[string]string {
 		filepath.Join(adminRoot, "lib", "file-accepts.ts"):      adminFileAcceptsLib(),
 		// v3.31.35 — SheetJS-backed Excel/CSV/JSON helpers used by the
 		// export menu and import modal on every resource list page.
-		filepath.Join(adminRoot, "lib", "excel-utils.ts"): adminExcelUtils(),
+		filepath.Join(adminRoot, "lib", "read-document.ts"): adminReadDocument(),
+		filepath.Join(adminRoot, "lib", "excel-utils.ts"):   adminExcelUtils(),
 
 		// Shared components
 		filepath.Join(adminRoot, "components", "shared", "providers.tsx"): adminProviders(),
@@ -615,6 +617,7 @@ func adminPackageJSON(opts Options) string {
     "sonner": "^1.3.0",
     "tailwind-merge": "^2.2.0",
     "tw-animate-css": "^1.4.0",
+    "pdfjs-dist": "4.10.38",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "@react-pdf/renderer": "^4.1.5",
     "zod": "`+zodVersion+`",

@@ -197,6 +197,23 @@ func Build(db *gorm.DB, w Window) (Report, error) {
 	report.ByDay = byDay(db, w)
 	report.People = byPerson(db, w)
 	report.Models = byModel(asks)
+
+	// Empty, never nil. A nil slice marshals to JSON null, and the screen
+	// reads rows.length on every one of these: a window with no activity in
+	// it crashed the whole page to its error boundary, which is the state a
+	// new installation is in on the day somebody first opens the screen.
+	if report.ByDay == nil {
+		report.ByDay = []Day{}
+	}
+	if report.Tools == nil {
+		report.Tools = []ToolRow{}
+	}
+	if report.People == nil {
+		report.People = []PersonRow{}
+	}
+	if report.Models == nil {
+		report.Models = []ModelRow{}
+	}
 	return report, nil
 }
 
@@ -426,6 +443,8 @@ func apiAIUsageTestGo() string {
 	return `package aiusage
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -521,6 +540,28 @@ func TestAnEmptyWindowStillHasItsDays(t *testing.T) {
 	}
 	if report.HasCost {
 		t.Error("has_cost is true with no rows, so the screen would show a spend of zero as though it were measured")
+	}
+}
+
+// The shape on the wire, not the shape in Go: the screen reads rows.length on
+// every one of these lists, and a nil slice marshals to null rather than to
+// an empty list. That crashed the whole page to its error boundary on any
+// installation nobody had asked a question on yet, which is every one of them
+// on the day the screen is first opened.
+func TestAnEmptyWindowSendsEmptyListsNotNull(t *testing.T) {
+	report, err := Build(memoryDB(t), NewWindow(7))
+	if err != nil {
+		t.Fatalf("building: %v", err)
+	}
+	encoded, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("encoding: %v", err)
+	}
+	body := string(encoded)
+	for _, key := range []string{"by_day", "tools", "people", "models"} {
+		if strings.Contains(body, "\""+key+"\":null") {
+			t.Errorf("%s is null in the JSON, want []: the screen reads its length and throws", key)
+		}
 	}
 }
 `
