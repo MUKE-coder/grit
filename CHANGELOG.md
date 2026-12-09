@@ -23,6 +23,15 @@ Also worth knowing:
 ---
 
 
+## v3.617.1 - December 9, 2026
+
+### The release that v3.617.0 should have been
+
+A test in `internal/setup` carried its own copy of the default theme name, so changing the default broke it and the release build failed. The local run before the tag did not catch it: that package had not changed, so its result came from the test cache, and a cached pass is what a pass looks like. It asserts against `scaffold.DefaultTheme` now rather than a second copy of the string, and the check before a release runs with `-count=1`.
+
+Nothing else changed. v3.617.0 has no binaries; this is the same release with a green build.
+
+
 ## v3.617.0 - December 9, 2026
 
 ### Aurola, and it is the default

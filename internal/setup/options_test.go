@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/MUKE-coder/grit/v3/internal/scaffold"
 )
 
 func TestNormalizeDefaults(t *testing.T) {
@@ -27,13 +29,14 @@ func TestNormalizeDefaults(t *testing.T) {
 	want := map[string]string{
 		"architecture": "triple",
 		"frontend":     "next",
-		"theme":        "atlas",
-		"db":           "postgres",
-		"starter":      "blank",
-		"redis":        "local",
-		"storage":      "minio",
-		"mail":         "mailhog",
-		"mail from":    "noreply@my-app.dev",
+		// Whatever the default is this release, not a second copy of it here.
+		"theme":     scaffold.DefaultTheme,
+		"db":        "postgres",
+		"starter":   "blank",
+		"redis":     "local",
+		"storage":   "minio",
+		"mail":      "mailhog",
+		"mail from": "noreply@my-app.dev",
 	}
 	for name, got := range checks {
 		if got != want[name] {

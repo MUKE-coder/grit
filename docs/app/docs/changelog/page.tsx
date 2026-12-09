@@ -91,6 +91,36 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.617.1 */}
+            <div className="mb-12" id="v3.617.1">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.617.1
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>The release that v3.617.0 should have been</h3>
+
+                <p>
+                  A test in <code>internal/setup</code> carried its own copy of
+                  the default theme name, so changing the default broke it and
+                  the release build failed. The local run before the tag did
+                  not catch it: that package had not changed, so its result
+                  came from the test cache, and a cached pass is what a pass
+                  looks like. It asserts against{' '}
+                  <code>scaffold.DefaultTheme</code> now rather than a second
+                  copy of the string, and the check before a release runs with{' '}
+                  <code>-count=1</code>.
+                </p>
+                <p>
+                  Nothing else changed. v3.617.0 has no binaries; this is the
+                  same release with a green build.
+                </p>
+              </div>
+            </div>
+
             {/* v3.617.0 */}
             <div className="mb-12" id="v3.617.0">
               <div className="flex items-center gap-3 mb-4">
