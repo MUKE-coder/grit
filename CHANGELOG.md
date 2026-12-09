@@ -23,6 +23,27 @@ Also worth knowing:
 ---
 
 
+## v3.611.0 - December 9, 2026
+
+### Every tool you called from the Ask panel ran signed out
+
+An internal tool call inherited `Authorization` and{" "} `X-API-Key`, which is how an agent arrives, and not the session cookie, which is how a person does. So every tool somebody called from the panel ran as nobody and came back{" "} *Authentication required*.
+
+It looked like it worked. The first thing anyone tries is a read, the read everybody tries first is the blog list, and that route is public. The writes failed, and the model summarised them as successes. The cookie and its CSRF token travel inward now, so a tool is exactly as entitled as the request that asked for it.
+
+### A composer, and work you can watch
+
+The question box grows with the text and holds its own controls: attach a file, dictate, send.{" "} `POST /api/v1/ai/ask/stream` reports each tool call as it finishes, so a twenty-step job shows what it is doing rather than nothing for a minute. A minute of nothing is a reload, and a reload starts the whole job again against an application that may have written half of it.
+
+A run of the same tool collapses to one line:{" "} *create_blog, 10 times*, opened when it matters. A refusal now says what the API said, rather than &ldquo;could not run&rdquo;: the one place that knew the server was read-only was the place hiding it, while the model's sentence claimed ten records had been created.{" "} `describe_` renders as a field list instead of forty lines of JSON.
+
+### Bring a spreadsheet
+
+Attach an .xlsx, .csv or text file and ask about it. The file is read in the browser by the reader the import screen already uses, so there is no upload, no temporary storage and no new dependency, and you can see what was read before it is sent. Rows arrive as rows: a model told it is seeing 50 of 2,000 asks what to do about the rest, and one shown 50 reports 50.
+
+The microphone dictates where the browser supports it, which is Chrome and Edge today. Absent elsewhere rather than present and dead.
+
+
 ## v3.610.0 - December 9, 2026
 
 ### Three gateways, and an assistant that finishes the job

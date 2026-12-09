@@ -503,6 +503,7 @@ func adminTanStackFileMap(root string, opts Options) map[string]string {
 		// leaving them out of this tree breaks the Vite build rather than
 		// quietly dropping a feature.
 		filepath.Join(adminRoot, "src", "components", "ai", "AskLauncher.tsx"):      nextToTanStack(adminAskLauncher()),
+		filepath.Join(adminRoot, "src", "components", "ai", "AskComposer.tsx"):      nextToTanStack(adminAskComposer()),
 		filepath.Join(adminRoot, "src", "components", "ai", "AskPanel.tsx"):         nextToTanStack(adminAskPanel()),
 		filepath.Join(adminRoot, "src", "components", "ai", "ToolOutput.tsx"):       nextToTanStack(adminToolOutput()),
 		filepath.Join(adminRoot, "src", "hooks", "use-system-health.ts"):            nextToTanStack(adminUseSystemHealth()),

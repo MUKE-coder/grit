@@ -329,6 +329,7 @@ func adminFileMap(root string, opts Options) map[string]string {
 		// Ask: the same tools the MCP server offers, driven by somebody typing a
 		// question instead of by an agent.
 		filepath.Join(adminRoot, "components", "ai", "AskLauncher.tsx"):             adminAskLauncher(),
+		filepath.Join(adminRoot, "components", "ai", "AskComposer.tsx"):             adminAskComposer(),
 		filepath.Join(adminRoot, "components", "ai", "AskPanel.tsx"):                adminAskPanel(),
 		filepath.Join(adminRoot, "components", "ai", "ToolOutput.tsx"):              adminToolOutput(),
 		filepath.Join(adminRoot, "app", "(dashboard)", "system", "sso", "page.tsx"): adminSSOPage(),
@@ -1620,7 +1621,7 @@ import { setAdminSession, clearAdminSession } from "@/lib/admin-session";
 // key are in lib/api-core.ts, whose copy in the web app is the same file. What
 // is left here is what only the admin needs: the public-IP hint and the
 // 401-refresh retry.
-export { API_URL, API_VERSION, apiUrl, versionedPath } from "@/lib/api-core";
+export { API_URL, API_VERSION, apiUrl, csrfToken, versionedPath } from "@/lib/api-core";
 
 // Auth storage policy (Grit 3.27+):
 //   - The API issues HttpOnly grit_access + grit_refresh cookies on

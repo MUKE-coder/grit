@@ -26,6 +26,59 @@ const loadXLSX = () => import("xlsx");
 import type { ColumnDefinition, FieldDefinition, ResourceDefinition } from "@/lib/resource";
 import { apiClient } from "@/lib/api-client";
 
+// ─── Reading a file nobody has mapped yet ────────────────────────────
+
+export interface SheetPreview {
+  /** Header row, in the order the file has it. */
+  headers: string[];
+  /** The rows read, each as a line of tab-separated values. */
+  lines: string[];
+  /** How many data rows the file holds, including the ones left out. */
+  total: number;
+  truncated: boolean;
+}
+
+/**
+ * readSheetPreview reads any spreadsheet or CSV into plain lines.
+ *
+ * parseImportFile below needs a ResourceDefinition, because the import screen
+ * knows which resource the file is for. The assistant does not: somebody drags
+ * a file in and says what to do with it afterwards, so this reads the file as
+ * it is and lets the model decide what the columns mean.
+ *
+ * Tab-separated rather than JSON per row, because the same hundred rows cost
+ * about a third of the tokens and a model reads a table perfectly well.
+ */
+export async function readSheetPreview(file: File, maxRows = 50): Promise<SheetPreview> {
+  const [buf, XLSX] = await Promise.all([file.arrayBuffer(), loadXLSX()]);
+  const wb = XLSX.read(buf, { type: "array", cellDates: true });
+  const sheetName = wb.SheetNames[0];
+  if (!sheetName) {
+    return { headers: [], lines: [], total: 0, truncated: false };
+  }
+
+  const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], {
+    header: 1,
+    raw: false,
+    defval: "",
+    blankrows: false,
+  });
+  if (grid.length === 0) {
+    return { headers: [], lines: [], total: 0, truncated: false };
+  }
+
+  const headers = (grid[0] as unknown[]).map((cell) => String(cell ?? "").trim());
+  const body = grid.slice(1);
+  const shown = body.slice(0, maxRows);
+
+  return {
+    headers,
+    lines: shown.map((row) => (row as unknown[]).map((cell) => String(cell ?? "").trim()).join("\t")),
+    total: body.length,
+    truncated: body.length > shown.length,
+  };
+}
+
 // ─── Export ──────────────────────────────────────────────────────────
 
 export type ExportFormat = "csv" | "json" | "xlsx";

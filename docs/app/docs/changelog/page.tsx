@@ -91,6 +91,74 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.611.0 */}
+            <div className="mb-12" id="v3.611.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.611.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 9, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Every tool you called from the Ask panel ran signed out</h3>
+
+                <p>
+                  An internal tool call inherited <code>Authorization</code> and{" "}
+                  <code>X-API-Key</code>, which is how an agent arrives, and not
+                  the session cookie, which is how a person does. So every tool
+                  somebody called from the panel ran as nobody and came back{" "}
+                  <em>Authentication required</em>.
+                </p>
+                <p>
+                  It looked like it worked. The first thing anyone tries is a
+                  read, the read everybody tries first is the blog list, and
+                  that route is public. The writes failed, and the model
+                  summarised them as successes. The cookie and its CSRF token
+                  travel inward now, so a tool is exactly as entitled as the
+                  request that asked for it.
+                </p>
+
+                <h3>A composer, and work you can watch</h3>
+
+                <p>
+                  The question box grows with the text and holds its own
+                  controls: attach a file, dictate, send.{" "}
+                  <code>POST /api/v1/ai/ask/stream</code> reports each tool call
+                  as it finishes, so a twenty-step job shows what it is doing
+                  rather than nothing for a minute. A minute of nothing is a
+                  reload, and a reload starts the whole job again against an
+                  application that may have written half of it.
+                </p>
+                <p>
+                  A run of the same tool collapses to one line:{" "}
+                  <em>create_blog, 10 times</em>, opened when it matters. A
+                  refusal now says what the API said, rather than &ldquo;could
+                  not run&rdquo;: the one place that knew the server was
+                  read-only was the place hiding it, while the model&apos;s
+                  sentence claimed ten records had been created.{" "}
+                  <code>describe_</code> renders as a field list instead of
+                  forty lines of JSON.
+                </p>
+
+                <h3>Bring a spreadsheet</h3>
+
+                <p>
+                  Attach an .xlsx, .csv or text file and ask about it. The file
+                  is read in the browser by the reader the import screen already
+                  uses, so there is no upload, no temporary storage and no new
+                  dependency, and you can see what was read before it is sent.
+                  Rows arrive as rows: a model told it is seeing 50 of 2,000
+                  asks what to do about the rest, and one shown 50 reports 50.
+                </p>
+                <p>
+                  The microphone dictates where the browser supports it, which
+                  is Chrome and Edge today. Absent elsewhere rather than present
+                  and dead.
+                </p>
+              </div>
+            </div>
+
             {/* v3.610.0 breaking */}
             <div className="mb-12" id="v3.610.0">
               <div className="flex items-center gap-3 mb-4">

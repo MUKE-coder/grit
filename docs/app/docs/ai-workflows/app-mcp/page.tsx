@@ -220,11 +220,30 @@ delete_invoice      DELETE /api/v1/invoices/:id    (write)`}
           stays confidential, because the refusal comes from the same middleware either way.
         </p>
 
+        <h2>Bringing a file into the conversation</h2>
+        <p>
+          The composer takes an <code>.xlsx</code>, <code>.csv</code> or text file. It is read in
+          the browser by the same reader the import screen uses, so nothing is uploaded and
+          nothing is stored: the question carries what the file says, and you can see what was
+          read before you send it. A spreadsheet arrives as rows with its header, up to the first
+          fifty, and the model is told how many rows the file actually has so that it asks about
+          the rest rather than quietly reporting fifty.
+        </p>
+        <p>
+          The microphone dictates, where the browser has the Web Speech API: Chrome and Edge
+          today. It is absent elsewhere rather than present and dead.
+        </p>
+        <p>
+          For a few hundred rows, ask the assistant. For a real import, the resource&apos;s own
+          import screen is better: it maps columns, validates every row before writing any of
+          them, and runs in the background.
+        </p>
+
         <h2>What is not here yet</h2>
         <p>
-          Charts in the Ask panel, importing a file through it, and uploading a knowledge base for
-          it to read. The tools today are the CRUD routes and your resources&apos; own; an
-          aggregation tool is what charts need first, and it is the next piece.
+          Charts in the Ask panel, and uploading a knowledge base for it to read. The tools today
+          are the CRUD routes and your resources&apos; own; an aggregation tool is what charts
+          need first, and it is the next piece.
         </p>
       </div>
 

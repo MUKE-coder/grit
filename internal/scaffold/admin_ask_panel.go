@@ -23,11 +23,11 @@ func adminAskPanel() string {
 	return `"use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { AlertTriangle, Loader2, Send, Sparkles, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { AlertTriangle, Check, Loader2, Sparkles, X } from "lucide-react";
 
-import { apiClient } from "@/lib/api-client";
-import { Button } from "@/components/ui/button";
+import { apiUrl, csrfToken } from "@/lib/api-client";
+import { AskComposer, type Attachment } from "./AskComposer";
 import { ToolOutput } from "./ToolOutput";
 
 interface Step {
@@ -47,6 +47,11 @@ interface Answer {
 
 interface Exchange {
   question: string;
+  attachments: Attachment[];
+  // Filled as the work happens, so a long job is visible while it runs
+  // rather than only once it is over.
+  steps: Step[];
+  running: boolean;
   answer?: Answer;
   error?: string;
 }
@@ -62,28 +67,128 @@ const EXAMPLES = [
   "Which records were created today?",
 ];
 
+// ---------------------------------------------------------------------------
+// Reading the answer as it arrives
+// ---------------------------------------------------------------------------
+
+// ask streams one question and reports each step on the way.
+//
+// fetch rather than EventSource, which cannot carry a body: the question, the
+// conversation so far and any attached file all go up in the request. The
+// events come back in the same shape either way.
+async function ask(
+  body: unknown,
+  onStep: (step: Step) => void,
+  signal: AbortSignal,
+): Promise<Answer> {
+  const response = await fetch(apiUrl("/api/ai/ask/stream"), {
+    method: "POST",
+    credentials: "include",
+    signal,
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRF-Token": csrfToken(),
+    },
+    body: JSON.stringify(body),
+  });
+
+  // A refusal arrives as ordinary JSON, because it happens before the first
+  // event is written.
+  if (!response.ok || !response.body) {
+    let message = "The assistant could not be reached. Nothing was changed.";
+    try {
+      const failure = await response.json();
+      message = failure?.error?.message ?? message;
+    } catch {
+      // Not JSON, so the sentence above is the best there is.
+    }
+    throw new Error(message);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let answer: Answer | null = null;
+  let failure = "";
+
+  // One event per blank-line-separated block, which is the wire format rather
+  // than a convention: splitting on single newlines breaks any payload that
+  // contains one.
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true });
+
+    let split = buffer.indexOf("\n\n");
+    while (split !== -1) {
+      const block = buffer.slice(0, split);
+      buffer = buffer.slice(split + 2);
+      split = buffer.indexOf("\n\n");
+
+      let name = "message";
+      const data: string[] = [];
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:")) {
+          name = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          data.push(line.slice(5).trim());
+        }
+      }
+      if (data.length === 0) {
+        continue;
+      }
+
+      let payload: unknown;
+      try {
+        payload = JSON.parse(data.join("\n"));
+      } catch {
+        continue;
+      }
+
+      if (name === "step") {
+        onStep(payload as Step);
+      } else if (name === "answer") {
+        answer = payload as Answer;
+      } else if (name === "error") {
+        failure = (payload as { message?: string }).message ?? "The assistant stopped.";
+      }
+    }
+  }
+
+  if (failure) {
+    throw new Error(failure);
+  }
+  if (!answer) {
+    // The stream ended without either event, which is a dropped connection
+    // rather than a refusal: whatever the tools already did has been done.
+    throw new Error("The answer did not arrive. Anything the tools already did has been done.");
+  }
+  return answer;
+}
+
+// ---------------------------------------------------------------------------
+// The panel
+// ---------------------------------------------------------------------------
+
 export function AskPanel({ onClose, writes }: { onClose: () => void; writes: boolean }) {
-  const [question, setQuestion] = useState("");
   const [thread, setThread] = useState<Exchange[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [seed, setSeed] = useState("");
+
   const endRef = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const box = useRef<HTMLTextAreaElement>(null);
-
-  const ask = useMutation({
-    mutationFn: async (text: string) => {
-      const { data } = await apiClient.post("/api/ai/ask", { question: text });
-      return data.data as Answer;
-    },
-  });
+  const running = useRef<AbortController | null>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [thread, ask.isPending]);
+  }, [thread, busy]);
 
-  // Focus starts in the box, which is the only thing anybody opened this to
-  // do. Without it the first keystroke goes to the page behind the scrim.
+  // A question in flight belongs to this panel. Closing it stops the stream;
+  // the tools that already ran have already run, which the message says.
   useEffect(() => {
-    box.current?.focus();
+    return () => running.current?.abort();
   }, []);
 
   // Tab stays inside, which is what aria-modal promises and what a scrim
@@ -113,19 +218,37 @@ export function AskPanel({ onClose, writes }: { onClose: () => void; writes: boo
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const send = () => {
-    const text = question.trim();
-    if (text === "" || ask.isPending) {
-      return;
+  const send = async (question: string, attachments: Attachment[]) => {
+    setThread((current) => [...current, { question, attachments, steps: [], running: true }]);
+    setBusy(true);
+
+    const controller = new AbortController();
+    running.current = controller;
+
+    const patchLast = (patch: (exchange: Exchange) => Exchange) =>
+      setThread((current) => {
+        if (current.length === 0) {
+          return current;
+        }
+        const next = current.slice();
+        next[next.length - 1] = patch(next[next.length - 1]);
+        return next;
+      });
+
+    try {
+      const answer = await ask(
+        { question, attachments },
+        (step) => patchLast((exchange) => ({ ...exchange, steps: [...exchange.steps, step] })),
+        controller.signal,
+      );
+      patchLast((exchange) => ({ ...exchange, answer, steps: answer.steps, running: false }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "The assistant stopped.";
+      patchLast((exchange) => ({ ...exchange, error: message, running: false }));
+    } finally {
+      running.current = null;
+      setBusy(false);
     }
-    setQuestion("");
-    setThread((current) => [...current, { question: text }]);
-    ask.mutate(text, {
-      onSuccess: (answer) =>
-        setThread((current) => replaceLast(current, { answer })),
-      onError: (err: unknown) =>
-        setThread((current) => replaceLast(current, { error: messageFor(err) })),
-    });
   };
 
   return (
@@ -153,104 +276,57 @@ export function AskPanel({ onClose, writes }: { onClose: () => void; writes: boo
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
         {thread.length === 0 ? (
-          <div className="pt-8 text-center">
-            <Sparkles className="mx-auto h-8 w-8 text-text-muted" aria-hidden="true" />
-            <p className="mt-3 text-sm font-medium text-foreground">Ask about your data</p>
-            <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-text-secondary">
-              Answers come from this application, not from the model{"'"}s memory,
-              and only from what you are allowed to see.
-            </p>
-            {/* What it may do, said before somebody asks it to do the other
-                thing. Reading this after a refusal is reading it too late. */}
-            <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-text-muted">
-              {writes
-                ? "It can change things here, and will say what it is about to change before it does."
-                : "It can read. It cannot change anything."}
-            </p>
-            <div className="mt-5 space-y-2">
-              {EXAMPLES.map((example) => (
-                <button
-                  key={example}
-                  type="button"
-                  onClick={() => setQuestion(example)}
-                  className="block w-full rounded-lg border border-border px-3 py-2 text-left text-sm text-text-secondary transition-colors hover:border-accent/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                >
-                  {example}
-                </button>
-              ))}
-            </div>
-          </div>
+          <Empty writes={writes} onPick={setSeed} />
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-7">
             {thread.map((exchange, index) => (
               <ExchangeView key={index} exchange={exchange} />
             ))}
-            {ask.isPending ? <Thinking /> : null}
           </div>
         )}
         <div ref={endRef} />
       </div>
 
-      <div className="shrink-0 border-t border-border p-4">
-        <div className="flex items-end gap-2">
-          <textarea
-            ref={box}
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                send();
-              }
-            }}
-            rows={1}
-            aria-label="Your question"
-            placeholder="Ask a question"
-            className="max-h-32 min-h-[2.5rem] flex-1 resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
-          />
-          {/* The shared primitive, so a button swap reaches this one too,
-              and so busy is handled the way the rest of the panel's buttons
-              handle it: colour kept, spinner swapped in, still focusable. */}
-          <Button
-            size="icon"
-            onClick={send}
-            loading={ask.isPending}
-            disabled={question.trim() === ""}
-            aria-label="Send"
-          >
-            <Send className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
+      <AskComposer busy={busy} onSend={send} seed={seed} onSeedUsed={() => setSeed("")} />
     </aside>
   );
 }
 
-function replaceLast(thread: Exchange[], patch: Partial<Exchange>): Exchange[] {
-  if (thread.length === 0) {
-    return thread;
-  }
-  const next = thread.slice();
-  next[next.length - 1] = { ...next[next.length - 1], ...patch };
-  return next;
-}
-
-function messageFor(err: unknown): string {
-  const typed = err as { response?: { data?: { error?: { message?: string } } } };
+function Empty({ writes, onPick }: { writes: boolean; onPick: (question: string) => void }) {
   return (
-    typed.response?.data?.error?.message ??
-    "The assistant could not be reached. Nothing was changed."
+    <div className="pt-8 text-center">
+      <Sparkles className="mx-auto h-8 w-8 text-text-muted" aria-hidden="true" />
+      <p className="mt-3 text-sm font-medium text-foreground">Ask about your data</p>
+      <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-text-secondary">
+        Answers come from this application, not from the model{"'"}s memory, and
+        only from what you are allowed to see.
+      </p>
+      {/* What it may do, said before somebody asks it to do the other thing.
+          Reading this after a refusal is reading it too late. */}
+      <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-text-muted">
+        {writes
+          ? "It can change things here, and will say what it is about to change before it does."
+          : "It can read. It cannot change anything."}
+      </p>
+      <div className="mt-5 space-y-2">
+        {EXAMPLES.map((example) => (
+          <button
+            key={example}
+            type="button"
+            onClick={() => onPick(example)}
+            className="block w-full rounded-lg border border-border px-3 py-2 text-left text-sm text-text-secondary transition-colors hover:border-accent/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          >
+            {example}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
-function Thinking() {
-  return (
-    <p className="flex items-center gap-2 text-sm text-text-secondary">
-      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-      Reading your data
-    </p>
-  );
-}
+// ---------------------------------------------------------------------------
+// One question and its answer
+// ---------------------------------------------------------------------------
 
 function ExchangeView({ exchange }: { exchange: Exchange }) {
   return (
@@ -259,45 +335,188 @@ function ExchangeView({ exchange }: { exchange: Exchange }) {
         {exchange.question}
       </p>
 
+      {exchange.attachments.length > 0 ? (
+        <p className="ml-auto w-fit text-xs text-text-muted">
+          {exchange.attachments.map((file) => file.name).join(", ")}
+        </p>
+      ) : null}
+
+      {exchange.running ? <Progress steps={exchange.steps} /> : null}
+
+      {!exchange.running && exchange.steps.length > 0
+        ? groupSteps(exchange.steps).map((group, index) =>
+            group.steps.length === 1 ? (
+              <ToolOutput
+                key={index}
+                tool={group.tool}
+                output={group.steps[0].output}
+                failed={group.steps[0].failed}
+              />
+            ) : (
+              <Repeated key={index} tool={group.tool} steps={group.steps} />
+            ),
+          )
+        : null}
+
       {exchange.error ? (
         // Not red. A model that could not be reached is not the person's
         // mistake, and an alarm colour makes them think they broke something.
         <p className="text-sm leading-relaxed text-text-secondary">{exchange.error}</p>
       ) : null}
 
-      {exchange.answer ? (
-        <>
-          {exchange.answer.steps.map((step, index) => (
-            <ToolOutput key={index} tool={step.tool} output={step.output} failed={step.failed} />
-          ))}
-          {exchange.answer.text ? (
-            <p className="text-sm leading-relaxed text-foreground">{exchange.answer.text}</p>
-          ) : null}
-          {/* Above the model's sentence in importance, because the sentence
-              can be wrong about this and the count cannot. Asked to create ten
-              records against an endpoint that answered 404 ten times, a model
-              will tell you it created ten records. */}
-          {exchange.answer.refused > 0 ? (
-            <p className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-sm leading-relaxed text-text-secondary">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
-              <span>
-                {exchange.answer.refused === 1
-                  ? "One action was refused, so this answer may describe work that did not happen."
-                  : exchange.answer.refused +
-                    " actions were refused, so this answer may describe work that did not happen."}
-              </span>
-            </p>
-          ) : null}
-          {exchange.answer.truncated ? (
-            <p className="text-xs leading-relaxed text-text-muted">
-              It stopped after several steps, so this may be part of an answer.
-              Try asking for one thing at a time.
-            </p>
-          ) : null}
-        </>
+      {exchange.answer?.text ? (
+        <p className="text-sm leading-relaxed text-foreground">{exchange.answer.text}</p>
+      ) : null}
+
+      {/* Above the model's sentence in importance, because the sentence can be
+          wrong about this and the count cannot. Asked to create ten records
+          against an endpoint that answered 404 ten times, a model will tell
+          you it created ten records. */}
+      {exchange.answer && exchange.answer.refused > 0 ? (
+        <p className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-sm leading-relaxed text-text-secondary">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+          <span>
+            {exchange.answer.refused === 1
+              ? "One action was refused, so this answer may describe work that did not happen."
+              : exchange.answer.refused +
+                " actions were refused, so this answer may describe work that did not happen."}
+          </span>
+        </p>
+      ) : null}
+
+      {exchange.answer?.truncated ? (
+        <p className="text-xs leading-relaxed text-text-muted">
+          It stopped after the step limit, so this may be part of an answer. Try
+          asking for one thing at a time.
+        </p>
       ) : null}
     </div>
   );
+}
+
+// Progress is what there is to see while the work is happening.
+//
+// A line per step, the newest one spinning. The alternative is a single
+// spinner for a minute, which tells somebody nothing except that they should
+// probably reload, and reloading starts the whole job again.
+function Progress({ steps }: { steps: Step[] }) {
+  const recent = steps.slice(-5);
+  return (
+    <ul className="space-y-1.5">
+      {recent.map((step, index) => (
+        <li key={index} className="flex items-center gap-2 text-sm text-text-secondary">
+          {step.failed ? (
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+          ) : (
+            <Check className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
+          )}
+          <span>{phrase(step.tool)}</span>
+        </li>
+      ))}
+      <li className="flex items-center gap-2 text-sm text-text-secondary" aria-live="polite">
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+        <span>{steps.length === 0 ? "Reading your data" : "Working"}</span>
+      </li>
+    </ul>
+  );
+}
+
+// Repeated collapses a run of the same tool.
+//
+// Ten create calls are ten cards, which buries the answer under the work. One
+// line says what happened, and the detail is a disclosure away for the times
+// it matters.
+function Repeated({ tool, steps }: { tool: string; steps: Step[] }) {
+  const [open, setOpen] = useState(false);
+  const refused = steps.filter((step) => step.failed).length;
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-border bg-bg-secondary">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+      >
+        <span className="flex items-center gap-2 text-sm text-foreground">
+          {refused > 0 ? (
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+          ) : (
+            <Check className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
+          )}
+          <span className="font-mono text-xs text-text-muted">{tool}</span>
+          <span>
+            {steps.length} times
+            {refused > 0 ? ", " + refused + " refused" : ""}
+          </span>
+        </span>
+        <span className="text-xs text-text-muted">{open ? "Hide" : "Show each"}</span>
+      </button>
+
+      {open ? (
+        <div className="space-y-2 border-t border-border p-2">
+          {steps.map((step, index) => (
+            <ToolOutput key={index} tool={tool} output={step.output} failed={step.failed} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+interface Group {
+  tool: string;
+  steps: Step[];
+}
+
+// groupSteps joins a consecutive run of one tool.
+//
+// Consecutive on purpose: list, create, create, list is three groups, because
+// collapsing across the second list would say the creates happened together
+// when they did not.
+function groupSteps(steps: Step[]): Group[] {
+  const groups: Group[] = [];
+  for (const step of steps) {
+    const last = groups[groups.length - 1];
+    if (last && last.tool === step.tool) {
+      last.steps.push(step);
+      continue;
+    }
+    groups.push({ tool: step.tool, steps: [step] });
+  }
+  return groups;
+}
+
+// phrase turns a tool name into something to read while waiting.
+//
+// Built from the name rather than from a table, because a resource generated
+// next month has to read as well as the ones here today.
+function phrase(tool: string): string {
+  const under = tool.indexOf("_");
+  if (under === -1) {
+    return tool;
+  }
+  const verb = tool.slice(0, under);
+  const subject = tool.slice(under + 1).split("_").join(" ");
+  switch (verb) {
+    case "list":
+      return "Reading " + subject;
+    case "get":
+      return "Reading one " + subject;
+    case "describe":
+      // The subject is plural here, because the tool is describe_<resource>.
+      // "Checking what a blogs has" is what reading the verb and not the noun
+      // produces.
+      return "Checking the fields on " + subject;
+    case "create":
+      return "Creating a " + subject;
+    case "update":
+      return "Changing a " + subject;
+    case "delete":
+      return "Removing a " + subject;
+    default:
+      return tool;
+  }
 }
 `
 }
@@ -358,13 +577,20 @@ export function ToolOutput({
   }
 
   if (failed) {
+    // The refusal itself, not a sentence about one.
+    //
+    // This used to read "could not run. The assistant was told why and will
+    // say so", which is true and useless: the model's own summary then said
+    // it had created ten records, and the one place that knew the server was
+    // read-only was hiding it. What the API said is short, specific, and
+    // usually the fix.
     return (
-      <div className="rounded-lg border border-border bg-bg-secondary px-3.5 py-3">
+      <div className="rounded-lg border border-warning/30 bg-warning/5 px-3.5 py-3">
         <p className="flex items-start gap-2 text-sm leading-relaxed text-text-secondary">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
           <span>
-            <span className="font-mono text-xs text-foreground">{tool}</span> could not
-            run. The assistant was told why and will say so.
+            <span className="font-mono text-xs text-foreground">{tool}</span> was refused.{" "}
+            {refusalReason(output)}
           </span>
         </p>
       </div>
@@ -384,6 +610,14 @@ export function ToolOutput({
     return <Prose tool={tool} text={output} />;
   }
 
+  // describe_<resource> is the first call of almost every job, and its answer
+  // is a schema rather than an envelope. Printed raw it is forty lines of JSON
+  // above the thing somebody asked for.
+  const schema = envelope as unknown as { resource?: string; fields?: FieldNote[] };
+  if (schema.resource && Array.isArray(schema.fields)) {
+    return <Fields tool={tool} fields={schema.fields} />;
+  }
+
   if (Array.isArray(envelope.data)) {
     return <Table tool={tool} rows={envelope.data as Record<string, unknown>[]} meta={envelope.meta} />;
   }
@@ -391,6 +625,77 @@ export function ToolOutput({
     return <Record tool={tool} row={envelope.data as Record<string, unknown>} />;
   }
   return <Prose tool={tool} text={output} />;
+}
+
+// refusalReason pulls the sentence worth reading out of a refusal.
+//
+// Two shapes arrive here. A tool that refused by itself answers in prose. A
+// tool that reached the API and was turned away answers with the status and
+// the error envelope, where the message is the part a person can act on and
+// the rest is machinery.
+function refusalReason(output: string): string {
+  const brace = output.indexOf("{");
+  if (brace === -1) {
+    return output.trim();
+  }
+  try {
+    const envelope = JSON.parse(output.slice(brace)) as {
+      error?: { message?: string; code?: string; details?: Record<string, string> };
+    };
+    const message = envelope.error?.message;
+    if (!message) {
+      return output.slice(0, brace).trim();
+    }
+    const fields = envelope.error?.details
+      ? Object.entries(envelope.error.details)
+          .map(([field, why]) => field + ": " + why)
+          .join(", ")
+      : "";
+    return fields ? message + " (" + fields + ")" : message;
+  } catch {
+    return output.slice(0, brace).trim();
+  }
+}
+
+interface FieldNote {
+  name: string;
+  type: string;
+  required?: boolean;
+  read_only?: boolean;
+  note?: string;
+}
+
+// Fields is a schema, as a line per field.
+//
+// What a person checks here is whether the column they care about exists and
+// what it is called, which is two words per field rather than four lines.
+function Fields({ tool, fields }: { tool: string; fields: FieldNote[] }) {
+  const [open, setOpen] = useState(false);
+  const writable = fields.filter((field) => !field.read_only);
+  const shown = open ? writable : writable.slice(0, 6);
+
+  return (
+    <Shell tool={tool}>
+      <ul className="divide-y divide-border">
+        {shown.map((field) => (
+          <li key={field.name} className="flex items-baseline gap-3 px-3.5 py-1.5">
+            <span className="font-mono text-xs text-foreground">{field.name}</span>
+            <span className="text-xs text-text-muted">{field.type}</span>
+            {field.required ? <span className="text-xs text-warning">required</span> : null}
+          </li>
+        ))}
+      </ul>
+      {writable.length > shown.length || open ? (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="w-full border-t border-border px-3.5 py-2 text-left text-xs font-medium text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
+          {open ? "Show fewer" : "All " + writable.length + " fields"}
+        </button>
+      ) : null}
+    </Shell>
+  );
 }
 
 function Shell({ tool, children }: { tool: string; children: React.ReactNode }) {

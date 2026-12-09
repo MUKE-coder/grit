@@ -9088,6 +9088,8 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 		// exactly what they reach and nothing else.
 		if assistantHandler != nil {
 			protected.POST("/ai/ask", assistantHandler.Ask)
+			// The same answer, reported step by step while it runs.
+			protected.POST("/ai/ask/stream", assistantHandler.AskStream)
 		}
 		// And whether there is one, answered even when there is not, so the
 		// panel in the admin knows whether to draw itself.

@@ -105,6 +105,19 @@ export function apiUrl(path: string): string {
 // Both frontends call it, so the version rewrite, the CSRF header and the
 // idempotency key are defined once. Anything app-specific (the admin's
 // 401-refresh retry, its public-IP hint) is added by the caller afterwards.
+// csrfToken reads the double-submit token the API set.
+//
+// Exported because axios is not the only caller any more: a streamed response
+// is read with fetch, and a second copy of this regex somewhere else is a
+// second thing to get wrong the day the cookie is renamed.
+export function csrfToken(): string {
+  if (typeof document === "undefined") {
+    return "";
+  }
+  const match = document.cookie.match(/(?:^|; )grit_csrf=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : "";
+}
+
 export function createApiClient(config: CreateAxiosDefaults = {}): AxiosInstance {
   const client = axios.create({
     baseURL: API_URL,
@@ -128,11 +141,9 @@ export function createApiClient(config: CreateAxiosDefaults = {}): AxiosInstance
     // double-submit token, paired with the cookie the AutoCSRF middleware
     // checks. Safe methods don't need it; the middleware skips them and issues
     // or refreshes the cookie as a side effect.
-    if (typeof document !== "undefined") {
-      const m = document.cookie.match(/(?:^|; )grit_csrf=([^;]+)/);
-      if (m && cfg.headers) {
-        cfg.headers["X-CSRF-Token"] = decodeURIComponent(m[1]);
-      }
+    const token = csrfToken();
+    if (token && cfg.headers) {
+      cfg.headers["X-CSRF-Token"] = token;
     }
 
     // The organization the reader is working in, when they have chosen one.

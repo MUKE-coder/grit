@@ -209,6 +209,17 @@ func (r *recorder) WriteHeader(status int)      { r.status = status }
 // Authorization and the API key are what make the call run as the person who
 // opened the MCP session rather than as nobody. X-Organization-ID carries the
 // active organisation, so an agent working in one organisation stays in it.
+//
+// Cookie and X-CSRF-Token are here for the other caller. An outside agent
+// arrives with a key; somebody using the Ask panel arrives with a browser
+// session, and without the cookie every tool they called ran signed out and
+// came back "Authentication required". It looked like it worked, because the
+// only read anybody tried first was a public route.
+//
+// The CSRF token rides along because the same middleware that checks it for a
+// browser checks it here: the pair is the token the caller already sent, so
+// the inward request is as entitled as the outward one and no less.
+//
 // Nothing else is copied: a Content-Type is set below, and anything else the
 // client sent is its business with the MCP endpoint and not with the API.
 var headersCarriedInward = []string{
@@ -216,6 +227,8 @@ var headersCarriedInward = []string{
 	"X-API-Key",
 	"X-Organization-ID",
 	"Accept-Language",
+	"Cookie",
+	"X-CSRF-Token",
 }
 
 // dispatch runs method and path through the engine this server is mounted on,
