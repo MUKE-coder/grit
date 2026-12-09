@@ -119,6 +119,11 @@
     "section": "AI Workflows",
     "title": "Using Grit with Antigravity"
   },
+  "/docs/ai-workflows/app-mcp": {
+    "keywords": "mcp server app agent claude cursor ask chat with your data assistant tools api key grants permissions admin panel",
+    "section": "AI Workflows",
+    "title": "Your app as an MCP server"
+  },
   "/docs/ai-workflows/claude": {
     "keywords": "claude code ai spec workflow plan build prompt project description phases",
     "section": "AI Workflows",
