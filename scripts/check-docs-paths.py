@@ -72,6 +72,12 @@ GENERATED_DIRS = (
     'apps/web/hooks/',
     'apps/admin/hooks/',
     'apps/expo/hooks/',
+    # The customer's half of an --owned-by resource. Both directories are
+    # written by grit generate resource (the per-resource form and descriptor,
+    # and the shared kit beside them on first use); the scaffold puts nothing
+    # in either.
+    'apps/web/components/portal/',
+    'apps/web/lib/portal/',
 )
 
 
