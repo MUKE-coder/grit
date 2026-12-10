@@ -236,6 +236,7 @@ func (s *Server) allTools() []tool {
 
 	// Last, because it is the only tool whose availability depends on the
 	// resources above having been checked against the router.
+	tools = append(tools, s.fileTools()...)
 	tools = append(tools, s.importTools()...)
 	return tools
 }

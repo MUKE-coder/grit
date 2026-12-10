@@ -91,6 +91,85 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.618.0 */}
+            <div className="mb-12" id="v3.618.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.618.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 10, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>The assistant can read the file, and fix it on the way in</h3>
+
+                <p>
+                  Asked to import a 1,578-row contacts export, the assistant
+                  imported 656 rows, failed 861, and said why: the table wants
+                  international numbers and most of the file holds things like{' '}
+                  <code>0782 531818</code>. Then it said what it could not do
+                  about that. <code>import_rows</code>, it reported, &ldquo;only
+                  copies a column across as it is, with no way to reformat it or
+                  add a +256 prefix. I also can&rsquo;t read the full file, only
+                  the 12-row sample.&rdquo; Both of those were true, and between
+                  them they meant the only thing it could offer was to ask
+                  somebody to go and edit the spreadsheet by hand.
+                </p>
+
+                <p>
+                  A mapping can transform a value now. Add <code>|</code> and a
+                  step, as many as you like, applied in order:{' '}
+                  <code>
+                    {'{"phone": "Phone 1 - Value | phone:+256", "email": "E-mail 1 - Value | lower"}'}
+                  </code>
+                  . The steps are <code>trim</code>, <code>lower</code>,{' '}
+                  <code>upper</code>, <code>title</code>, <code>digits</code>,{' '}
+                  <code>slug</code>, <code>prefix:</code>, <code>suffix:</code>,{' '}
+                  <code>replace:old=new</code>, <code>default:</code>,{' '}
+                  <code>truncate:30</code>, <code>phone:+256</code> and{' '}
+                  <code>date</code>. The phone one is the reason the rest exist:
+                  it reads 0782 531818, (070) 227-0589, 00256772123456 and
+                  (+25471)3411817 and writes each of them as the number it is,
+                  leaving a number that already carries its own country code
+                  alone. <code>date</code> takes the spelling as an argument,{' '}
+                  <code>date:DD/MM/YYYY</code>, because 03/04/2026 is two
+                  different days and no amount of guessing settles which.
+                </p>
+
+                <p>
+                  Two new tools go with it. <code>read_file</code> reads any
+                  rows of the real file, up to 200 at a time, narrowed by a
+                  condition such as <code>Phone 1 - Value is empty</code>.{' '}
+                  <code>file_column_report</code> answers the question a window
+                  cannot, which is what a whole column holds: how many rows are
+                  filled, how many are blank, the commonest values, and the
+                  shapes the values take with a count for each. That last part
+                  is the useful one. A phone column reported as 861 rows of{' '}
+                  <code>9999 999999</code> and 656 of <code>+999999999999</code>{' '}
+                  says, in one call on a file of any size, that most of it is in
+                  local format and exactly how many rows that is.
+                </p>
+
+                <p>
+                  <code>import_rows</code> also takes <code>rows</code> and{' '}
+                  <code>where</code>, so the second attempt at an import is not
+                  the whole file again. Part of a file already in the table is
+                  the ordinary case after a partial failure, and sending it
+                  twice was the only thing on offer.
+                </p>
+
+                <p>
+                  Run against the same 1,578-row export that produced the
+                  complaint, with a phone column the table validates: the model
+                  called <code>file_column_report</code> before trying anything,
+                  put <code>phone:+256</code> and <code>lower</code> in the
+                  mapping without being asked, and imported 1,517 of 1,517 rows
+                  with none failed. The other 61 were blank rows the import
+                  drops.
+                </p>
+              </div>
+            </div>
+
             {/* v3.617.1 */}
             <div className="mb-12" id="v3.617.1">
               <div className="flex items-center gap-3 mb-4">

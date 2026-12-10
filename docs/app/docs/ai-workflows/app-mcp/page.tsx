@@ -316,6 +316,93 @@ restore_many_invoices  POST /api/v1/invoices/bulk          (write) unarchives`}
           records directly, which is both faster and easier to read.
         </p>
 
+        <h3>A column in the wrong format is not a dead end</h3>
+        <p>
+          The first version of this could only move a column. Asked to import a
+          real contacts export into a table that wants international numbers,
+          the assistant imported 656 rows, failed 861, and said so plainly:{' '}
+          <code>import_rows</code> &ldquo;only copies a column across as it is,
+          with no way to reformat it or add a +256 prefix.&rdquo; It was right,
+          and the only thing left to offer was to go and edit the spreadsheet.
+        </p>
+        <p>
+          A mapping can transform a value on its way in. Add <code>|</code> and
+          a step, as many as you like, applied in order:
+        </p>
+        <pre><code>{`import_rows({
+  file_id:  "01a25b95-082f-7209-bf2b-240616cea073",
+  resource: "contacts",
+  mapping:  {
+    "name":  "First Name + Last Name | title",
+    "email": "E-mail 1 - Value | lower",
+    "phone": "Phone 1 - Value | phone:+256",
+  },
+})`}</code></pre>
+        <p>
+          The steps are <code>trim</code>, <code>lower</code>,{' '}
+          <code>upper</code>, <code>title</code>, <code>digits</code>,{' '}
+          <code>slug</code>, <code>prefix:text</code>, <code>suffix:text</code>,{' '}
+          <code>replace:old=new</code>, <code>default:text</code>,{' '}
+          <code>truncate:30</code>, <code>phone:+256</code> and{' '}
+          <code>date</code>.
+        </p>
+        <p>
+          <code>phone</code> is the one the rest were written around. It reads{' '}
+          <code>0782 531818</code>, <code>(070) 227-0589</code>,{' '}
+          <code>00256772123456</code> and <code>(+25471)3411817</code> and
+          writes each as the number it is, leaving a number that already
+          carries its own country code where it is rather than moving it to
+          yours. <code>date</code> takes the file&apos;s spelling as an
+          argument, <code>date:DD/MM/YYYY</code>, because 03/04/2026 is two
+          different days and nothing in the value settles which. With no
+          argument it accepts only the spellings that cannot be read two ways.
+        </p>
+        <p>
+          A transform never fails. A value it cannot make sense of is left
+          alone, so the import&apos;s own validation rejects that row with a
+          message about the value rather than one about the mapping.
+        </p>
+
+        <h3>Reading the file, not the sample</h3>
+        <p>
+          The same answer carried a second complaint: &ldquo;I also can&apos;t
+          read the full file, only the 12-row sample.&rdquo; Two tools fix that
+          without putting the file in the prompt.
+        </p>
+        <p>
+          <code>read_file</code> reads rows of the real file, up to 200 a call,
+          narrowed by one condition: <code>Phone 1 - Value is empty</code>,{' '}
+          <code>E-mail 1 - Value contains @gmail.com</code>. The tests are{' '}
+          <code>is empty</code>, <code>is not empty</code>, <code>is</code>,{' '}
+          <code>is not</code>, <code>contains</code> and{' '}
+          <code>starts with</code>. Rows come back with their row numbers in
+          the file.
+        </p>
+        <p>
+          <code>file_column_report</code> answers the question a window cannot,
+          which is what a whole column holds, in one call whatever the size of
+          the file: how many rows are filled, how many blank, how many distinct
+          values, the commonest ones, and the <strong>shapes</strong> the
+          values take with a count for each. A shape is the value with its
+          content taken out, digits written as 9 and letters as a, so{' '}
+          <code>0782 531818</code> is <code>9999 999999</code> and{' '}
+          <code>+256772123456</code> is <code>+999999999999</code>. A phone
+          column reported as 861 rows of one and 656 of the other turns
+          &ldquo;most of this file is in the wrong format&rdquo; from an
+          impression into a number, before anything is imported.
+        </p>
+
+        <h3>The second attempt is not the whole file again</h3>
+        <p>
+          After a partial import, part of the file is in the table and sending
+          it again duplicates those rows. <code>import_rows</code> takes{' '}
+          <code>rows</code>, written as <code>1-120</code> or <code>340</code>{' '}
+          or <code>900-</code>, numbered the way <code>read_file</code> reports
+          them, and <code>where</code>, written the same way as{' '}
+          <code>read_file</code>&apos;s condition. Either one narrows what is
+          sent.
+        </p>
+
         <h2>A knowledge base</h2>
         <p>
           Tables hold the records. Nothing in a table says that a customer is a

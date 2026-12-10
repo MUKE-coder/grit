@@ -231,6 +231,12 @@ export default function HomePage() {
                   same permissions, tenancy, validation and audit trail a person is. Tick what an
                   agent may reach; it leaves with one revocable key.
                 </p>
+                <p className="mt-3 max-w-2xl text-sm leading-relaxed text-fg-muted">
+                  Attach a spreadsheet to the panel and it is imported whole, not the dozen rows
+                  the model was shown. It can read any part of the real file, report what a column
+                  actually holds, and rewrite a value on the way in, so a column of local phone
+                  numbers becomes a column the table will take.
+                </p>
               </div>
               <Button href="/docs/ai-workflows/app-mcp" variant="secondary" size="md">
                 How it works

@@ -30,16 +30,18 @@ func agentFiles(root string, opts Options) map[string]string {
 		// The running app's MCP server: an agent reads this system's own data,
 		// as whoever holds the credential. Every tool answers by calling the
 		// real route, so there is no permission rule here to keep in step.
-		filepath.Join(apiRoot, "internal", "mcp", "server.go"):      apiMCPServerGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "call.go"):        apiMCPCallGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "tools.go"):       apiMCPToolsGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "import.go"):      apiMCPImportGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "import_test.go"): apiMCPImportTestGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "resources.go"):   apiMCPResourcesGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "describe.go"):    apiMCPDescribeGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "skills.go"):      apiMCPSkillsGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "catalogue.go"):   apiMCPCatalogueGo(),
-		filepath.Join(apiRoot, "internal", "mcp", "exports.go"):     apiMCPExportsGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "server.go"):          apiMCPServerGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "call.go"):            apiMCPCallGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "tools.go"):           apiMCPToolsGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "import.go"):          apiMCPImportGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "file_tools.go"):      apiMCPFileToolsGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "file_tools_test.go"): apiMCPFileToolsTestGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "import_test.go"):     apiMCPImportTestGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "resources.go"):       apiMCPResourcesGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "describe.go"):        apiMCPDescribeGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "skills.go"):          apiMCPSkillsGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "catalogue.go"):       apiMCPCatalogueGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "exports.go"):         apiMCPExportsGo(),
 
 		// The in-app assistant, which shares the MCP tool layer rather than
 		// growing one of its own.

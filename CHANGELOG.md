@@ -23,6 +23,21 @@ Also worth knowing:
 ---
 
 
+## v3.618.0 - December 10, 2026
+
+### The assistant can read the file, and fix it on the way in
+
+Asked to import a 1,578-row contacts export, the assistant imported 656 rows, failed 861, and said why: the table wants international numbers and most of the file holds things like `0782 531818`. Then it said what it could not do about that. `import_rows`, it reported, &ldquo;only copies a column across as it is, with no way to reformat it or add a +256 prefix. I also can&rsquo;t read the full file, only the 12-row sample.&rdquo; Both of those were true, and between them they meant the only thing it could offer was to ask somebody to go and edit the spreadsheet by hand.
+
+A mapping can transform a value now. Add `|` and a step, as many as you like, applied in order: ` {"phone": "Phone 1 - Value | phone:+256", "email": "E-mail 1 - Value | lower"} ` . The steps are `trim`, `lower`, `upper`, `title`, `digits`, `slug`, `prefix:`, `suffix:`, `replace:old=new`, `default:`, `truncate:30`, `phone:+256` and `date`. The phone one is the reason the rest exist: it reads 0782 531818, (070) 227-0589, 00256772123456 and (+25471)3411817 and writes each of them as the number it is, leaving a number that already carries its own country code alone. `date` takes the spelling as an argument, `date:DD/MM/YYYY`, because 03/04/2026 is two different days and no amount of guessing settles which.
+
+Two new tools go with it. `read_file` reads any rows of the real file, up to 200 at a time, narrowed by a condition such as `Phone 1 - Value is empty`. `file_column_report` answers the question a window cannot, which is what a whole column holds: how many rows are filled, how many are blank, the commonest values, and the shapes the values take with a count for each. That last part is the useful one. A phone column reported as 861 rows of `9999 999999` and 656 of `+999999999999` says, in one call on a file of any size, that most of it is in local format and exactly how many rows that is.
+
+`import_rows` also takes `rows` and `where`, so the second attempt at an import is not the whole file again. Part of a file already in the table is the ordinary case after a partial failure, and sending it twice was the only thing on offer.
+
+Run against the same 1,578-row export that produced the complaint, with a phone column the table validates: the model called `file_column_report` before trying anything, put `phone:+256` and `lower` in the mapping without being asked, and imported 1,517 of 1,517 rows with none failed. The other 61 were blank rows the import drops.
+
+
 ## v3.617.1 - December 9, 2026
 
 ### The release that v3.617.0 should have been

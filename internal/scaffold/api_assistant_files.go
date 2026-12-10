@@ -363,6 +363,18 @@ func importNote(attachments []Attachment) string {
 	b.WriteString("become one. Call describe_<resource> first to see what the table ")
 	b.WriteString("wants. Do NOT create the rows one at a time from the sample: that ")
 	b.WriteString("imports only what you were shown and reports it as the whole file.\n")
+	b.WriteString("\nA column that is not in the format the table wants is not a reason ")
+	b.WriteString("to stop and ask. Add | and a transform to that column in the mapping ")
+	b.WriteString("and it is rewritten on the way in, for every row: ")
+	b.WriteString("{\"phone\": \"Phone 1 - Value | phone:+256\"} turns 0782 531818 into ")
+	b.WriteString("+256782531818. import_rows lists the transforms.\n")
+	b.WriteString("\nYou are not limited to the sample. read_file reads any rows of the ")
+	b.WriteString("real file, with a condition, and file_column_report says what a whole ")
+	b.WriteString("column holds and in what shapes, in one call whatever the size of the ")
+	b.WriteString("file. Use them before guessing at what the rows look like, and after ")
+	b.WriteString("an import that reported failures, to find out what the failing rows ")
+	b.WriteString("had in them. If part of a file is already in the table, send the rest ")
+	b.WriteString("with import_rows' rows or where rather than sending the file again.\n")
 	return b.String()
 }
 
