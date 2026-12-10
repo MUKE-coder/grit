@@ -108,12 +108,13 @@ create_invoice      POST   /api/v1/invoices        (write)
 update_invoice      PUT    /api/v1/invoices/:id    (write)
 delete_invoice      DELETE /api/v1/invoices/:id    (write)
 
-create_many_invoices   POST /api/v1/invoices/bulk-create   (write) up to 500 rows
-update_many_invoices   POST /api/v1/invoices/bulk-edit     (write) a patch per row
-change_many_invoices   POST /api/v1/invoices/bulk          (write) one patch, many ids
-delete_many_invoices   POST /api/v1/invoices/bulk          (write)
-archive_many_invoices  POST /api/v1/invoices/bulk          (write)
-restore_many_invoices  POST /api/v1/invoices/bulk          (write) unarchives`}
+create_many_invoices     POST /api/v1/invoices/bulk-create (write) any number of rows
+update_many_invoices     POST /api/v1/invoices/bulk-edit   (write) a patch per row
+change_many_invoices     POST /api/v1/invoices/bulk        (write) one patch, many ids
+change_matching_invoices POST /api/v1/invoices/bulk        (write) one patch, a condition
+delete_many_invoices     POST /api/v1/invoices/bulk        (write)
+archive_many_invoices    POST /api/v1/invoices/bulk        (write)
+restore_many_invoices    POST /api/v1/invoices/bulk        (write) unarchives`}
         />
 
         <p>
@@ -126,8 +127,10 @@ restore_many_invoices  POST /api/v1/invoices/bulk          (write) unarchives`}
         <p>
           <code>count_</code> is the one worth knowing about: it answers &ldquo;how many, per
           month, by status&rdquo; with counts computed in the database, rather than by paging
-          through rows. The bulk tools are one request, one transaction and one audit entry
-          each, which is why they are better than the same tool called in a loop.
+          through rows. The bulk tools are one request per 500 rows, each its own transaction
+          and its own audit entry, which is why they are better than the same tool called in a
+          loop. The 500 is the route&apos;s cap, not the tool&apos;s: send 1,452 rows and the
+          tool splits them into three requests and reports what landed.
         </p>
 
         <p>
@@ -143,6 +146,92 @@ restore_many_invoices  POST /api/v1/invoices/bulk          (write) unarchives`}
           <code>FORBIDDEN</code> from the same middleware that would have refused a browser, and
           the model is handed the error unchanged, because an API saying which field was invalid
           is telling it exactly what to do differently.
+        </p>
+
+        <h2>Changing the rows you can describe but not list</h2>
+
+        <p>
+          &ldquo;Put every contact whose phone starts with 254 into the Kenyan Friends
+          group&rdquo; is a sentence a person says and the server can answer. It was, for a
+          while, a sentence no tool took. <code>change_many_</code> wants ids, the table holds
+          1,452 rows, and a model can see a page of a hundred at a time, so the selection it
+          needs is one it can describe and never enumerate. Asked to do it, an assistant
+          listed seven pages, called <code>change_many_contacts</code> with no ids, was
+          refused, and reported work that had not happened.
+        </p>
+
+        <p>
+          <code>change_matching_&lt;resource&gt;</code> takes the description instead:
+        </p>
+
+        <CodeBlock
+          language="text"
+          code={`change_matching_contacts({
+  where: "phone starts with +254",
+  patch: { group_id: "01a25f7e-792c-7596-8d2d-414a5e034c06" }
+})
+
+-> { "matched": 484, "changed": 484, "batches": 1, "scanned": 1452, "in_table": 1452 }`}
+        />
+
+        <p>
+          The server resolves the condition against the same list route the caller can already
+          read, collects every id before it writes anything, then writes through the resource&apos;s
+          own bulk route in batches of 500. Reading first and writing second is not an
+          implementation detail: a patch that changes whether a row still matches would
+          otherwise move rows out from under the paging, and the rows that slid past would
+          never be written, under a report of clean success.
+        </p>
+
+        <p>
+          Because both halves are the resource&apos;s own routes, the permissions, the
+          organisation scope and the policy rules apply without this tool knowing they exist.
+          A condition that selects rows the caller may not change is refused the same way one
+          id would be.
+        </p>
+
+        <p>
+          <code>preview: true</code> resolves the condition, reports how many records it
+          selects and the first few ids, and writes nothing. Worth a call whenever the
+          condition is a guess rather than a quotation.
+        </p>
+
+        <h3>The condition</h3>
+
+        <p>
+          One field, one test, one value. The same grammar <code>read_file</code> takes over a
+          spreadsheet, so a condition written against an attached file reads the same written
+          against the table it is going into.
+        </p>
+
+        <CodeBlock
+          language="text"
+          code={`<field> <test> <value>
+
+is empty              group_id is empty
+is not empty          email is not empty
+is                    status is pending
+is not                status is not paid
+contains              email contains @gmail.com
+does not contain      name does not contain test
+starts with           phone starts with +254
+does not start with   phone does not start with +254`}
+        />
+
+        <p>
+          A dotted path reaches into a relation the API includes, so{' '}
+          <code>group.name is Kenyan Friends</code> works on a record whose group came back as
+          an object. A field the resource does not have is refused with the list of the ones it
+          does, rather than quietly matching nothing. Case is ignored throughout: a condition
+          typed by a model against data typed by a person is never going to agree on it.
+        </p>
+
+        <p>
+          <code>search</code> and <code>filters</code> narrow what is read before the condition
+          is applied, and on a large table they are the difference between reading the rows
+          that could match and reading all of them. A scan stops after 10,000 records and says
+          so in the same answer as the count, because the failure worth engineering against is
+          a model reading a truncated total as &ldquo;all of them&rdquo;.
         </p>
 
         <h2>Connecting an agent</h2>

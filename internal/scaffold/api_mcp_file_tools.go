@@ -73,9 +73,9 @@ func (s *Server) fileTools() []tool {
 					"using their names as given in the header. All of them if left out, which " +
 					"on a wide export is a lot of text for no benefit."),
 				"where": stringProp("Return only rows matching one condition, written as " +
-					"<column> <test> <value>. The tests are: is empty, is not empty, is, " +
-					"is not, contains, starts with. So: Phone 1 - Value is empty. Or: " +
-					"E-mail 1 - Value contains @gmail.com."),
+					conditionGrammar + ". So: Phone 1 - Value is empty. Or: " +
+					"E-mail 1 - Value contains @gmail.com. Or: Phone 1 - Value does not " +
+					"start with +254."),
 			}, "file_id"),
 			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
 				return s.readFileRows(c, args)
@@ -390,9 +390,15 @@ func (sh *sheet) pick(spec string) ([]int, []string) {
 	return wanted, unknown
 }
 
-// whereTests are the conditions read_file accepts, longest first so that
-// "is not empty" is not read as "is" with "not empty" for a value.
-var whereTests = []string{" is not empty", " is empty", " is not ", " starts with ", " contains ", " is "}
+// whereTests are the conditions read_file accepts.
+//
+// This is conditionTests in match.go, over a spreadsheet instead of a table,
+// and the two lists have to stay the same word for word: a model that has
+// written a condition against a file writes the same sentence against the
+// records, and a test that exists on one side only turns that into a refusal
+// nobody can explain. A test in the scaffold reads both and fails if they
+// drift.
+var whereTests = conditionTests
 
 // parseWhere turns "Phone 1 - Value is empty" into something to filter with.
 //
@@ -433,9 +439,17 @@ func (sh *sheet) parseWhere(spec string) (func(*sheet, []string) bool, error) {
 			return func(sh *sheet, row []string) bool {
 				return strings.HasPrefix(strings.ToLower(sh.at(row, index)), strings.ToLower(value))
 			}, nil
+		case "does not start with", "does not starts with":
+			return func(sh *sheet, row []string) bool {
+				return !strings.HasPrefix(strings.ToLower(sh.at(row, index)), strings.ToLower(value))
+			}, nil
 		case "contains":
 			return func(sh *sheet, row []string) bool {
 				return strings.Contains(strings.ToLower(sh.at(row, index)), strings.ToLower(value))
+			}, nil
+		case "does not contain", "does not contains":
+			return func(sh *sheet, row []string) bool {
+				return !strings.Contains(strings.ToLower(sh.at(row, index)), strings.ToLower(value))
 			}, nil
 		default:
 			return func(sh *sheet, row []string) bool {
@@ -444,9 +458,8 @@ func (sh *sheet) parseWhere(spec string) (func(*sheet, []string) bool, error) {
 		}
 	}
 
-	return nil, fmt.Errorf("%q is not a condition this understands. Write it as "+
-		"<column> <test> <value>, where the test is one of: is empty, is not empty, "+
-		"is, is not, contains, starts with", spec)
+	return nil, fmt.Errorf("%q is not a condition this understands. Write it as %s",
+		spec, conditionGrammar)
 }
 
 // jsonText is an answer a model reads as JSON, falling back to the plainest

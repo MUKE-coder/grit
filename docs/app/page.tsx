@@ -237,6 +237,13 @@ export default function HomePage() {
                   actually holds, and rewrite a value on the way in, so a column of local phone
                   numbers becomes a column the table will take.
                 </p>
+                <p className="mt-3 max-w-2xl text-sm leading-relaxed text-fg-muted">
+                  And it changes the rows it can describe rather than the rows it can list.
+                  &ldquo;Every contact with no group&rdquo; is one call against a table of any
+                  size: the server resolves the condition through the same routes the caller can
+                  read and writes in batches, instead of asking a model to carry 1,452 ids it
+                  will never see.
+                </p>
               </div>
               <Button href="/docs/ai-workflows/app-mcp" variant="secondary" size="md">
                 How it works

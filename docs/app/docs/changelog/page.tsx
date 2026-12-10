@@ -91,6 +91,117 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.620.0 */}
+            <div className="mb-12" id="v3.620.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.620.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 10, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Changing the rows you can describe but not list</h3>
+
+                <p>
+                  An assistant was asked to put every contact whose phone
+                  starts with 254 into one group and the rest into another. It
+                  called <code>list_contacts</code> seven times, then{' '}
+                  <code>change_many_contacts</code> with no ids, and was
+                  refused: <em>ids is required</em>. It tried twice more and
+                  gave up. The conversation ends with four refused actions and
+                  an answer describing work that did not happen.
+                </p>
+
+                <p>
+                  Nothing was broken. <code>change_many</code> takes ids, the
+                  table holds 1,452 rows, and 1,452 ids is not something a
+                  model can carry: a page of a hundred is as far as it can
+                  see, so the selection it needs is one it can describe and
+                  never enumerate. The gap was in the tool list, not the
+                  model. Every resource now also has{' '}
+                  <code>change_matching_&lt;resource&gt;</code>, which takes a
+                  condition instead of ids: the server resolves it against the
+                  same list route the caller can already read, then writes
+                  through the same bulk route in batches. Both halves keep the
+                  permissions, the organisation scope and the policy rules
+                  they had, because neither half is new code against the
+                  table. It takes <code>preview</code>, which reports what the
+                  condition selects and writes nothing.
+                </p>
+
+                <p>
+                  The condition is the grammar <code>read_file</code> already
+                  took over a spreadsheet, applied to records:{' '}
+                  <code>group_id is empty</code>,{' '}
+                  <code>phone starts with +254</code>,{' '}
+                  <code>group.name contains Friends</code>. Two tests are new
+                  on both sides, <code>does not start with</code> and{' '}
+                  <code>does not contain</code>, because &quot;the rest&quot;
+                  is half of every real request and before this it had no
+                  spelling at all. One language in both places, with a test
+                  that reads both sources and fails if they drift.
+                </p>
+
+                <h4>Imports land in the thing they were meant to land in</h4>
+
+                <p>
+                  The second half of the same report: &quot;create a group
+                  called google contacts and import all contacts into it&quot;
+                  created the group, then imported every row with no group.
+                  The import mapping could only move a column that was in the
+                  file, and the group was not. <code>import_rows</code> now
+                  takes <code>set</code>, values written identically into
+                  every imported row, so the group is part of the import
+                  rather than a patch somebody has to remember afterwards.
+                  Naming a column the import has no place for is refused and
+                  says what the columns are, because a row that quietly does
+                  not belong to what somebody named is the failure this
+                  exists to end.
+                </p>
+
+                <h4>The 500 cap is the server&apos;s problem now</h4>
+
+                <p>
+                  Every bulk route caps a request at 500, for the reason its
+                  own comment gives: an unbounded IN clause is a way to lock a
+                  table by accident. That cap is right and it stays. What was
+                  wrong was leaving the caller to discover it by being
+                  refused, on a list it had already spent its whole budget
+                  assembling. <code>create_many</code>, <code>update_many</code>,{' '}
+                  <code>change_many</code>, <code>delete_many</code>,{' '}
+                  <code>archive_many</code> and <code>restore_many</code> all
+                  split and loop now, and report how many rows landed in how
+                  many batches. Each batch is still its own transaction, so
+                  the guarantee is per batch rather than over the whole call,
+                  and a batch that fails says which one and what is already
+                  saved. 1,452 contacts is three requests and one answer.
+                </p>
+
+                <p>
+                  Checked against a generated project with 1,452 contacts and
+                  three groups: 1,452 created in three batches, 484 sorted by
+                  +254 and 968 by not-+254, then 40 rows cleared of their
+                  group and swept up again by <code>group_id is empty</code>.
+                </p>
+
+                <h4>The navbar has somewhere to go</h4>
+
+                <p>
+                  The generated marketing navbar held a logo on the left,
+                  three dropdowns in the middle, and nothing at all on the
+                  right. A page whose navigation offers no way to begin asks
+                  the reader to scroll back up and find the hero again, and
+                  the right-hand end of a navbar is the first place anybody
+                  looks for the next step. A SaaS gets Log in and Get started;
+                  everything else gets the admin panel, which on a single-app
+                  project is the only way in. Both are in the mobile sheet
+                  too, because a call to action that only exists above 768px
+                  is one most of the traffic never sees.
+                </p>
+              </div>
+            </div>
+
             {/* v3.619.0 */}
             <div className="mb-12" id="v3.619.0">
               <div className="flex items-center gap-3 mb-4">

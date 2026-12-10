@@ -782,12 +782,12 @@ func webNavbar(opts Options) string {
 
 import { useState } from "react";
 import Link from "next/link";
-import { Menu, X } from "lucide-react";
+import { ArrowRight, Menu, X } from "lucide-react";
 
 import { MegaMenu, MegaMenuMobile } from "@/components/mega-menu";
-// grit:nav:imports
+` + webNavCTAImports(opts) + `// grit:nav:imports
 
-export function Navbar() {
+` + webNavAdminConst(opts) + `export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
@@ -805,7 +805,7 @@ export function Navbar() {
         <div className="hidden md:flex items-center gap-6">
           <MegaMenu />
           {/* grit:nav:account-desktop */}
-        </div>
+` + webNavCTAs(opts) + `        </div>
 
         {/* Mobile hamburger */}
         <button
@@ -823,12 +823,130 @@ export function Navbar() {
           <div className="grit-frame px-6 py-4 flex flex-col gap-3">
             <MegaMenuMobile onNavigate={() => setMobileOpen(false)} />
             {/* grit:nav:account-mobile */}
-          </div>
+` + webNavCTAsMobile(opts) + `          </div>
         </div>
       )}
     </nav>
   );
 }
+`
+}
+
+// The navbar's call to action.
+//
+// It had none: the bar held a logo on the left, three dropdowns in the
+// middle, and nothing at all on the right. A marketing page whose navigation
+// offers no way to begin is a page that asks the reader to scroll back up and
+// find the hero again, and the right-hand end of a navbar is the one place
+// every visitor looks for the next step.
+//
+// Which step depends on what the project is. A SaaS has accounts, so it is
+// log in and get started, the two the hero already offers. Everything else
+// has no customer sign-up to point at, so the one honest destination is the
+// panel the operator actually works in, which on a single-app project is the
+// only way in at all.
+//
+// Navbar scale, not hero scale: h-9 against the hero's h-12. The same button
+// at the same size twice on one screen reads as a mistake.
+const navPrimaryClass = "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg " +
+	"bg-foreground px-4 text-sm font-medium text-background transition-colors " +
+	"hover:bg-foreground/[0.86] focus-visible:outline-none focus-visible:ring-2 " +
+	"focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+
+const navQuietClass = "text-sm font-medium text-text-secondary transition-colors " +
+	"hover:text-foreground focus-visible:outline-none focus-visible:ring-2 " +
+	"focus-visible:ring-accent focus-visible:ring-offset-2 " +
+	"focus-visible:ring-offset-background rounded-md"
+
+// The bordered one, for an action the hero ranks second.
+//
+// Worth saying why there are two. The navbar repeats an action the page
+// already offers, and it has to repeat it at the same weight: a filled
+// button in the bar for what the hero shows as an outline tells the reader
+// two different things about which action matters, on one screen, four
+// inches apart. On a SaaS the bar's button and the hero's primary are the
+// same action, so it is filled. Everywhere else the admin panel is the
+// hero's second button, so it is bordered here too.
+const navSecondaryClass = "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg " +
+	"border border-border-strong px-4 text-sm font-medium text-foreground " +
+	"transition-colors hover:bg-bg-tertiary focus-visible:outline-none " +
+	"focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 " +
+	"focus-visible:ring-offset-background"
+
+func webNavCTAs(opts Options) string {
+	if opts.SaaS {
+		return `          <div className="flex items-center gap-4">
+            <Link href="/login" className="` + navQuietClass + `">
+              Log in
+            </Link>
+            <Link href={signupHref()} className="` + navPrimaryClass + `">
+              Get started
+              <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+`
+	}
+	return `          <a href={ADMIN_URL} className="` + navSecondaryClass + `">
+            Admin panel
+            <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+          </a>
+`
+}
+
+// The same two, stacked and full width, inside the mobile sheet. A CTA that
+// exists only above 768px is a CTA most of the traffic never sees.
+func webNavCTAsMobile(opts Options) string {
+	if opts.SaaS {
+		return `            <div className="mt-2 flex flex-col gap-3 border-t border-border/50 pt-4">
+              <Link
+                href="/login"
+                onClick={() => setMobileOpen(false)}
+                className="` + navQuietClass + ` text-left"
+              >
+                Log in
+              </Link>
+              <Link
+                href={signupHref()}
+                onClick={() => setMobileOpen(false)}
+                className="` + navPrimaryClass + ` w-full"
+              >
+                Get started
+                <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+`
+	}
+	return `            <div className="mt-2 border-t border-border/50 pt-4">
+              <a href={ADMIN_URL} className="` + navSecondaryClass + ` w-full">
+                Admin panel
+                <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+              </a>
+            </div>
+`
+}
+
+// webNavCTAImports is what the buttons above need. signupHref only exists in
+// a SaaS project, so importing it anywhere else is a build error rather than
+// a dead import.
+func webNavCTAImports(opts Options) string {
+	if opts.SaaS {
+		return `import { signupHref } from "@/lib/after-signup";
+`
+	}
+	return ""
+}
+
+// webNavAdminConst is the admin's address, declared only where a button uses
+// it. Written the same way the landing page writes it, so the two cannot
+// point at different places.
+func webNavAdminConst(opts Options) string {
+	if opts.SaaS {
+		return ""
+	}
+	return `// Where the admin panel is. A triple project runs it on its own port; a
+// single or double has it inside this app. NEXT_PUBLIC_ADMIN_URL overrides.
+const ADMIN_URL = process.env.NEXT_PUBLIC_ADMIN_URL || "{{ADMIN_HREF}}";
+
 `
 }
 

@@ -76,6 +76,9 @@ func (s *Server) importTools() []tool {
 				"with it. A column in the wrong format is not a reason to give up: the " +
 				"mapping can transform a value on its way in, and read_file and " +
 				"file_column_report show you the real file rather than the sample. " +
+				"To put every imported row into something that already exists, a group " +
+				"or a category, pass its id in set rather than importing first and " +
+				"patching after. " +
 				"Tables: " + strings.Join(names, ", ") + ".",
 			Writes: true,
 			Schema: objectSchema(map[string]interface{}{
@@ -117,8 +120,18 @@ func (s *Server) importTools() []tool {
 					"them. Every row if left out. Use it when part of the file is already " +
 					"in the table and sending it again would duplicate those rows."),
 				"where": stringProp("Send only rows matching one condition, written the same " +
-					"way as read_file's: <column> <test> <value>, where the test is is " +
-					"empty, is not empty, is, is not, contains or starts with."),
+					"way as read_file's: " + conditionGrammar + "."),
+				"set": map[string]interface{}{
+					"type": "object",
+					"description": "The same value written into every imported row, as " +
+						"table column to value. This is how rows go in already belonging " +
+						"to something: create the group first, then import with " +
+						"{\"group_id\": \"<the new id>\"} here, and every row lands in " +
+						"it. Without it the rows arrive unattached and have to be found " +
+						"and patched afterwards. A column here does not come from the " +
+						"file, so it needs no column in it.",
+					"additionalProperties": map[string]interface{}{"type": "string"},
+				},
 			}, "file_id", "resource", "mapping"),
 			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
 				return s.importRows(c, importable, args)
@@ -197,6 +210,15 @@ func (s *Server) importRows(c *gin.Context, importable []Resource, args map[stri
 	selector := strings.TrimSpace(stringArg(args, "rows", ""))
 	where := strings.TrimSpace(stringArg(args, "where", ""))
 
+	// set is folded into the mapping as a quoted literal, which the mapping
+	// language already understands. One code path rather than two: a constant
+	// column and a column copied from the file are the same thing by the time
+	// the CSV is written, and the report counts both the same way.
+	constants, bad := foldConstants(args, mapping, targets)
+	if bad != nil {
+		return bad
+	}
+
 	built, report, err := buildImportCSV(file, targets, mapping, selector, where)
 	if err != nil {
 		return text(err.Error(), true)
@@ -238,6 +260,9 @@ func (s *Server) importRows(c *gin.Context, importable []Resource, args map[stri
 	if len(report.Applied) > 0 {
 		summary["transforms_applied"] = report.Applied
 	}
+	if len(constants) > 0 {
+		summary["same_in_every_row"] = constants
+	}
 	if report.Unselected > 0 {
 		summary["rows_not_selected"] = report.Unselected
 	}
@@ -246,6 +271,71 @@ func (s *Server) importRows(c *gin.Context, importable []Resource, args map[stri
 		return text(body, false)
 	}
 	return text(string(encoded), false)
+}
+
+// foldConstants turns the set argument into literal mapping entries.
+//
+// "Create a group called google contacts and import all contacts into it"
+// used to be two steps with nothing joining them: the group was created, the
+// rows went in with no group, and the follow-up that would have fixed it is
+// the one that needed a condition it had no tool for. A constant column makes
+// it one step, which is the step the person actually asked for.
+//
+// A value set on a column the import does not have is reported rather than
+// dropped, because a row that quietly does not belong to the thing somebody
+// named is the failure this exists to end.
+func foldConstants(args map[string]interface{}, mapping map[string]interface{},
+	targets []string) (map[string]string, map[string]interface{}) {
+
+	raw, ok := args["set"].(map[string]interface{})
+	if !ok || len(raw) == 0 {
+		return nil, nil
+	}
+
+	known := map[string]string{}
+	for _, target := range targets {
+		known[normaliseHeader(target)] = target
+	}
+
+	applied := map[string]string{}
+	var unknown []string
+	for name, value := range raw {
+		target, ok := known[normaliseHeader(name)]
+		if !ok {
+			unknown = append(unknown, name)
+			continue
+		}
+		literal := strings.TrimSpace(fmt.Sprintf("%v", value))
+		quoted, err := quoteLiteral(literal)
+		if err != nil {
+			return nil, text(fmt.Sprintf("the value set for %s cannot be used: %v",
+				target, err), true)
+		}
+		mapping[target] = quoted
+		applied[target] = literal
+	}
+
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		return nil, text(fmt.Sprintf("set names %s, which the import has no column "+
+			"for. Its columns are: %s.",
+			strings.Join(unknown, ", "), strings.Join(targets, ", ")), true)
+	}
+	return applied, nil
+}
+
+// quoteLiteral wraps a constant for the mapping language, which reads a part
+// wrapped in matching quotes as a literal.
+func quoteLiteral(value string) (string, error) {
+	switch {
+	case !strings.Contains(value, "'"):
+		return "'" + value + "'", nil
+	case !strings.Contains(value, "\""):
+		return "\"" + value + "\"", nil
+	default:
+		return "", fmt.Errorf("it contains both kinds of quote, and the mapping language " +
+			"has no way to write that")
+	}
 }
 
 // importReport is what to tell the model about a file it never saw.
@@ -836,6 +926,8 @@ func apiMCPImportTestGo() string {
 	return `package mcp
 
 import (
+	"encoding/csv"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -1251,6 +1343,120 @@ func TestAConditionOnAnUnknownColumnIsRefused(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "Phone 1 - Value") {
 		t.Errorf("the error does not say what the columns are: %v", err)
+	}
+}
+
+// The second reported failure: a group created first, then an import that
+// put every row in with no group. set is the column the file does not have.
+func TestSetPutsTheSameValueInEveryRow(t *testing.T) {
+	targets := []string{"name", "email", "group_id"}
+	mapping := map[string]interface{}{
+		"name":  "First Name + Last Name",
+		"email": "E-mail 1 - Value",
+	}
+	args := map[string]interface{}{
+		"set": map[string]interface{}{"group_id": "01a25f51-cc91-79bb"},
+	}
+
+	applied, bad := foldConstants(args, mapping, targets)
+	if bad != nil {
+		t.Fatalf("foldConstants refused a plain id: %v", bad)
+	}
+	if applied["group_id"] != "01a25f51-cc91-79bb" {
+		t.Errorf("the report does not name the value: %v", applied)
+	}
+
+	built, report, err := build(contacts(), targets, mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(strings.NewReader(string(built))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) < 2 {
+		t.Fatal("no rows were written")
+	}
+	for i, row := range rows[1:] {
+		if row[2] != "01a25f51-cc91-79bb" {
+			t.Fatalf("row %d went in with group_id %q, so it would land unattached", i+1, row[2])
+		}
+	}
+	// And it counts as a filled column, not an unmapped one, because the
+	// summary is what the model reports back to the person.
+	for _, name := range report.Unmapped {
+		if name == "group_id" {
+			t.Error("group_id is reported unmapped although set filled it")
+		}
+	}
+}
+
+// A value set on a column the import has no place for is the whole failure
+// this guards: the rows would go in, and quietly not belong to anything.
+func TestSetOnAColumnTheImportDoesNotHaveIsRefused(t *testing.T) {
+	mapping := map[string]interface{}{"name": "First Name"}
+	_, bad := foldConstants(map[string]interface{}{
+		"set": map[string]interface{}{"group": "01a2"},
+	}, mapping, []string{"name", "email"})
+	if bad == nil {
+		t.Fatal("set named a column the import has no place for and was accepted")
+	}
+	message := fmt.Sprintf("%v", bad)
+	if !strings.Contains(message, "group") || !strings.Contains(message, "email") {
+		t.Errorf("the refusal names neither the bad column nor the real ones: %s", message)
+	}
+}
+
+// Header spelling is matched the same way a mapping key is, so "Group ID"
+// and "group_id" are one column.
+func TestSetMatchesAColumnThroughSpelling(t *testing.T) {
+	mapping := map[string]interface{}{}
+	applied, bad := foldConstants(map[string]interface{}{
+		"set": map[string]interface{}{"Group ID": "01a2"},
+	}, mapping, []string{"name", "group_id"})
+	if bad != nil {
+		t.Fatalf("refused a differently spelled column: %v", bad)
+	}
+	if applied["group_id"] != "01a2" {
+		t.Errorf("Group ID did not resolve to group_id: %v", applied)
+	}
+	if mapping["group_id"] != "'01a2'" {
+		t.Errorf("the mapping entry is %q, not a quoted literal", mapping["group_id"])
+	}
+}
+
+func TestAValueWithAQuoteStillGoesIn(t *testing.T) {
+	cases := map[string]string{
+		"plain":       "'plain'",
+		"it's":        "\"it's\"",
+		` + "`" + `say "hi"` + "`" + `: ` + "`" + `'say "hi"'` + "`" + `,
+	}
+	for value, want := range cases {
+		got, err := quoteLiteral(value)
+		if err != nil {
+			t.Errorf("quoteLiteral(%q): %v", value, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("quoteLiteral(%q) = %q, want %q", value, got, want)
+		}
+	}
+	if _, err := quoteLiteral(` + "`" + `it's "both"` + "`" + `); err == nil {
+		t.Error("a value with both kinds of quote should be refused, not mangled")
+	}
+}
+
+// set and a mapping for the same column: set wins, because it is the more
+// specific instruction and a silent tie would be unexplainable.
+func TestSetOverridesAMappingForTheSameColumn(t *testing.T) {
+	mapping := map[string]interface{}{"group_id": "Group Membership"}
+	if _, bad := foldConstants(map[string]interface{}{
+		"set": map[string]interface{}{"group_id": "01a2"},
+	}, mapping, []string{"group_id"}); bad != nil {
+		t.Fatal(bad)
+	}
+	if mapping["group_id"] != "'01a2'" {
+		t.Errorf("the mapping still reads %q", mapping["group_id"])
 	}
 }
 `

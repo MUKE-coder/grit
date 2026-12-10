@@ -382,9 +382,12 @@ func resourceTools(entry Resource) []tool {
 		{
 			Name:     "create_many_" + entry.Name,
 			Resource: entry.Name,
-			Description: "Add many " + entry.Name + " in one transaction. Prefer this to calling " +
-				"create_" + singular + " in a loop: it is one request, one audit entry, and " +
-				"either all the rows land or none do. Up to 500 at a time.",
+			Description: "Add many " + entry.Name + " at once. Prefer this to calling create_" +
+				singular + " in a loop: it is one request per 500 rows rather than one per " +
+				"row, and each is a transaction, so a batch either lands whole or not at " +
+				"all. Send as many rows as you have; the server splits them. If the rows " +
+				"are in a file somebody attached, import_rows is the tool, not this one: " +
+				"it reads the whole file on the server rather than the sample you saw.",
 			Method:  http.MethodPost,
 			Pattern: base + "/bulk-create",
 			Writes:  true,
@@ -392,20 +395,17 @@ func resourceTools(entry Resource) []tool {
 				"items": arrayProp("The rows, each an object of field values by JSON name."),
 			}, "items"),
 			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
-				body, bad := requireItems(args, "create_many_"+entry.Name)
-				if bad != nil {
-					return bad
-				}
-				return s.proxy(c, http.MethodPost, entry.Path+"/bulk-create", nil, body)
+				return s.postItems(c, "create_many_"+entry.Name, entry.Path+"/bulk-create", args)
 			},
 		},
 		{
 			Name:     "update_many_" + entry.Name,
 			Resource: entry.Name,
 			Description: "Change many " + entry.Name + ", a different patch for each. Every item " +
-				"carries its own id and only the fields that change. For the same change " +
-				"to every row, change_many_" + entry.Name + " is one request instead of " +
-				"one per row.",
+				"carries its own id and only the fields that change, and the server sends " +
+				"them in batches, so the list can be any length. For the SAME change to " +
+				"every row, change_many_" + entry.Name + " takes the ids once, and " +
+				"change_matching_" + entry.Name + " takes a condition instead of ids.",
 			Method:  http.MethodPost,
 			Pattern: base + "/bulk-edit",
 			Writes:  true,
@@ -413,11 +413,7 @@ func resourceTools(entry Resource) []tool {
 				"items": arrayProp("Each an object with id and the fields to change."),
 			}, "items"),
 			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
-				body, bad := requireItems(args, "update_many_"+entry.Name)
-				if bad != nil {
-					return bad
-				}
-				return s.proxy(c, http.MethodPost, entry.Path+"/bulk-edit", nil, body)
+				return s.postItems(c, "update_many_"+entry.Name, entry.Path+"/bulk-edit", args)
 			},
 		},
 		{
@@ -425,7 +421,9 @@ func resourceTools(entry Resource) []tool {
 			Resource: entry.Name,
 			Description: "Write the same values to many " + entry.Name + " at once: the ids, and " +
 				"one patch applied to all of them. Say what you are about to change and " +
-				"to how many records before calling it.",
+				"to how many records before calling it. When you can describe the records " +
+				"but cannot list every id, change_matching_" + entry.Name + " takes the " +
+				"description instead: do not page through the table collecting ids.",
 			Method:  http.MethodPost,
 			Pattern: base + "/bulk",
 			Writes:  true,
@@ -435,6 +433,50 @@ func resourceTools(entry Resource) []tool {
 			}, "ids", "patch"),
 			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
 				return s.bulkAction(c, entry, "patch", args)
+			},
+		},
+		{
+			Name:     "change_matching_" + entry.Name,
+			Resource: entry.Name,
+			Description: "Write the same values to every " + entry.Name + " matching a " +
+				"condition, however many that is. Use this instead of change_many_" +
+				entry.Name + " whenever you can describe the records but not list them: " +
+				"\"every contact with no group\", \"every order still pending\". You do " +
+				"not have to find the ids first, and you must not try: list_" + entry.Name +
+				" shows you a page at a time, so a table of any size cannot be enumerated " +
+				"into a change_many call. The server resolves the condition against the " +
+				"same list this key can read and writes in batches. Say what you are " +
+				"about to change and to how many records before calling it, and when the " +
+				"condition is a guess, call it with preview first.",
+			Method:  http.MethodPost,
+			Pattern: base + "/bulk",
+			Writes:  true,
+			Schema: objectSchema(map[string]interface{}{
+				"where": stringProp("Which records to change, as " + conditionGrammar +
+					". The field is one describe_" + entry.Name + " lists, and a dotted " +
+					"path reaches into an included relation: group.name is not empty."),
+				"patch": map[string]interface{}{
+					"type":        "object",
+					"description": "Field values written to every matching record.",
+				},
+				"preview": map[string]interface{}{
+					"type": "boolean",
+					"description": "Resolve the condition and report how many records it " +
+						"selects without writing anything. Nothing is changed when this " +
+						"is true.",
+				},
+				"search": stringProp("Narrow what is read before the condition is applied, " +
+					"the same free-text search list_" + entry.Name + " takes. Worth " +
+					"setting on a large table: it is the difference between reading the " +
+					"rows that could match and reading all of them."),
+				"filters": map[string]interface{}{
+					"type": "object",
+					"description": "Exact-match filters applied by the server before the " +
+						"condition, as field name to value.",
+				},
+			}, "where"),
+			run: func(s *Server, c *gin.Context, args map[string]interface{}) map[string]interface{} {
+				return s.changeMatching(c, entry, args)
 			},
 		},
 		{
@@ -568,22 +610,93 @@ func requireData(args map[string]interface{}, example string) ([]byte, map[strin
 	return body, nil
 }
 
-// requireItems reads the rows a grid tool is given.
+// itemsOf reads the rows a grid tool is given.
 //
 // Same shape of refusal as requireData: a caller that passed the rows at the
 // top level is told where they go, with an example, rather than being handed
 // the API's complaint about an empty body.
-func requireItems(args map[string]interface{}, tool string) ([]byte, map[string]interface{}) {
-	items, ok := args["items"].([]interface{})
-	if !ok || len(items) == 0 {
+func itemsOf(args map[string]interface{}, tool string) ([]interface{}, map[string]interface{}) {
+	raw, ok := args["items"].([]interface{})
+	if !ok || len(raw) == 0 {
 		return nil, text("The rows go in an items array. Call it like this: "+
-			tool+` + "`" + ` {"items": [{"name": "Example"}]}` + "`" + `, true)
+			tool+" {\"items\": [{\"name\": \"Example\"}]}", true)
 	}
-	body, err := json.Marshal(map[string]interface{}{"items": items})
-	if err != nil {
-		return nil, text("items is not valid JSON: "+err.Error(), true)
+	return raw, nil
+}
+
+// postItems sends rows to a /bulk-create or /bulk-edit route, in batches.
+//
+// The route caps items at 500, and a spreadsheet does not care. Before this,
+// 600 rows was a VALIDATION_ERROR naming a limit the caller had no way to
+// plan around; now it is two requests and one report. Each batch is still its
+// own transaction, so the guarantee is per batch rather than over the whole
+// call, and the answer says which batch stopped when one does: a half-applied
+// result that admits it is half-applied can be finished, and one that reports
+// success cannot.
+func (s *Server) postItems(c *gin.Context, tool, path string, args map[string]interface{}) map[string]interface{} {
+	items, bad := itemsOf(args, tool)
+	if bad != nil {
+		return bad
 	}
-	return body, nil
+
+	batches := chunkItems(items, bulkBatch)
+	if len(batches) == 1 {
+		body, err := json.Marshal(map[string]interface{}{"items": items})
+		if err != nil {
+			return text("the request could not be built: "+err.Error(), true)
+		}
+		return s.proxy(c, http.MethodPost, path, nil, body)
+	}
+
+	affected, done := 0, 0
+	for _, batch := range batches {
+		body, err := json.Marshal(map[string]interface{}{"items": batch})
+		if err != nil {
+			return text("the request could not be built: "+err.Error(), true)
+		}
+		status, out := s.dispatch(c, http.MethodPost, path, nil, body)
+		if status < 200 || status > 299 {
+			// Only said when it is true. A first batch that fails has saved
+			// nothing, and telling the caller to send "the rest" would lose
+			// every row it is holding.
+			saved := ""
+			if done > 0 {
+				saved = " The rows before them are already saved, so send the rest " +
+					"rather than the whole list again."
+			}
+			return jsonText(map[string]interface{}{
+				"tool":      tool,
+				"requested": len(items),
+				"affected":  affected,
+				"batches":   done,
+				"error": fmt.Sprintf("rows %d to %d were refused with %d: %s.%s",
+					done*bulkBatch+1, done*bulkBatch+len(batch), status, out, saved),
+			})
+		}
+		done++
+		affected += affectedCount(out, len(batch))
+	}
+	return jsonText(map[string]interface{}{
+		"tool":      tool,
+		"requested": len(items),
+		"affected":  affected,
+		"batches":   done,
+	})
+}
+
+func chunkItems(items []interface{}, size int) [][]interface{} {
+	if size < 1 {
+		size = 1
+	}
+	var out [][]interface{}
+	for start := 0; start < len(items); start += size {
+		end := start + size
+		if end > len(items) {
+			end = len(items)
+		}
+		out = append(out, items[start:end])
+	}
+	return out
 }
 
 // bulkAction is the one request shape behind change_many, delete_many and
@@ -596,7 +709,12 @@ func requireItems(args map[string]interface{}, tool string) ([]byte, map[string]
 func (s *Server) bulkAction(c *gin.Context, entry Resource, action string, args map[string]interface{}) map[string]interface{} {
 	raw, ok := args["ids"].([]interface{})
 	if !ok || len(raw) == 0 {
-		return text("ids is required: the records to "+action+", as an array of ids.", true)
+		hint := "."
+		if action == "patch" {
+			hint = ". If you cannot list the ids because there are too many to see, " +
+				"change_matching_" + entry.Name + " takes a condition instead."
+		}
+		return text("ids is required: the records to "+action+", as an array of ids"+hint, true)
 	}
 	ids := make([]string, 0, len(raw))
 	for _, value := range raw {
@@ -608,20 +726,63 @@ func (s *Server) bulkAction(c *gin.Context, entry Resource, action string, args 
 		return text("ids must be strings.", true)
 	}
 
-	payload := map[string]interface{}{"action": action, "ids": ids}
+	var patch map[string]interface{}
 	if action == "patch" {
-		patch, ok := args["patch"].(map[string]interface{})
+		patch, ok = args["patch"].(map[string]interface{})
 		if !ok || len(patch) == 0 {
 			return text("patch is required: the field values to write to every id.", true)
 		}
-		payload["patch"] = patch
 	}
 
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return text("the request could not be built: "+err.Error(), true)
+	// Split at the API's own cap rather than being refused by it. The cap is
+	// right: an unbounded IN clause is a way to lock a table by accident. What
+	// was wrong was making the caller discover it, which it could only do by
+	// failing on a list it had already spent its budget assembling.
+	batches := chunkIDs(ids, bulkBatch)
+	if len(batches) == 1 {
+		payload := map[string]interface{}{"action": action, "ids": ids}
+		if action == "patch" {
+			payload["patch"] = patch
+		}
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return text("the request could not be built: "+err.Error(), true)
+		}
+		return s.proxy(c, http.MethodPost, entry.Path+"/bulk", nil, body)
 	}
-	return s.proxy(c, http.MethodPost, entry.Path+"/bulk", nil, body)
+
+	affected, done := 0, 0
+	for _, batch := range batches {
+		payload := map[string]interface{}{"action": action, "ids": batch}
+		if action == "patch" {
+			payload["patch"] = patch
+		}
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return text("the request could not be built: "+err.Error(), true)
+		}
+		status, out := s.dispatch(c, http.MethodPost, entry.Path+"/bulk", nil, body)
+		if status < 200 || status > 299 {
+			return jsonText(map[string]interface{}{
+				"resource":  entry.Name,
+				"action":    action,
+				"requested": len(ids),
+				"affected":  affected,
+				"batches":   done,
+				"error": fmt.Sprintf("batch %d of %d was refused with %d: %s",
+					done+1, len(batches), status, out),
+			})
+		}
+		done++
+		affected += affectedCount(out, len(batch))
+	}
+	return jsonText(map[string]interface{}{
+		"resource":  entry.Name,
+		"action":    action,
+		"requested": len(ids),
+		"affected":  affected,
+		"batches":   done,
+	})
 }
 
 func requireID(args map[string]interface{}) (string, map[string]interface{}) {

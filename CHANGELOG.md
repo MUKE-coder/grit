@@ -23,6 +23,31 @@ Also worth knowing:
 ---
 
 
+## v3.620.0 - December 10, 2026
+
+### Changing the rows you can describe but not list
+
+An assistant was asked to put every contact whose phone starts with 254 into one group and the rest into another. It called `list_contacts` seven times, then `change_many_contacts` with no ids, and was refused: *ids is required*. It tried twice more and gave up. The conversation ends with four refused actions and an answer describing work that did not happen.
+
+Nothing was broken. `change_many` takes ids, the table holds 1,452 rows, and 1,452 ids is not something a model can carry: a page of a hundred is as far as it can see, so the selection it needs is one it can describe and never enumerate. The gap was in the tool list, not the model. Every resource now also has `change_matching_<resource>`, which takes a condition instead of ids: the server resolves it against the same list route the caller can already read, then writes through the same bulk route in batches. Both halves keep the permissions, the organisation scope and the policy rules they had, because neither half is new code against the table. It takes `preview`, which reports what the condition selects and writes nothing.
+
+The condition is the grammar `read_file` already took over a spreadsheet, applied to records: `group_id is empty`, `phone starts with +254`, `group.name contains Friends`. Two tests are new on both sides, `does not start with` and `does not contain`, because "the rest" is half of every real request and before this it had no spelling at all. One language in both places, with a test that reads both sources and fails if they drift.
+
+#### Imports land in the thing they were meant to land in
+
+The second half of the same report: "create a group called google contacts and import all contacts into it" created the group, then imported every row with no group. The import mapping could only move a column that was in the file, and the group was not. `import_rows` now takes `set`, values written identically into every imported row, so the group is part of the import rather than a patch somebody has to remember afterwards. Naming a column the import has no place for is refused and says what the columns are, because a row that quietly does not belong to what somebody named is the failure this exists to end.
+
+#### The 500 cap is the server's problem now
+
+Every bulk route caps a request at 500, for the reason its own comment gives: an unbounded IN clause is a way to lock a table by accident. That cap is right and it stays. What was wrong was leaving the caller to discover it by being refused, on a list it had already spent its whole budget assembling. `create_many`, `update_many`, `change_many`, `delete_many`, `archive_many` and `restore_many` all split and loop now, and report how many rows landed in how many batches. Each batch is still its own transaction, so the guarantee is per batch rather than over the whole call, and a batch that fails says which one and what is already saved. 1,452 contacts is three requests and one answer.
+
+Checked against a generated project with 1,452 contacts and three groups: 1,452 created in three batches, 484 sorted by +254 and 968 by not-+254, then 40 rows cleared of their group and swept up again by `group_id is empty`.
+
+#### The navbar has somewhere to go
+
+The generated marketing navbar held a logo on the left, three dropdowns in the middle, and nothing at all on the right. A page whose navigation offers no way to begin asks the reader to scroll back up and find the hero again, and the right-hand end of a navbar is the first place anybody looks for the next step. A SaaS gets Log in and Get started; everything else gets the admin panel, which on a single-app project is the only way in. Both are in the mobile sheet too, because a call to action that only exists above 768px is one most of the traffic never sees.
+
+
 ## v3.619.0 - December 10, 2026
 
 ### The marketing page, rebuilt around a frame

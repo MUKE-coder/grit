@@ -36,6 +36,8 @@ func agentFiles(root string, opts Options) map[string]string {
 		filepath.Join(apiRoot, "internal", "mcp", "import.go"):          apiMCPImportGo(),
 		filepath.Join(apiRoot, "internal", "mcp", "file_tools.go"):      apiMCPFileToolsGo(),
 		filepath.Join(apiRoot, "internal", "mcp", "file_tools_test.go"): apiMCPFileToolsTestGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "match.go"):           apiMCPMatchGo(),
+		filepath.Join(apiRoot, "internal", "mcp", "match_test.go"):      apiMCPMatchTestGo(),
 		filepath.Join(apiRoot, "internal", "mcp", "import_test.go"):     apiMCPImportTestGo(),
 		filepath.Join(apiRoot, "internal", "mcp", "resources.go"):       apiMCPResourcesGo(),
 		filepath.Join(apiRoot, "internal", "mcp", "describe.go"):        apiMCPDescribeGo(),
