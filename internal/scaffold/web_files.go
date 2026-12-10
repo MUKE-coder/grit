@@ -479,7 +479,7 @@ func webGlobalCSS() string {
     border-color: var(--border);
   }
 }
-` + webHeroPreviewCSS + `
+` + webHeroPreviewCSS + webLandingCSS + `
 
 /* v3.28.1 — theme-aware CSS variables. Web mirrors admin's variable
  * system so a single THEME=<name> in .env paints both surfaces. */
@@ -791,14 +791,14 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-border/50 bg-background/80 backdrop-blur-lg">
-      <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-6">
+    <nav className="sticky top-0 z-50 border-b border-border bg-background/80 backdrop-blur-lg">
+      <div className="grit-frame flex h-16 items-center justify-between px-6">
         {/* Logo */}
         <Link href="/" className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 border border-accent/20">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-accent-line bg-accent-soft">
             <span className="text-accent font-mono font-bold text-sm">` + projectInitial(opts) + `</span>
           </div>
-          <span className="text-lg font-bold tracking-tight">` + opts.ProjectName + `</span>
+          <span className="text-base font-semibold tracking-tight text-foreground">` + opts.ProjectName + `</span>
         </Link>
 
         {/* Desktop nav */}
@@ -819,8 +819,8 @@ export function Navbar() {
 
       {/* Mobile menu */}
       {mobileOpen && (
-        <div className="md:hidden border-t border-border/50 bg-background/95 backdrop-blur-lg">
-          <div className="mx-auto max-w-5xl px-6 py-4 flex flex-col gap-3">
+        <div className="md:hidden border-t border-border bg-background/95 backdrop-blur-lg">
+          <div className="grit-frame px-6 py-4 flex flex-col gap-3">
             <MegaMenuMobile onNavigate={() => setMobileOpen(false)} />
             {/* grit:nav:account-mobile */}
           </div>
@@ -851,13 +851,13 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-border/50 bg-background/80 backdrop-blur-lg">
-      <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-6">
+    <nav className="sticky top-0 z-50 border-b border-border bg-background/80 backdrop-blur-lg">
+      <div className="grit-frame flex h-16 items-center justify-between px-6">
         <Link href="/" className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 border border-accent/20">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-accent-line bg-accent-soft">
             <span className="text-accent font-mono font-bold text-sm">` + projectInitial(opts) + `</span>
           </div>
-          <span className="text-lg font-bold tracking-tight">` + opts.ProjectName + `</span>
+          <span className="text-base font-semibold tracking-tight text-foreground">` + opts.ProjectName + `</span>
         </Link>
 
         <div className="hidden md:flex items-center gap-6">
@@ -876,8 +876,8 @@ export function Navbar() {
       </div>
 
       {mobileOpen && (
-        <div className="md:hidden border-t border-border/50 bg-background/95 backdrop-blur-lg">
-          <div className="mx-auto max-w-5xl px-6 py-4 flex flex-col gap-3">
+        <div className="md:hidden border-t border-border bg-background/95 backdrop-blur-lg">
+          <div className="grit-frame px-6 py-4 flex flex-col gap-3">
             <MegaMenuMobile onNavigate={() => setMobileOpen(false)} />
             {/* grit:nav:account-mobile */}
             <div className="mt-2 border-t border-border/50 pt-3">
@@ -892,29 +892,159 @@ export function Navbar() {
 `
 }
 
+// webFooter emits components/footer.tsx.
+//
+// Four columns and a bottom bar, inside the same frame as everything above
+// it, so the rules running down the page reach the bottom of it.
+//
+// No subscribe box, although the reference design has one. A form with no
+// endpoint behind it is a control that silently does nothing, which is worse
+// on a footer than having no form at all: somebody will type their address
+// into it. Add one when there is somewhere for it to post.
 func webFooter(opts Options) string {
-	return `
+	return `import Link from "next/link";
+
+import { API_URL } from "@/lib/api-core";
+
+// Where the admin panel is. A triple project runs it on its own port; a double
+// has it as a route group in this app. NEXT_PUBLIC_ADMIN_URL overrides both.
+const ADMIN_URL = process.env.NEXT_PUBLIC_ADMIN_URL || "{{ADMIN_HREF}}";
+
+// The columns. Edit them: these are the links a project has on its first day,
+// not the links it should have on its hundredth. An entry with external: true
+// opens in a new tab and is announced as doing so.
+const COLUMNS: {
+  heading: string;
+  links: { label: string; href: string; external?: boolean }[];
+}[] = [
+  {
+    heading: "Product",
+    links: [
+` + footerProductLinks(opts) + `    ],
+  },
+  {
+    heading: "Developers",
+    links: [
+      { label: "API docs", href: API_URL + "/docs", external: true },
+      { label: "Health check", href: API_URL + "/api/v1/health", external: true },
+      { label: "Admin panel", href: ADMIN_URL, external: true },
+    ],
+  },
+  {
+    heading: "Account",
+    links: [
+` + footerAccountLinks(opts) + `    ],
+  },
+  // A Legal column goes here once there are pages for it to point at. It is
+  // left out rather than stubbed: a footer link to a 404 is worse than a
+  // footer with three columns.
+];
+
 export function Footer() {
   return (
-    <footer className="border-t border-border/50 bg-background">
-      <div className="mx-auto max-w-5xl px-6 py-8">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2 text-sm text-text-muted">
-            <span className="font-semibold text-text-secondary">` + opts.ProjectName + `</span>
-            <span className="text-border">·</span>
-            <span>Built with Grit</span>
+    <footer className="relative border-t border-border bg-background">
+      <div className="grit-frame px-6 py-14">
+        <i aria-hidden="true" className="grit-corner grit-corner-l" />
+        <i aria-hidden="true" className="grit-corner grit-corner-r" />
+        <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+          <div className="max-w-sm">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-accent-line bg-accent-soft font-mono text-sm font-bold text-accent">
+                ` + projectInitial(opts) + `
+              </span>
+              <span className="text-base font-semibold tracking-tight text-foreground">
+                ` + opts.ProjectName + `
+              </span>
+            </Link>
+            <p className="mt-4 text-sm leading-relaxed text-text-secondary">
+              ` + footerTagline(opts) + `
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3">
+            {COLUMNS.map((column) => (
+              <div key={column.heading}>
+                <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+                  {column.heading}
+                </p>
+                <ul className="mt-4 space-y-2.5">
+                  {column.links.map((link) => (
+                    <li key={link.label}>
+                      {link.external ? (
+                        <a
+                          href={link.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded text-sm text-text-secondary transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                        >
+                          {link.label}
+                          <span className="sr-only"> (opens in a new tab)</span>
+                        </a>
+                      ) : (
+                        <Link
+                          href={link.href}
+                          className="rounded text-sm text-text-secondary transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                        >
+                          {link.label}
+                        </Link>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
         </div>
-        <div className="mt-6 pt-6 border-t border-border/30 text-center">
+
+        <div className="mt-14 flex flex-col items-start justify-between gap-4 border-t border-border pt-6 sm:flex-row sm:items-center">
           <p className="text-xs text-text-muted">
             &copy; {new Date().getFullYear()} ` + opts.ProjectName + `. All rights reserved.
           </p>
+          <p className="font-mono text-xs text-text-muted">Built with Grit</p>
         </div>
       </div>
     </footer>
   );
 }
 `
+}
+
+// footerTagline says what this project is, in the project's own words. Not
+// Grit's: a generated app that describes the framework on its own footer is
+// advertising somebody else's product on the client's site.
+func footerTagline(opts Options) string {
+	if opts.SaaS {
+		return opts.ProjectName + ` is where your team works. One account, one
+              place, everything in it.`
+	}
+	return `A full-stack application on Go, React and the Grit framework.
+              Production-ready from day one.`
+}
+
+func footerProductLinks(opts Options) string {
+	links := "      { label: \"Home\", href: \"/\" },\n"
+	// grit remove resource Blog cuts between these markers, so the column
+	// loses the entry rather than keeping a link to a 404.
+	links += "      // grit:footer:blog-start\n"
+	links += "      { label: \"Blog\", href: \"/blog\" },\n"
+	links += "      // grit:footer:blog-end\n"
+	if opts.SaaSBilling {
+		links += "      { label: \"Pricing\", href: \"/pricing\" },\n"
+	}
+	return links
+}
+
+func footerAccountLinks(opts Options) string {
+	if !opts.SaaS {
+		return "      { label: \"Admin panel\", href: ADMIN_URL, external: true },\n"
+	}
+	links := "      { label: \"Log in\", href: \"/login\" },\n"
+	links += "      { label: \"Sign up\", href: \"/register\" },\n"
+	links += "      { label: \"Dashboard\", href: \"/dashboard\" },\n"
+	return links
 }
 
 // v3.31.49 -- webDevLinks emits the DevLinks component that renders
@@ -944,7 +1074,8 @@ import {
   Mail,
   LayoutDashboard,
   FileText,
-  ExternalLink,
+  ArrowUpRight,
+  EyeOff,
 } from "lucide-react";
 import { API_URL } from "@/lib/api-core";
 
@@ -985,22 +1116,34 @@ const groupAccent: Record<DevLink["group"], string> = {
 export function DevLinks() {
   if (process.env.NODE_ENV === "production") return null;
   return (
-    <section className="py-16 border-t border-border/50">
-      <div className="mx-auto max-w-5xl px-6">
-        <div className="mb-8">
-          <p className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-            Local development
-          </p>
-          <h2 className="mt-1 text-2xl font-bold tracking-tight text-foreground">
-            Developer links
-          </h2>
-          <p className="mt-1 max-w-prose text-sm text-text-secondary">
-            All the dashboards and consoles your project ships with, wired to
-            your local ports. Hidden in production.
-          </p>
+    <section className="relative border-t border-border">
+      <div className="grit-frame px-6 py-20 sm:py-24">
+        <i aria-hidden="true" className="grit-corner grit-corner-l" />
+        <i aria-hidden="true" className="grit-corner grit-corner-r" />
+        <div className="flex flex-wrap items-end justify-between gap-6">
+          <div>
+            <p className="font-mono text-xs font-medium uppercase tracking-[0.08em] text-text-muted">
+              {"{ Local development }"}
+            </p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-[-0.03em] text-foreground sm:text-4xl">
+              Developer links
+            </h2>
+            <p className="mt-2 max-w-prose text-sm text-text-secondary">
+              Every dashboard and console your project ships with, wired to
+              your local ports.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-2 rounded-full border border-border bg-bg-secondary px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.06em] text-text-muted">
+            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+            Hidden in production
+          </span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {LINKS.map((l) => {
+
+        {/* A table of addresses rather than a grid of cards. These are
+            eight links to the same kind of thing, and eight cards of equal
+            weight is how a reader ends up reading none of them. */}
+        <div className="mt-10 overflow-hidden rounded-2xl border border-border">
+          {LINKS.map((l, index) => {
             const Icon = l.icon;
             return (
               <a
@@ -1008,19 +1151,34 @@ export function DevLinks() {
                 href={l.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group rounded-xl border border-border bg-bg-elevated p-4 transition-colors hover:bg-bg-hover"
+                className={
+                  "group flex items-center gap-4 bg-bg-elevated px-5 py-4 transition-colors hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent" +
+                  (index > 0 ? " border-t border-border" : "")
+                }
               >
-                <div className="flex items-start justify-between">
-                  <span className={"inline-flex h-9 w-9 items-center justify-center rounded-lg " + groupAccent[l.group]}>
-                    <Icon className="h-4 w-4" />
+                <span
+                  className={
+                    "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg " +
+                    groupAccent[l.group]
+                  }
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-foreground">
+                    {l.title}
                   </span>
-                  <ExternalLink className="h-3.5 w-3.5 text-text-muted opacity-0 transition-opacity group-hover:opacity-100" />
-                </div>
-                <p className="mt-3 text-sm font-semibold text-foreground group-hover:text-accent">{l.title}</p>
-                <p className="mt-0.5 text-xs text-text-muted">{l.description}</p>
-                <p className="mt-2 truncate text-xs font-mono text-text-muted">
+                  <span className="mt-0.5 block truncate text-xs text-text-muted">
+                    {l.description}
+                  </span>
+                </span>
+                <span className="hidden shrink-0 font-mono text-xs text-text-secondary sm:block">
                   {l.href.replace(/^https?:\/\//, "")}
-                </p>
+                </span>
+                <ArrowUpRight
+                  aria-hidden="true"
+                  className="h-4 w-4 shrink-0 text-text-muted transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                />
               </a>
             );
           })}

@@ -91,6 +91,83 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.619.0 */}
+            <div className="mb-12" id="v3.619.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.619.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 10, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>The marketing page, rebuilt around a frame</h3>
+
+                <p>
+                  v3.617.0 made aurola the default theme, which changed the
+                  colours of the generated landing page and nothing else. The
+                  page under them was the old one. This is the page.
+                </p>
+
+                <p>
+                  The whole structure is one idea: a 1200px measure with a rule
+                  down each side, a top border on every section, and a small
+                  accent square where the two cross. That is what makes eight
+                  sections read as one page rather than as a stack of bands,
+                  and it costs four CSS utilities and a new token. The rules
+                  are <code>--rail</code>, derived from <code>--border</code>
+                  towards the page, because a full border there draws a box
+                  around the content instead of reading as the edge of the
+                  paper. Below 900px the rules and the marks go away with the
+                  space they need.
+                </p>
+
+                <p>
+                  The sections: a hero on graph paper with an announcement
+                  pill, an 80px headline and the product preview under it; a
+                  mono strip naming what the project is built on; the three
+                  pieces of the stack as cards, each labelled with the port it
+                  listens on and each a link to it; recent posts on a tinted
+                  band; the developer links as a table of addresses rather than
+                  eight equal cards; and a closing section on graph paper like
+                  the hero, so the page ends the way it started. The footer is
+                  three columns and a bottom bar inside the same frame.
+                </p>
+
+                <p>
+                  One decision worth knowing before editing it. The primary
+                  button is <code>bg-foreground text-background</code>, not the
+                  accent. The accent does three jobs on this page: one word in
+                  each heading, the corner marks, and the focus ring. A page
+                  where it is also the button, also the links and also the
+                  icon tiles has no accent. A test fails the build if a button
+                  on these pages is filled with it.
+                </p>
+
+                <p>
+                  It is tokenised rather than written for aurola, so a project
+                  on mono, amber or coral gets the same layout in its own
+                  colours. Checked on all three. The accented word in a heading
+                  is a gradient mixed from <code>--accent</code> towards{' '}
+                  <code>--text-primary</code>, which darkens it on a light
+                  theme and lightens it on a dark one, so it improves contrast
+                  in both directions rather than one.
+                </p>
+
+                <p>
+                  The TanStack frontend&apos;s home page got the same
+                  treatment. The hero&apos;s product preview was left exactly
+                  as it was: it renders the real dashboard&apos;s real chrome
+                  in the project&apos;s own tokens, and the reference
+                  design&apos;s browser window with traffic lights would have
+                  been a step down from that. The footer has no subscribe box
+                  for the same reason: there is no endpoint behind one, and a
+                  field somebody types their address into that does nothing is
+                  worse than no field.
+                </p>
+              </div>
+            </div>
+
             {/* v3.618.0 */}
             <div className="mb-12" id="v3.618.0">
               <div className="flex items-center gap-3 mb-4">

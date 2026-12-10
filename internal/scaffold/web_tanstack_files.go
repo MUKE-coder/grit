@@ -294,6 +294,7 @@ export const Route = createRootRoute({
 
 func webTanStackIndexRoute(opts Options) string {
 	return fmt.Sprintf(`import { createFileRoute, Link } from '@tanstack/react-router'
+import { ArrowRight, ArrowUpRight, Database, LayoutDashboard, Zap } from 'lucide-react'
 
 export const Route = createFileRoute('/')({
   component: HomePage,
@@ -301,57 +302,176 @@ export const Route = createFileRoute('/')({
 
 function HomePage() {
   return (
-    <div className="relative">
+    <div className="flex flex-col">
       {/* Hero */}
-      <section className="relative py-24 px-6">
-        <div className="max-w-5xl mx-auto text-center">
-          <span className="inline-flex items-center rounded-full bg-accent/10 border border-accent/20 px-4 py-1.5 text-sm font-medium text-accent mb-6">
-            Built with Grit
-          </span>
-          <h1 className="text-5xl md:text-7xl font-bold tracking-tight mb-6">
-            <span className="text-foreground">Build faster with</span>{' '}
-            <span className="text-accent">
-              %s
-            </span>
+      <section className="relative overflow-x-clip">
+        <div aria-hidden="true" className="grit-gridbg" />
+        <div className="grit-frame px-6 pb-20 pt-16 text-center sm:pt-24">
+          <a
+            href="/admin"
+            className="group inline-flex items-center gap-2 rounded-full border border-border bg-bg-secondary py-1.5 pl-4 pr-3 text-sm text-text-secondary transition-colors hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            The admin panel ships inside this binary
+            <ArrowRight
+              aria-hidden="true"
+              className="h-3.5 w-3.5 text-text-muted transition-transform duration-150 group-hover:translate-x-0.5"
+            />
+          </a>
+
+          <h1 className="mx-auto mt-7 max-w-3xl text-[2.75rem] font-semibold leading-[1.05] tracking-[-0.035em] text-foreground sm:text-6xl lg:text-[5rem] lg:tracking-[-0.045em]">
+            Build faster with{' '}
+            <span className="grit-accent-text">%s</span>
           </h1>
-          <p className="text-xl text-text-muted max-w-2xl mx-auto mb-10 leading-relaxed">
-            A full-stack application powered by Go, React, and the Grit framework.
+
+          <p className="mx-auto mt-6 max-w-xl text-base leading-relaxed text-text-secondary sm:text-lg lg:max-w-2xl lg:text-xl">
+            A full-stack application powered by Go, React and the Grit framework.
             Production-ready from day one.
           </p>
-          <div className="flex items-center justify-center gap-4">
+
+          <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Link
               to="/blog"
-              className="inline-flex items-center px-6 py-3 rounded-lg bg-accent text-accent-fg font-medium hover:bg-accent-hover transition-colors"
+              className="group inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-foreground px-5 text-[15px] font-medium text-background transition-colors hover:bg-foreground/[0.86] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
             >
-              Read the Blog
+              Read the blog
+              <ArrowRight
+                aria-hidden="true"
+                className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5"
+              />
             </Link>
             <a
-              href="/api/health"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center px-6 py-3 rounded-lg border border-border text-foreground font-medium hover:bg-bg-tertiary transition-colors"
+              href="/admin"
+              className="inline-flex h-12 w-full items-center justify-center rounded-xl border border-border-strong px-5 text-[15px] font-medium text-foreground transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
             >
-              API Health Check
+              Open the admin panel
             </a>
           </div>
         </div>
       </section>
 
-      {/* Features */}
-      <section className="py-20 px-6 border-t border-border/30">
-        <div className="max-w-5xl mx-auto">
-          <h2 className="text-3xl font-bold text-center mb-12">What{"'"}s Included</h2>
-          <div className="grid md:grid-cols-3 gap-6">
+      {/* What it is built on */}
+      <section className="relative border-t border-border">
+        <div className="grit-frame flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-6 py-5 sm:justify-start">
+          <i aria-hidden="true" className="grit-corner grit-corner-l" />
+          <i aria-hidden="true" className="grit-corner grit-corner-r" />
+          <span className="font-mono text-xs font-medium uppercase tracking-[0.08em] text-text-muted">
+            Built on
+          </span>
+          {['Go', 'Gin', 'GORM', 'React', 'TanStack', 'Tailwind'].map((name, index) => (
+            <span key={name} className="flex items-center gap-4">
+              {index > 0 && (
+                <span aria-hidden="true" className="text-border-strong">
+                  /
+                </span>
+              )}
+              <span className="font-mono text-xs text-text-secondary">{name}</span>
+            </span>
+          ))}
+        </div>
+      </section>
+
+      {/* What is included */}
+      <section className="relative border-t border-border">
+        <div className="grit-frame px-6 py-20 sm:py-24">
+          <i aria-hidden="true" className="grit-corner grit-corner-l" />
+          <i aria-hidden="true" className="grit-corner grit-corner-r" />
+          <div className="max-w-2xl">
+            <p className="font-mono text-xs font-medium uppercase tracking-[0.08em] text-text-muted">
+              {"{ What's included }"}
+            </p>
+            <h2 className="mt-3 text-3xl font-semibold leading-[1.1] tracking-[-0.03em] text-foreground sm:text-4xl lg:text-[3.25rem] lg:tracking-[-0.04em]">
+              One binary,{' '}
+              <span className="grit-accent-text">already wired together.</span>
+            </h2>
+            <p className="mt-4 text-base leading-relaxed text-text-secondary">
+              The API, this app and the admin panel share one set of types and
+              ship as one file, so a field you add in Go turns up in all three.
+            </p>
+          </div>
+
+          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {[
-              { title: 'Go API', desc: 'Gin + GORM with JWT auth, RBAC, file uploads, and background jobs.' },
-              { title: 'React Frontend', desc: 'TanStack Router + React Query + Tailwind CSS. Fast and lightweight.' },
-              { title: 'Full-Stack DX', desc: 'Shared types, one-command resource generation, hot reload everywhere.' },
-            ].map((f) => (
-              <div key={f.title} className="rounded-xl border border-border/40 bg-bg-elevated/50 p-6">
-                <h3 className="text-lg font-semibold mb-2">{f.title}</h3>
-                <p className="text-sm text-text-muted leading-relaxed">{f.desc}</p>
-              </div>
-            ))}
+              {
+                icon: Database,
+                title: 'Go API',
+                desc: 'Gin and GORM, with JWT auth, roles, file uploads and background jobs.',
+                label: '/api/v1',
+                href: '/api/v1/health',
+              },
+              {
+                icon: Zap,
+                title: 'React frontend',
+                desc: 'TanStack Router, React Query and Tailwind, sharing types with the API.',
+                label: '/',
+                href: '/',
+              },
+              {
+                icon: LayoutDashboard,
+                title: 'Admin panel',
+                desc: 'A resource-driven dashboard: tables, forms, filters and exports.',
+                label: '/admin',
+                href: '/admin',
+              },
+            ].map((item) => {
+              const Icon = item.icon
+              return (
+                <a
+                  key={item.title}
+                  href={item.href}
+                  className="group flex flex-col rounded-2xl border border-border bg-bg-secondary p-6 text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                >
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-accent-line bg-accent-soft">
+                    <Icon className="h-4 w-4 text-accent" aria-hidden="true" />
+                  </span>
+                  <h3 className="mt-5 text-base font-semibold text-foreground">{item.title}</h3>
+                  <p className="mt-2 flex-1 text-sm leading-relaxed text-text-secondary">
+                    {item.desc}
+                  </p>
+                  <span className="mt-5 inline-flex items-center gap-1.5 font-mono text-xs text-text-muted">
+                    {item.label}
+                    <ArrowUpRight
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                    />
+                  </span>
+                </a>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* The last word */}
+      <section className="relative overflow-x-clip border-t border-border">
+        <div aria-hidden="true" className="grit-gridbg" />
+        <div className="grit-frame px-6 py-24 text-center sm:py-28">
+          <i aria-hidden="true" className="grit-corner grit-corner-l" />
+          <i aria-hidden="true" className="grit-corner grit-corner-r" />
+          <h2 className="mx-auto max-w-2xl text-3xl font-semibold leading-[1.08] tracking-[-0.03em] text-foreground sm:text-5xl sm:tracking-[-0.04em]">
+            Everything is{' '}
+            <span className="grit-accent-text">already running.</span>
+          </h2>
+          <p className="mx-auto mt-5 max-w-md text-base text-text-secondary">
+            Generate a resource and it appears in the API, the admin panel and
+            the shared types at once.
+          </p>
+          <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <a
+              href="/admin"
+              className="group inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-foreground px-5 text-[15px] font-medium text-background transition-colors hover:bg-foreground/[0.86] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
+            >
+              Open the admin panel
+              <ArrowRight
+                aria-hidden="true"
+                className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5"
+              />
+            </a>
+            <a
+              href="/docs"
+              className="inline-flex h-12 w-full items-center justify-center rounded-xl border border-border-strong px-5 text-[15px] font-medium text-foreground transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
+            >
+              Read the API docs
+            </a>
           </div>
         </div>
       </section>

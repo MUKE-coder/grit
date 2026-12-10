@@ -23,6 +23,23 @@ Also worth knowing:
 ---
 
 
+## v3.619.0 - December 10, 2026
+
+### The marketing page, rebuilt around a frame
+
+v3.617.0 made aurola the default theme, which changed the colours of the generated landing page and nothing else. The page under them was the old one. This is the page.
+
+The whole structure is one idea: a 1200px measure with a rule down each side, a top border on every section, and a small accent square where the two cross. That is what makes eight sections read as one page rather than as a stack of bands, and it costs four CSS utilities and a new token. The rules are `--rail`, derived from `--border` towards the page, because a full border there draws a box around the content instead of reading as the edge of the paper. Below 900px the rules and the marks go away with the space they need.
+
+The sections: a hero on graph paper with an announcement pill, an 80px headline and the product preview under it; a mono strip naming what the project is built on; the three pieces of the stack as cards, each labelled with the port it listens on and each a link to it; recent posts on a tinted band; the developer links as a table of addresses rather than eight equal cards; and a closing section on graph paper like the hero, so the page ends the way it started. The footer is three columns and a bottom bar inside the same frame.
+
+One decision worth knowing before editing it. The primary button is `bg-foreground text-background`, not the accent. The accent does three jobs on this page: one word in each heading, the corner marks, and the focus ring. A page where it is also the button, also the links and also the icon tiles has no accent. A test fails the build if a button on these pages is filled with it.
+
+It is tokenised rather than written for aurola, so a project on mono, amber or coral gets the same layout in its own colours. Checked on all three. The accented word in a heading is a gradient mixed from `--accent` towards `--text-primary`, which darkens it on a light theme and lightens it on a dark one, so it improves contrast in both directions rather than one.
+
+The TanStack frontend's home page got the same treatment. The hero's product preview was left exactly as it was: it renders the real dashboard's real chrome in the project's own tokens, and the reference design's browser window with traffic lights would have been a step down from that. The footer has no subscribe box for the same reason: there is no endpoint behind one, and a field somebody types their address into that does nothing is worse than no field.
+
+
 ## v3.618.0 - December 10, 2026
 
 ### The assistant can read the file, and fix it on the way in

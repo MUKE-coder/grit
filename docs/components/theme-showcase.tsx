@@ -15,6 +15,12 @@ import { WindowDots } from '@/components/window-dots'
  * Retake them the same way if the admin changes: run a generated project, flip
  * data-theme on <html>, screenshot at 1440×860. Anything else and the four stop
  * being comparable, which is the whole point of showing them together.
+ *
+ * Aurola, the default since v3.617.0, has no tile here yet for exactly that
+ * reason: the only shot of it is from a different project at a different size,
+ * and an incomparable screenshot in a comparison is worse than a missing one.
+ * It needs retaking against the same seeded project as the rest. The full list,
+ * aurola included, is on /docs/design/styles-and-themes.
  */
 
 interface Theme {
@@ -32,7 +38,8 @@ const THEMES: Theme[] = [
   {
     key: 'atlas',
     name: 'Atlas',
-    tagline: 'The default. Professional blue on white: teams, dashboards, internal tools.',
+    tagline:
+      'Professional blue on white: teams, dashboards, internal tools. The default before v3.617.0.',
     accent: '#2563eb',
     image: '/images/themes/atlas.png',
     scaffoldFlag: true,

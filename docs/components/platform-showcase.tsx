@@ -48,7 +48,7 @@ const PLATFORMS: Platform[] = [
     icon: Globe,
     headline: 'A Next.js app and a real admin panel',
     blurb:
-      'Two front-ends against one Go API: a public web app and a resource-driven admin panel with tables, filters, multi-step forms and RBAC already wired up.',
+      'Two front-ends against one Go API: a public web app that opens on a designed marketing page, and a resource-driven admin panel with tables, filters, multi-step forms and RBAC already wired up.',
     image: '/images/platforms/admin.png',
     shell: 'browser',
     chromeLabel: 'localhost:3001/dashboard',

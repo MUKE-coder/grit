@@ -272,6 +272,12 @@ func derivedTokenCSS() string {
      say a thing is not configured. --border is too quiet to carry either. */
   --border-strong: color-mix(in srgb, var(--border) 70%, var(--text-muted));
 
+  /* Quieter than --border, for a line that is structure rather than an edge:
+     the two vertical rules running the height of the marketing page, and the
+     grid behind the hero. A full --border there draws a box around the page;
+     this reads as the paper it is printed on. */
+  --rail: color-mix(in srgb, var(--border) 55%, var(--bg-primary));
+
   /* Tinted fill and hairline, per colour. 12% reads as a tint rather than a
      block at every lightness we ship; 32% is a visible edge that is still
      quieter than the text it surrounds. */
@@ -423,6 +429,7 @@ const themeTokenMap = `  --color-background: var(--bg-primary);
   --color-surface-input: var(--surface-input);
   --color-bg-pressed: var(--bg-pressed);
   --color-border-strong: var(--border-strong);
+  --color-rail: var(--rail);
   --color-accent-soft: var(--accent-soft);
   --color-accent-line: var(--accent-line);
   --color-success-soft: var(--success-soft);

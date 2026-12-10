@@ -77,18 +77,35 @@ export const getPublishedBlog = cache(async (slug: string): Promise<Blog | null>
 `
 }
 
-// webLandingPage emits apps/web/app/(marketing)/page.tsx.
+// The landing page.
 //
-// The grit:home:blog-* markers are what grit remove resource Blog cuts out, and
-// what this writer cuts when the project has no Blog model. See blog_regions.go
-// for why that happens here rather than only there.
+// Eight sections inside one frame, which is the whole of the structure: a
+// 1200px measure with a rule down each side, a top border on every section,
+// and a small accent square where the two cross. That frame is why the page
+// reads as one thing rather than as a stack of bands, and it costs four CSS
+// utilities (see web_landing_css.go) and nothing else.
+//
+// The headline is 80px at -0.045em, which is the one place on the page where
+// the type does any work. Everything under it is 14px and 15px, because a
+// marketing page where four things shout has nothing left to emphasise.
+//
+// Two decisions worth knowing before editing this:
+//
+// The primary button is --text-primary on --bg-primary, not the accent. The
+// accent is spent on three things only: one word in each heading, the corner
+// marks, and the focus ring. A page where the accent is also the button, also
+// the links, also the icon tiles is a page with no accent.
+//
+// The page is tokenised, not written for one theme. A project on mono or
+// coral gets the same layout in its own colours.
 func webLandingPage(opts Options, hasBlog bool) string {
-	src := `import { ArrowRight, Database, LayoutDashboard, Zap } from "lucide-react";
+	src := `import { ArrowRight, ArrowUpRight, Database, LayoutDashboard, Zap } from "lucide-react";
 import Link from "next/link";
 import { HeroPreview } from "@/components/marketing/hero-preview";
 ` + landingSignupImport(opts) + `// grit:home:blog-import
 import { getPublishedBlogs } from "@/lib/blog-api";
 import { DevLinks } from "@/components/dev-links";
+import { API_URL } from "@/lib/api-core";
 
 // Where the admin panel is. A triple project runs it on its own port; a double
 // has it as a route group in this app. NEXT_PUBLIC_ADMIN_URL overrides both.
@@ -98,6 +115,30 @@ const ADMIN_URL = process.env.NEXT_PUBLIC_ADMIN_URL || "{{ADMIN_HREF}}";
 // what a crawler reads, already holds the latest posts.
 export const revalidate = 60;
 
+// The marks where a section's top border crosses the frame's rules. Two
+// absolutely positioned squares, decorative, hidden below 900px with the
+// rules they belong to.
+function Corners() {
+  return (
+    <>
+      <i aria-hidden="true" className="grit-corner grit-corner-l" />
+      <i aria-hidden="true" className="grit-corner grit-corner-r" />
+    </>
+  );
+}
+
+// The eyebrow over a section heading. Mono, because it is a label rather than
+// a sentence, and the braces are there so it reads as one at a glance.
+function Eyebrow({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="font-mono text-xs font-medium uppercase tracking-[0.08em] text-text-muted">
+      {"{ "}
+      {children}
+      {" }"}
+    </p>
+  );
+}
+
 export default async function HomePage() {
   // grit:home:blog-hook-start
   const { blogs } = await getPublishedBlogs(1, 3);
@@ -106,29 +147,26 @@ export default async function HomePage() {
   return (
     <div className="flex flex-col">
       {/* Hero.
-          The headline block is held to max-w-2xl so the measure stays
-          readable, and the product sits below it at the page's full width.
-          py-20 rather than py-24 because there is something under the
-          buttons now: the old spacing was holding up an empty screen. */}
-      {/* overflow-x-clip, not hidden: the preview's glow is deliberately
-          wider than its frame, and at 375px that bled 24px past the viewport
-          and gave the whole page a horizontal scrollbar. clip contains it
-          without making this section a scroll container. */}
-      <section className="overflow-x-clip">
-        <div className="mx-auto max-w-5xl px-6 pb-20 pt-20 sm:pt-24">
-          <div className="mx-auto max-w-2xl text-center">
-            <h1 className="text-5xl font-bold tracking-tight sm:text-6xl">
-              ` + landingHeadline(opts) + `
-            </h1>
+          overflow-x-clip, not hidden: the preview's glow is deliberately
+          wider than its frame, and at 375px that bled past the viewport and
+          gave the whole page a horizontal scrollbar. clip contains it without
+          making this section a scroll container. */}
+      <section className="relative overflow-x-clip">
+        <div aria-hidden="true" className="grit-gridbg" />
+        <div className="grit-frame px-6 pb-20 pt-16 text-center sm:pt-24">
+` + landingAnnouncement(opts) + `
+          <h1 className="mx-auto mt-7 max-w-3xl text-[2.75rem] font-semibold leading-[1.05] tracking-[-0.035em] text-foreground sm:text-6xl lg:text-[5rem] lg:tracking-[-0.045em]">
+            ` + landingHeadline(opts) + `
+          </h1>
 
-            <p className="mt-6 text-lg text-text-secondary leading-relaxed max-w-lg mx-auto">
-              ` + landingSubhead(opts) + `
-            </p>
+          <p className="mx-auto mt-6 max-w-xl text-base leading-relaxed text-text-secondary sm:text-lg lg:max-w-2xl lg:text-xl">
+            ` + landingSubhead(opts) + `
+          </p>
 
-            <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-` + landingHeroCTAs(opts) + `            </div>
-          </div>
+          <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+` + landingHeroCTAs(opts) + `          </div>
 
+` + landingHeroFootnote(opts) + `
           {/* The product itself. Its own components, its own tokens, and
               nothing in it that the dashboard does not really show. */}
           <div className="mt-16 sm:mt-20">
@@ -137,70 +175,105 @@ export default async function HomePage() {
         </div>
       </section>
 
+      {/* What it is built on. A quiet strip rather than a logo wall: the
+          logos would be other people's trademarks on your front page, and
+          the names carry the same information. */}
+      <section className="relative border-t border-border">
+        <div className="grit-frame flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-6 py-5 sm:justify-start">
+          <Corners />
+          <span className="font-mono text-xs font-medium uppercase tracking-[0.08em] text-text-muted">
+            Built on
+          </span>
+          {["Go", "Gin", "GORM", "Next.js", "React Query", "Tailwind"].map((name, index) => (
+            <span key={name} className="flex items-center gap-4">
+              {index > 0 && (
+                <span aria-hidden="true" className="text-border-strong">
+                  /
+                </span>
+              )}
+              <span className="font-mono text-xs text-text-secondary">{name}</span>
+            </span>
+          ))}
+        </div>
+      </section>
+
 ` + landingFeatureSection(opts) + `
       {/* grit:home:blog-start */}
-      {/* Recent Posts */}
-      <section className="border-t border-border/50 bg-bg-secondary/30">
-        <div className="mx-auto max-w-5xl px-6 py-20">
-          <div className="flex items-center justify-between mb-10">
+      {/* Recent posts */}
+      <section className="relative border-t border-border bg-bg-secondary/40">
+        <div className="grit-frame px-6 py-20 sm:py-24">
+          <Corners />
+          <div className="flex flex-wrap items-end justify-between gap-6">
             <div>
-              <h2 className="text-2xl font-bold tracking-tight">Recent Posts</h2>
-              <p className="mt-1 text-sm text-text-secondary">Latest articles and updates</p>
+              <Eyebrow>Blog</Eyebrow>
+              <h2 className="mt-3 text-3xl font-semibold tracking-[-0.03em] text-foreground sm:text-4xl">
+                Recent posts
+              </h2>
+              <p className="mt-2 text-sm text-text-secondary">Latest articles and updates.</p>
             </div>
             <Link
               href="/blog"
-              className="-mr-2 flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-accent transition-colors hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-border-strong px-4 text-sm font-medium text-foreground transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              View all <ArrowRight className="h-3.5 w-3.5" />
+              View all posts <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>
 
           {blogs.length > 0 ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {blogs.map((blog) => (
                 <Link
                   key={blog.id}
                   href={` + blogHref(opts) + `}
-                  className="group rounded-xl border border-border bg-bg-elevated overflow-hidden hover:border-accent/40 hover:shadow-lg hover:shadow-accent/5 transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-300"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-bg-elevated transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
-                  <div className="h-48 bg-bg-hover overflow-hidden">
+                  <div className="aspect-[16/10] overflow-hidden bg-bg-tertiary">
                     {blog.image ? (
                       <img
                         src={blog.image}
-                        alt={blog.title}
+                        alt=""
                         width={640}
-                        height={384}
+                        height={400}
                         loading="lazy"
                         decoding="async"
-                        className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                       />
                     ) : (
-                      <div className="h-full w-full flex items-center justify-center bg-gradient-to-br from-accent/10 to-accent/5">
-                        <span className="text-4xl font-bold text-accent/20">{blog.title.charAt(0)}</span>
+                      // No picture is not a reason for a grey rectangle. The
+                      // post's own title, set in mono on the page's own
+                      // surface, is a thumbnail that cannot be wrong.
+                      <div className="flex h-full w-full items-center bg-bg-secondary p-5">
+                        <span className="line-clamp-3 font-mono text-sm leading-relaxed text-text-muted">
+                          {blog.title}
+                        </span>
                       </div>
                     )}
                   </div>
-                  <div className="p-5">
-                    <p className="text-xs text-text-muted mb-2">
+                  <div className="flex flex-1 flex-col p-5">
+                    <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-text-muted">
                       {new Date(blog.published_at || blog.created_at).toLocaleDateString("en-US", {
                         month: "short",
                         day: "numeric",
                         year: "numeric",
                       })}
                     </p>
-                    <h3 className="font-semibold text-foreground group-hover:text-accent transition-colors line-clamp-2">
+                    <h3 className="mt-2 line-clamp-2 text-base font-semibold tracking-[-0.01em] text-foreground">
                       {blog.title}
                     </h3>
                     {blog.excerpt && (
-                      <p className="mt-2 text-sm text-text-secondary line-clamp-2">{blog.excerpt}</p>
+                      <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-text-secondary">
+                        {blog.excerpt}
+                      </p>
                     )}
                   </div>
                 </Link>
               ))}
             </div>
           ) : (
-            <div className="text-center py-12">
-              <p className="text-text-muted text-sm">No blog posts yet. Create your first post in the admin panel.</p>
+            <div className="mt-10 rounded-2xl border border-dashed border-border-strong px-6 py-12 text-center">
+              <p className="text-sm text-text-muted">
+                No posts yet. Write the first one in the admin panel.
+              </p>
             </div>
           )}
         </div>
@@ -212,6 +285,23 @@ export default async function HomePage() {
           Studio, Sentinel, Pulse, Admin, MinIO, Mailhog, ...) so
           the operator doesn't have to keep the terminal around. */}
       <DevLinks />
+
+      {/* The last word. Grid behind it, like the hero, so the page closes the
+          way it opened. */}
+      <section className="relative overflow-x-clip border-t border-border">
+        <div aria-hidden="true" className="grit-gridbg" />
+        <div className="grit-frame px-6 py-24 text-center sm:py-28">
+          <Corners />
+          <h2 className="mx-auto max-w-2xl text-3xl font-semibold leading-[1.08] tracking-[-0.03em] text-foreground sm:text-5xl sm:tracking-[-0.04em]">
+            ` + landingClosingHeadline(opts) + `
+          </h2>
+          <p className="mx-auto mt-5 max-w-md text-base text-text-secondary">
+            ` + landingClosingBody(opts) + `
+          </p>
+          <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+` + landingClosingCTAs(opts) + `          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -802,13 +892,49 @@ func landingSignupImport(opts Options) string {
 	return "import { signupHref } from \"@/lib/after-signup\";\n"
 }
 
+// landingAnnouncement is the pill above the headline.
+//
+// Every marketing page has one and most of them say nothing. This one states
+// something that is true of the project the moment it is generated, and links
+// to the screen that proves it, so a reader who clicks is not disappointed
+// and whoever edits it has a pattern to follow.
+//
+// Not a "NEW" chip and not a version number. Both are claims about recency
+// that stop being true the week after, and nothing in the scaffold knows when
+// anybody last shipped.
+func landingAnnouncement(opts Options) string {
+	if opts.SaaS {
+		return `          <Link
+            href="/login"
+` + landingAnnouncementBody("Sign in with a passkey, a magic link or a password") + `          </Link>
+`
+	}
+	return `          <a
+            href={ADMIN_URL}
+` + landingAnnouncementBody("Every table you generate comes with an admin screen") + `          </a>
+`
+}
+
+// landingAnnouncementBody is the pill's inside, shared by both versions so
+// the two cannot drift apart on a class.
+func landingAnnouncementBody(text string) string {
+	return `            className="group inline-flex items-center gap-2 rounded-full border border-border bg-bg-secondary py-1.5 pl-4 pr-3 text-sm text-text-secondary transition-colors hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            ` + text + `
+            <ArrowRight
+              aria-hidden="true"
+              className="h-3.5 w-3.5 text-text-muted transition-transform duration-150 group-hover:translate-x-0.5"
+            />
+`
+}
+
 func landingHeadline(opts Options) string {
 	if opts.SaaS {
-		return `<span className="text-foreground">Run your team on</span>{" "}
-            <span className="text-accent">` + opts.ProjectName + `</span>`
+		return `Run your team on{" "}
+            <span className="grit-accent-text">` + opts.ProjectName + `</span>`
 	}
-	return `<span className="text-foreground">Build faster with</span>{" "}
-            <span className="text-accent">` + opts.ProjectName + `</span>`
+	return `Build faster with{" "}
+            <span className="grit-accent-text">` + opts.ProjectName + `</span>`
 }
 
 func landingSubhead(opts Options) string {
@@ -816,11 +942,15 @@ func landingSubhead(opts Options) string {
 		return `Make an account, bring the people you work with, and get on with
             it. Everything your team needs is on one screen.`
 	}
-	return `A full-stack application powered by Go, React, and the Grit
+	return `A full-stack application powered by Go, React and the Grit
             framework. Production-ready from day one.`
 }
 
 // landingHeroCTAs: the pair of buttons under the headline.
+//
+// The first is --text-primary on --bg-primary rather than the accent. See the
+// note on webLandingPage: the accent does three jobs on this page and being
+// the button is not one of them.
 //
 // The blog link stays between its markers whichever version this is, because
 // `grit remove resource Blog` cuts between them and a 404 in a hero is worse
@@ -829,22 +959,20 @@ func landingHeroCTAs(opts Options) string {
 	if opts.SaaS {
 		return `            <Link
               href={signupHref()}
-              className="flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-accent-fg transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
+              className="group inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-foreground px-5 text-[15px] font-medium text-background transition-colors hover:bg-foreground/[0.86] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
             >
-              Get started <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/login"
-              className="flex items-center gap-2 rounded-lg border border-border bg-background px-6 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
-            >
-              Sign in
+              Create your account
+              <ArrowRight
+                aria-hidden="true"
+                className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5"
+              />
             </Link>
             {/* grit:home:blog-cta-start */}
             <Link
               href="/blog"
-              className="rounded-lg px-4 py-3 text-sm font-medium text-text-secondary underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              className="inline-flex h-12 w-full items-center justify-center rounded-xl border border-border-strong px-5 text-[15px] font-medium text-foreground transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
             >
-              Read the Blog
+              Read the blog
             </Link>
             {/* grit:home:blog-cta-end */}
 `
@@ -852,29 +980,54 @@ func landingHeroCTAs(opts Options) string {
 	return `            {/* grit:home:blog-cta-start */}
             <Link
               href="/blog"
-              className="flex items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-accent-fg hover:bg-accent-hover transition-colors"
+              className="group inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-foreground px-5 text-[15px] font-medium text-background transition-colors hover:bg-foreground/[0.86] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
             >
-              Read the Blog <ArrowRight className="h-4 w-4" />
+              Read the blog
+              <ArrowRight
+                aria-hidden="true"
+                className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5"
+              />
             </Link>
             {/* grit:home:blog-cta-end */}
             <a
               href={ADMIN_URL}
-              className="flex items-center gap-2 rounded-lg border border-border bg-bg-secondary px-6 py-3 text-sm font-semibold text-foreground hover:bg-bg-hover transition-colors"
+              className="inline-flex h-12 w-full items-center justify-center rounded-xl border border-border-strong px-5 text-[15px] font-medium text-foreground transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
             >
               Open the admin panel
             </a>
 `
 }
 
-// landingFeatureSection is what sits under the hero.
+// landingHeroFootnote is the line under the buttons. Only on a SaaS, where
+// there is a sign-in to send an existing customer to; a project with no
+// customer accounts has nowhere for that sentence to point.
+func landingHeroFootnote(opts Options) string {
+	if !opts.SaaS {
+		return ""
+	}
+	return `          <p className="mt-5 text-sm text-text-muted">
+            Already have an account?{" "}
+            <Link
+              href="/login"
+              className="font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              Log in
+            </Link>
+          </p>
+
+`
+}
+
+// landingFeatureSection is what sits under the strip.
 //
 // For a SaaS it lists what this project actually ships, read off the flags
 // that built it, so nothing on it is a promise somebody has to go and keep.
-// Not three equal cards in a row: a heading block beside a two-column list,
-// which also means a project with two features does not look short of one.
+// For everything else it is the three pieces of the stack, each with the port
+// it runs on, which is the one detail that turns a claim into a thing you can
+// go and look at.
 func landingFeatureSection(opts Options) string {
 	if !opts.SaaS {
-		return nonSaaSFeatureSection()
+		return nonSaaSFeatureSection(opts)
 	}
 
 	items := []string{feature("Accounts that work",
@@ -892,12 +1045,15 @@ func landingFeatureSection(opts Options) string {
 
 	return `      {/* What this project ships today. Written from the answers given to
           ` + "`grit new`" + `, so it is true: say more here as you build more. */}
-      <section className="border-t border-border/50">
-        <div className="mx-auto max-w-5xl px-6 py-24">
+      <section className="relative border-t border-border">
+        <div className="grit-frame px-6 py-20 sm:py-24">
+          <Corners />
           <div className="grid gap-12 lg:grid-cols-[1fr_1.35fr] lg:gap-20">
             <div>
-              <h2 className="text-3xl font-bold tracking-tight text-foreground">
-                What you get on the first day
+              <Eyebrow>What&apos;s included</Eyebrow>
+              <h2 className="mt-3 text-3xl font-semibold leading-[1.1] tracking-[-0.03em] text-foreground sm:text-4xl">
+                What you get on{" "}
+                <span className="grit-accent-text">the first day</span>
               </h2>
               <p className="mt-4 text-base leading-relaxed text-text-secondary">
                 All of it works today. Make an account and it is yours in
@@ -924,47 +1080,157 @@ func feature(title, body string) string {
 `
 }
 
-func nonSaaSFeatureSection() string {
-	return `      {/* What this project already has. Edit or delete this section: it is here
-          so a fresh project is not a blank page, not because it has to be. */}
-      <section className="border-t border-border/50">
-        <div className="mx-auto max-w-5xl px-6 py-20">
-          <h2 className="text-2xl font-bold tracking-tight text-center">
-            What{"'"}s included
-          </h2>
-          <div className="mt-10 grid gap-6 sm:grid-cols-3">
+// nonSaaSFeatureSection is the three pieces of the stack.
+//
+// Each card carries the port its thing listens on, and the whole card is a
+// link to it, so the section is a way into the running project rather than a
+// description of one. In a double the admin has no port of its own: it is a
+// route group in this app, and the card says so.
+func nonSaaSFeatureSection(opts Options) string {
+	adminPort := ":3001"
+	if opts.ShouldEmbedAdmin() {
+		adminPort = "/admin"
+	}
+
+	return `      {/* The three pieces, each linking to the thing it describes. Edit or
+          delete this section: it is here so a fresh project is not a blank
+          page, not because it has to be. */}
+      <section className="relative border-t border-border">
+        <div className="grit-frame px-6 py-20 sm:py-24">
+          <Corners />
+          <div className="max-w-2xl">
+            <Eyebrow>What&apos;s included</Eyebrow>
+            <h2 className="mt-3 text-3xl font-semibold leading-[1.1] tracking-[-0.03em] text-foreground sm:text-4xl lg:text-[3.25rem] lg:tracking-[-0.04em]">
+              One stack,{" "}
+              <span className="grit-accent-text">already wired together.</span>
+            </h2>
+            <p className="mt-4 text-base leading-relaxed text-text-secondary">
+              The API, the web app and the admin panel share one set of types,
+              so a field you add in Go turns up in all three.
+            </p>
+          </div>
+
+          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {[
               {
                 icon: Database,
                 title: "Go API",
                 desc: "Gin and GORM, with JWT auth, roles, file uploads and background jobs.",
+                port: ":8080",
+                href: API_URL,
+                external: true,
               },
               {
                 icon: Zap,
                 title: "Next.js frontend",
                 desc: "App Router, React Query and Tailwind, sharing types with the API.",
+                port: ":3000",
+                href: "/",
+                external: false,
               },
               {
                 icon: LayoutDashboard,
                 title: "Admin panel",
                 desc: "A resource-driven dashboard: tables, forms, filters and exports.",
+                port: "` + adminPort + `",
+                href: ADMIN_URL,
+                external: true,
               },
-            ].map((f) => (
-              <div
-                key={f.title}
-                className="rounded-xl border border-border bg-bg-elevated p-6 text-left"
-              >
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/15 border border-accent/20">
-                  <f.icon className="h-4.5 w-4.5 text-accent" />
-                </div>
-                <h3 className="mt-4 font-semibold text-foreground">{f.title}</h3>
-                <p className="mt-1.5 text-sm text-text-secondary leading-relaxed">
-                  {f.desc}
-                </p>
-              </div>
-            ))}
+            ].map((item) => {
+              const Icon = item.icon;
+              const body = (
+                <>
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-accent-line bg-accent-soft">
+                    <Icon className="h-4 w-4 text-accent" aria-hidden="true" />
+                  </span>
+                  <h3 className="mt-5 text-base font-semibold text-foreground">{item.title}</h3>
+                  <p className="mt-2 flex-1 text-sm leading-relaxed text-text-secondary">
+                    {item.desc}
+                  </p>
+                  <span className="mt-5 inline-flex items-center gap-1.5 font-mono text-xs text-text-muted">
+                    {item.port}
+                    <ArrowUpRight
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                    />
+                  </span>
+                </>
+              );
+              const className =
+                "group flex flex-col rounded-2xl border border-border bg-bg-secondary p-6 text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+
+              return item.external ? (
+                <a key={item.title} href={item.href} className={className}>
+                  {body}
+                </a>
+              ) : (
+                <Link key={item.title} href={item.href} className={className}>
+                  {body}
+                </Link>
+              );
+            })}
           </div>
         </div>
       </section>
+`
+}
+
+// landingClosingHeadline, landingClosingBody and landingClosingCTAs are the
+// last section. A SaaS closes by asking for the account; anything else closes
+// by pointing at the two places the operator actually works.
+func landingClosingHeadline(opts Options) string {
+	if opts.SaaS {
+		return `Your account takes{" "}
+            <span className="grit-accent-text">a minute.</span>`
+	}
+	return `Everything is{" "}
+            <span className="grit-accent-text">already running.</span>`
+}
+
+func landingClosingBody(opts Options) string {
+	if opts.SaaS {
+		return `Sign up with an email address, a passkey or a magic link. No card needed.`
+	}
+	return `Generate a resource and it appears in the API, the admin panel and
+            the shared types at once.`
+}
+
+func landingClosingCTAs(opts Options) string {
+	primary := `            <a
+              href={ADMIN_URL}
+              className="group inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-foreground px-5 text-[15px] font-medium text-background transition-colors hover:bg-foreground/[0.86] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
+            >
+              Open the admin panel
+              <ArrowRight
+                aria-hidden="true"
+                className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5"
+              />
+            </a>
+            <a
+              href={API_URL + "/docs"}
+              className="inline-flex h-12 w-full items-center justify-center rounded-xl border border-border-strong px-5 text-[15px] font-medium text-foreground transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
+            >
+              Read the API docs
+            </a>
+`
+	if !opts.SaaS {
+		return primary
+	}
+	return `            <Link
+              href={signupHref()}
+              className="group inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-foreground px-5 text-[15px] font-medium text-background transition-colors hover:bg-foreground/[0.86] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
+            >
+              Sign up free
+              <ArrowRight
+                aria-hidden="true"
+                className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5"
+              />
+            </Link>
+            <Link
+              href="/login"
+              className="inline-flex h-12 w-full items-center justify-center rounded-xl border border-border-strong px-5 text-[15px] font-medium text-foreground transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:w-auto"
+            >
+              Log in
+            </Link>
 `
 }

@@ -310,6 +310,58 @@ const jetbrainsMono = JetBrains_Mono({
 <hr className="border-border/30">`} />
               </div>
 
+              {/* The marketing page's frame */}
+              <div className="mb-12">
+                <h2 className="text-2xl font-semibold tracking-tight mb-4">
+                  The marketing page&apos;s frame
+                </h2>
+                <p className="text-muted-foreground leading-relaxed mb-4">
+                  The generated landing page, navbar and footer are built on
+                  one structural idea rather than on a set of section styles: a
+                  1200px measure with a rule down each side, a top border on
+                  every section, and a small accent square where the two cross.
+                  Four utilities in{' '}
+                  <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">
+                    globals.css
+                  </code>{' '}
+                  carry it, and they are tokenised, so the page is the same
+                  layout on every theme in that theme&apos;s own colours.
+                </p>
+                <CodeBlock filename="apps/web/app/globals.css" code={`.grit-frame      /* the 1200px measure, with its two rules */
+.grit-corner     /* the mark where a border crosses a rule */
+.grit-gridbg     /* graph paper, masked away before the edges */
+.grit-accent-text /* a heading word, filled with a gradient */`} />
+                <p className="text-muted-foreground leading-relaxed mt-4 mb-4">
+                  The rules are drawn in{' '}
+                  <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">
+                    --rail
+                  </code>
+                  , a derived token: the border mixed 55% towards the page. A
+                  full{' '}
+                  <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">
+                    --border
+                  </code>{' '}
+                  running the whole height of a page draws a box around it; this
+                  reads as the edge of the paper. Below 900px the rules and the
+                  corner marks are hidden, because there is no room beside the
+                  content for either.
+                </p>
+                <p className="text-muted-foreground leading-relaxed">
+                  One rule to keep if you edit the page: the primary button is{' '}
+                  <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">
+                    bg-foreground text-background
+                  </code>
+                  , not the accent. The accent is spent on one word in each
+                  heading, the corner marks and the focus ring. Fill a 48px
+                  button with it as well and there is nothing left for those
+                  three to stand out against. A test in{' '}
+                  <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">
+                    internal/scaffold
+                  </code>{' '}
+                  fails the build if one of these pages does.
+                </p>
+              </div>
+
               {/* Dark/Light Toggle */}
               <div className="mb-12">
                 <h2 className="text-2xl font-semibold tracking-tight mb-4">
