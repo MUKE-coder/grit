@@ -577,7 +577,7 @@ func TestJournalTamperDetected(t *testing.T) {
 func adminGDPRPage() string {
 	src := `"use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/chrome/PageHeader";
@@ -719,7 +719,18 @@ interface JournalMeta {
   broken_at?: string;
 }
 
+// The boundary is what lets the build prerender this route: the screen reads
+// ?user= with useSearchParams, and a client page that reads the URL with
+// nothing suspending above it fails "next build" on the prerender.
 export default function GDPRPage() {
+  return (
+    <Suspense fallback={null}>
+      <GDPRScreen />
+    </Suspense>
+  );
+}
+
+function GDPRScreen() {
   const qc = useQueryClient();
   const [picked, setPicked] = useState<PickedUser | null>(null);
   const [confirming, setConfirming] = useState(false);

@@ -91,6 +91,209 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.621.0 */}
+            <div className="mb-12" id="v3.621.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.621.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 11, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A new SaaS project that could not be scaffolded, and then could not be built</h3>
+
+                <p>
+                  Five reports from one afternoon, all of them from somebody
+                  starting a multi-landlord rental SaaS and getting as far as
+                  the first command. Two of the five stop a project existing
+                  at all, which is as early as a fault can be and as badly as
+                  a framework can fail.
+                </p>
+
+                <h4>The scaffold that wrote nothing and never exited</h4>
+
+                <p>
+                  <code>grit new app --triple --next --saas
+                  --saas-organizations</code> hung forever in a script.{' '}
+                  <code>--saas</code> asks three things: customers,
+                  organisations, billing. Each had a flag that answers yes,
+                  and only the first had one that answers no, so a script that
+                  wanted organisations and no Stripe had nothing left to type
+                  and the command stopped on a question. There is now{' '}
+                  <code>--no-saas-organizations</code> and{' '}
+                  <code>--no-saas-billing</code> beside the existing{' '}
+                  <code>--no-saas</code>, and passing a yes and a no for one
+                  question is refused rather than resolved by guessing.
+                </p>
+
+                <p>
+                  The hang itself was a second fault underneath that one. The
+                  redirect that says nobody is answering,{' '}
+                  <code>&lt; /dev/null</code>, read as a keyboard: Git Bash
+                  maps it to NUL, NUL is a character device on Windows, and
+                  the check was <code>ModeCharDevice</code>, which is the
+                  right idiom everywhere else. So the prompt opened against a
+                  handle that returns EOF forever. Both places that asked are
+                  now <code>ui.StdinIsTerminal</code>, which also means a Git
+                  Bash terminal is recognised as one for the first time, where
+                  before it was an MSYS pipe and the question was skipped. The
+                  exact command from the report now finishes in twelve
+                  seconds.
+                </p>
+
+                <h4>A fresh project that did not build</h4>
+
+                <p>
+                  <code>pnpm build</code> on a new{' '}
+                  <code>--saas --saas-organizations</code> project failed
+                  outright: <em>useSearchParams() should be wrapped in a
+                  suspense boundary at page &quot;/register&quot;</em>. A
+                  client page that reads the URL with nothing suspending above
+                  it cannot be prerendered, and Next fails the whole build
+                  rather than skipping the page. Three sibling pages from the
+                  same scaffold already did it correctly, login carrying the
+                  comment that explains why, so this was two templates that
+                  were never brought in line with the other three.
+                </p>
+
+                <p>
+                  A sweep over the template sources found the same shape twice
+                  more, in the admin&apos;s GDPR screen and its ticket thread.
+                  Those two do build today, and whether they keep building is
+                  a property of how Next decides to prerender a route rather
+                  than anything the pages themselves say, which is not a thing
+                  to leave to luck. All four are fixed, and the sweep is now a
+                  test: every function that emits a whole page and names{' '}
+                  <code>useSearchParams</code> must also carry a boundary.
+                  Sixteen pages qualify and all sixteen pass. A test per page
+                  would not have caught this, because the pages that were
+                  wrong were the pages with no test.
+                </p>
+
+                <h4>grit migrate stops reporting a failure that was not one</h4>
+
+                <p>
+                  Every <code>grit migrate</code> on a project with an{' '}
+                  <code>--append-only</code> resource printed{' '}
+                  <em>Some soft-deleted rows were not brought up to date for
+                  sync: allocations is append-only</em>. The housekeeping that
+                  moves <code>updated_at</code> up to <code>deleted_at</code>{' '}
+                  issued its UPDATE against every table, and an append-only
+                  table&apos;s own guard refused it. Nothing was wrong, which
+                  is what made it worth fixing: a ledger is exactly the table
+                  whose migrations get read carefully, and somebody who learns
+                  to skim one line of that output will skim the next one too.
+                </p>
+
+                <p>
+                  The backfill counts before it writes, and writes only where
+                  there is something to write. An append-only table has no
+                  soft-deleted rows, because the same guard refuses the delete
+                  that would create one, so there is nothing to do and nothing
+                  is attempted. The count is the scan the UPDATE was already
+                  doing, so nothing got slower, and a table that does have
+                  rows it cannot move now says how many: the one case the
+                  message was ever about.
+                </p>
+
+                <h4>One index, not two</h4>
+
+                <p>
+                  <code>--fields &quot;reference:string:unique&quot; --unique
+                  reference</code> emitted both declarations onto one column,
+                  so AutoMigrate created two byte-identical unique indexes and
+                  every insert wrote a redundant B-tree. It hit four tables at
+                  once in the project that found it, and they were the four
+                  that take the most writes. Nothing failed and{' '}
+                  <code>pg_indexes</code> was the only place it was visible.
+                </p>
+
+                <p>
+                  A single-column <code>--unique</code> over a column that
+                  already carries <code>:unique</code> is now left out, and
+                  said out loud rather than silently dropped, because the flag
+                  was typed. Over more than one column the two are different
+                  indexes and the composite stands, with a warning that it can
+                  never be violated. The flag&apos;s help says it is for
+                  composite keys and that for one column the field modifier is
+                  the whole job, which is the sentence whose absence is why
+                  both were passed.
+                </p>
+
+                <p>
+                  That fixes the next resource somebody generates and not the
+                  four tables already carrying the pair, because AutoMigrate
+                  is additive and never drops an index. So there is a
+                  thirty-seventh doctor check,{' '}
+                  <code>duplicate-unique-index</code>, which names the models
+                  that have it and says that clearing the stale index needs a
+                  migration as well as a tag edit. It reads the model source,
+                  which is what keeps <code>grit doctor</code> offline: the
+                  duplicate is visible in the tag, and asking the database
+                  would make this the one check of thirty-seven that needs a
+                  connection.
+                </p>
+
+                <h4>A remedy nobody could see</h4>
+
+                <p>
+                  <code>grit doctor</code> warns that the access table no
+                  longer matches the route files, and the fix is{' '}
+                  <code>grit routes --write</code>. It has printed that
+                  command underneath the warning since v3.411.14, in the same
+                  dim grey as the check&apos;s own id on the line below, and a
+                  report was filed saying doctor <em>names the file but not
+                  the remedy</em> by somebody looking straight at it. A line
+                  nobody sees is a line nobody has. Every fix line is labelled{' '}
+                  <code>fix:</code> and coloured now, and the check id is not.
+                </p>
+
+                <p>
+                  The same report said the flag is documented in prose and
+                  missing from the <code>Flags:</code> list, which it is not,
+                  and has not been for two hundred releases. The failure it
+                  describes is real in the other direction though: a flag list
+                  is generated and prose is written by hand, so the prose is
+                  the half that can promise something that does not exist. A
+                  new test reads every command&apos;s help text line by line
+                  and requires each <code>--flag</code> it names to be
+                  registered on the command that line invokes. It found one:{' '}
+                  <code>grit mcp --help</code> explained{' '}
+                  <code>--mode write</code>, which lives on{' '}
+                  <code>grit mcp serve</code>, and the prose says so now.
+                </p>
+
+                <h4>Also</h4>
+
+                <p>
+                  <code>file[document]</code> was refused with a list that
+                  contains <code>doc</code>: a correct error about a
+                  distinction with nothing behind it. Nine spellings now
+                  normalise to the alias they mean, <code>document</code>,{' '}
+                  <code>word</code>, <code>spreadsheet</code> and{' '}
+                  <code>photo</code> among them, so nothing downstream learns a
+                  second name for one thing. And <code>--here</code>&apos;s
+                  help now says it still takes the project name as an
+                  argument, which is how to scaffold inside a folder whose own
+                  name a project may not have.
+                </p>
+
+                <p>
+                  The nightly canary is green again, from a pull request by{' '}
+                  <a href="https://github.com/byabasaija" className="text-accent hover:underline">
+                    byabasaija
+                  </a>
+                  : the two portal directories it reported as missing paths are
+                  written by <code>grit generate resource</code> and not by the
+                  scaffold, the same as <code>internal/models/</code>, so they
+                  belong on the generated list. Eleven nights of the same red
+                  step, closed by six lines and a description that explained
+                  which half was wrong.
+                </p>
+              </div>
+            </div>
+
             {/* v3.620.0 */}
             <div className="mb-12" id="v3.620.0">
               <div className="flex items-center gap-3 mb-4">

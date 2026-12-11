@@ -1132,6 +1132,24 @@ var validFileAccepts = map[string]bool{
 	"all":     true,
 }
 
+// fileAcceptSynonyms are spellings that mean one of the aliases above.
+//
+// "document" is the natural guess for the alias spelled "doc", and
+// file[document] was refused with a list that contains "doc": a correct error
+// about a distinction with nothing behind it (grit#318). Normalised to the
+// canonical alias here, so nothing downstream learns a second spelling.
+var fileAcceptSynonyms = map[string]string{
+	"document":    "doc",
+	"documents":   "doc",
+	"word":        "doc",
+	"spreadsheet": "excel",
+	"xls":         "excel",
+	"xlsx":        "excel",
+	"images":      "image",
+	"picture":     "image",
+	"photo":       "image",
+}
+
 // parseFileAccepts parses the accept-list of a file/files field type.
 // Accepts a bare alias ("image", "all", ...) or a bracketed list
 // ("[pdf,doc,image]"). Returns the normalised lowercase aliases.
@@ -1150,6 +1168,9 @@ func parseFileAccepts(s string) ([]string, error) {
 		p = strings.ToLower(strings.TrimSpace(p))
 		if p == "" {
 			continue
+		}
+		if canonical, ok := fileAcceptSynonyms[p]; ok {
+			p = canonical
 		}
 		if !validFileAccepts[p] {
 			valids := []string{"image", "video", "audio", "pdf", "doc", "excel", "csv", "zip", "archive", "all"}

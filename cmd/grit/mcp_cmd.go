@@ -21,7 +21,8 @@ func mcpCmd() *cobra.Command {
 			"read the real route table, the real model definitions, the real permission\n" +
 			"catalogue, which files you have edited, and what `grit doctor` finds.\n\n" +
 			"The default server is read-only, and not by checking a flag: the tools that\n" +
-			"write files are not in it. `--mode write` builds the server that has them.",
+			"write files are not in it. `grit mcp serve --mode write` builds the server\n" +
+			"that has them.",
 	}
 	cmd.AddCommand(mcpServeCmd())
 	return cmd

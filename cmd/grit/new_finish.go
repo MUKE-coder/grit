@@ -19,15 +19,15 @@ import (
 // prompt there hangs a build until it is killed. CI is checked as well because
 // a runner can allocate a pty and still have nobody watching it, which is the
 // case that hangs for the full job timeout rather than failing.
+//
+// ui.StdinIsTerminal rather than ModeCharDevice, which is what this used to
+// ask: on Windows /dev/null is a character device, so the redirect that says
+// "nobody is answering" read as a terminal and the command hung (grit#316).
 func interactiveTerminal() bool {
 	if os.Getenv("CI") != "" {
 		return false
 	}
-	info, err := os.Stdin.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
+	return ui.StdinIsTerminal()
 }
 
 // askAboutCustomers asks the product questions that no flag answered.

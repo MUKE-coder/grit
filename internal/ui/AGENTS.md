@@ -16,6 +16,10 @@ return or print one line.
 - **The glyphs**: `ui.go`, with their ASCII fallbacks and `hasUTF8()`.
 - **The line components**: `components.go`.
 - **Progressive output**: `stepper.go`.
+- **Is anybody there**: `terminal.go`. `StdinIsTerminal` for "can this
+  question be answered", `Interactive()` in `stepper.go` for "will this
+  terminal act on cursor codes". They are different questions about
+  different handles and must not be collapsed into one.
 - **The huh prompt theme**: `prompt_theme.go`.
 
 ## Boundary rules

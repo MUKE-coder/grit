@@ -245,6 +245,31 @@ func TestParseInlineFields(t *testing.T) {
 			t.Error("expected error for empty bracket accept-list")
 		}
 	})
+
+	// The spelling somebody reaches for first is the spelling that has to
+	// work. file[document] was refused with a list containing "doc", which is
+	// a correct error about a distinction with nothing behind it (grit#318).
+	// Normalised rather than added, so nothing downstream of here learns a
+	// second name for one thing.
+	t.Run("a synonym normalises to its alias", func(t *testing.T) {
+		for spelling, canonical := range map[string]string{
+			"document":    "doc",
+			"word":        "doc",
+			"spreadsheet": "excel",
+			"images":      "image",
+			"photo":       "image",
+		} {
+			def, err := ParseInlineFields("Product", "x:file:"+spelling)
+			if err != nil {
+				t.Errorf("file:%s was refused: %v", spelling, err)
+				continue
+			}
+			got := def.Fields[0].FileAccepts
+			if len(got) != 1 || got[0] != canonical {
+				t.Errorf("file:%s became %v, not [%s]", spelling, got, canonical)
+			}
+		}
+	})
 }
 
 // ── LoadFromYAML ─────────────────────────────────────────────────────────────

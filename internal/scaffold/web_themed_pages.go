@@ -263,7 +263,7 @@ export default function LoginPage() {
 func webThemedRegisterPage() string {
 	return `"use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/api-core";
@@ -286,7 +286,17 @@ function planLabel(slug: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+// useSearchParams reads the URL on the client. Without a Suspense boundary the
+// whole route bails out of prerendering and "next build" fails outright.
 export default function RegisterPage() {
+  return (
+    <Suspense fallback={null}>
+      <RegisterForm />
+    </Suspense>
+  );
+}
+
+function RegisterForm() {
   const router = useRouter();
   // The tier chosen on the pricing page, carried as /register?plan=pro so
   // that picking one and then signing up is a single decision rather than

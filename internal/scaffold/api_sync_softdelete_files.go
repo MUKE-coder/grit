@@ -55,6 +55,17 @@ func touchUpdatedAt(tx *gorm.DB) {
 // BackfillUpdatedAt moves updated_at up to deleted_at on rows soft-deleted
 // before Install existed, so pull carries those deletes too. It changes nothing
 // on a second run; grit migrate runs it.
+//
+// It counts before it writes, and writes only where there is something to
+// write. That is not an optimisation: an append-only table has no soft-deleted
+// rows, because its own guard refuses the delete that would create one, so the
+// UPDATE matched nothing and was refused anyway, and every grit migrate on a
+// project with a ledger in it printed that refusal (grit#318). A message about
+// nothing, on the command whose output most deserves to be read.
+//
+// The count is the same scan the UPDATE was doing, so nothing got slower, and
+// a table that DOES have rows it cannot move now says how many, which is the
+// one case worth a line.
 func BackfillUpdatedAt(db *gorm.DB, models ...interface{}) error {
 	var errs []error
 	for _, model := range models {
@@ -68,10 +79,20 @@ func BackfillUpdatedAt(db *gorm.DB, models ...interface{}) error {
 			continue
 		}
 		d, u := stmt.Quote(deleted.DBName), stmt.Quote(updated.DBName)
-		if err := db.Unscoped().Model(model).
-			Where(d + " IS NOT NULL AND " + u + " < " + d).
-			UpdateColumn(updated.DBName, gorm.Expr(d)).Error; err != nil {
+		behind := d + " IS NOT NULL AND " + u + " < " + d
+
+		var left int64
+		if err := db.Unscoped().Model(model).Where(behind).Count(&left).Error; err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", stmt.Schema.Table, err))
+			continue
+		}
+		if left == 0 {
+			continue
+		}
+		if err := db.Unscoped().Model(model).Where(behind).
+			UpdateColumn(updated.DBName, gorm.Expr(d)).Error; err != nil {
+			errs = append(errs, fmt.Errorf("%s: %d row(s) soft-deleted before the hook existed could not be "+
+				"moved up, so an offline client will not see them as deleted: %w", stmt.Schema.Table, left, err))
 		}
 	}
 	return errors.Join(errs...)
@@ -84,6 +105,8 @@ func syncSoftDeleteTestGo() string {
 	return `package sync
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,6 +230,63 @@ func TestBackfillUpdatedAt(t *testing.T) {
 	}
 	if !kept.UpdatedAt.Equal(old) && kept.UpdatedAt.Sub(old).Abs() > time.Millisecond {
 		t.Errorf("a live row's updated_at moved to %v", kept.UpdatedAt)
+	}
+}
+
+// refuseUpdates is the append-only guard in miniature: every UPDATE through
+// this handle is refused, which is what internal/appendonly does to the
+// tables a --append-only resource registers.
+func refuseUpdates(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	err := db.Callback().Update().Before("gorm:update").Register("test:append_only", func(tx *gorm.DB) {
+		_ = tx.AddError(errors.New("notes is append-only: records are never changed or deleted"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A table that cannot be written to, and has nothing to write, is left alone.
+//
+// An append-only table has no soft-deleted rows: its own guard refuses the
+// delete that would create one. The backfill issued its UPDATE regardless, the
+// guard refused it, and every grit migrate on a project with a ledger in it
+// printed that refusal. Nothing was wrong, which is what made it worth
+// fixing: a reader who learns to skim one line of migrate output will skim the
+// next one too.
+func TestBackfillWritesNothingWhenThereIsNothingToMove(t *testing.T) {
+	db := syncDB(t)
+	if err := db.Create(&syncNote{ID: "live", UpdatedAt: time.Now()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	refuseUpdates(t, db)
+
+	if err := BackfillUpdatedAt(db, &syncNote{}, &syncPlain{}); err != nil {
+		t.Errorf("the backfill wrote to a table with no soft-deleted rows: %v", err)
+	}
+}
+
+// And when a row really is behind, the refusal is reported, with the count.
+// That is the one case the message was ever about, and it has to survive the
+// fix for the case it was not about.
+func TestBackfillReportsARowItCannotMove(t *testing.T) {
+	db := syncDB(t)
+	if err := db.Create(&syncNote{ID: "gone", UpdatedAt: time.Now().Add(-2 * time.Hour)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Delete(&syncNote{}, "id = ?", "gone").Error; err != nil {
+		t.Fatal(err)
+	}
+	refuseUpdates(t, db)
+
+	err := BackfillUpdatedAt(db, &syncNote{})
+	if err == nil {
+		t.Fatal("a row that could not be moved was reported as moved")
+	}
+	for _, want := range []string{"sync_notes", "1 row(s)"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not say %q: %v", want, err)
+		}
 	}
 }
 `

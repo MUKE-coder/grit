@@ -341,12 +341,13 @@ func displayPath(opts Options, root string) string {
 	return filepath.Base(root)
 }
 
+// stdinIsTerminal reports whether a question has anybody to answer it.
+//
+// ui.StdinIsTerminal rather than ModeCharDevice: on Windows /dev/null is a
+// character device, so `< /dev/null` looked like a keyboard and the prompt it
+// opened could not be answered or ended (grit#316).
 func stdinIsTerminal() bool {
-	info, err := os.Stdin.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
+	return ui.StdinIsTerminal()
 }
 
 func printPluginNotes(plugins []plugin.Plugin) {

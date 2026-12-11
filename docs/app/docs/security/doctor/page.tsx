@@ -114,6 +114,11 @@ const checks: { name: string; level: string; what: string }[] = [
     what: 'A bool column with a database default of true, which can never be saved as false: GORM leaves a zero value out of the INSERT, the database fills in true, and the row is stored ticked with no error anywhere.',
   },
   {
+    name: 'duplicate-unique-index',
+    level: 'warning',
+    what: 'One unique index declared twice on the same column, as uniqueIndex from the field modifier and a named composite that covers that column alone. AutoMigrate creates both and never drops one, so every insert writes a redundant B-tree.',
+  },
+  {
     name: 'sql-migration-unpaired',
     level: 'error / warning',
     what: 'A checked-in SQL migration with only one half, which stops grit migrate loading the directory at all. A warning when the up file changes the schema and the down file is empty, because that rolls back silently.',
@@ -214,7 +219,7 @@ export default function DoctorPage() {
 
               <CodeBlock terminal code={`$ grit doctor
 
-  36 checks over 0 resource(s)
+  37 checks over 0 resource(s)
 
   ✓ Nothing to report.`} />
 
@@ -233,7 +238,7 @@ export default function DoctorPage() {
 
               <CodeBlock terminal code={`$ grit doctor
 
-  36 checks over 10 resource(s)
+  37 checks over 10 resource(s)
 
   ✗ Product has encrypted fields, and FIELD_ENCRYPTION_KEY is not set in .env, so they are stored in the clear
       set FIELD_ENCRYPTION_KEY to 32 random bytes (openssl rand -base64 32), or set it in the deployment's environment

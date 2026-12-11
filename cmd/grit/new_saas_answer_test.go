@@ -108,3 +108,52 @@ func TestTheQuestionIsNotAskedWhereItCannotBeDelivered(t *testing.T) {
 		}
 	}
 }
+
+// Every one of the three questions can be answered BOTH ways by a flag.
+//
+// It could not. --saas said yes to the first, --saas-organizations and
+// --saas-billing said yes to the other two, and only the first had a no. So
+// `grit new app --triple --saas --saas-organizations` in a script had nothing
+// left to type and stopped on the billing question, and because /dev/null is
+// a character device on Windows the "nobody is answering" redirect read as a
+// keyboard: the command wrote nothing and never exited (grit#316).
+//
+// The flags, not the behaviour, because the behaviour is three lines in the
+// middle of a 400-line RunE. What went wrong was a flag that was never added.
+func TestEverySaaSQuestionHasAFlagForBothAnswers(t *testing.T) {
+	cmd := newCmd()
+	for _, pair := range [][2]string{
+		{"saas", "no-saas"},
+		{"saas-organizations", "no-saas-organizations"},
+		{"saas-billing", "no-saas-billing"},
+	} {
+		for _, name := range pair {
+			if cmd.Flags().Lookup(name) == nil {
+				t.Errorf("grit new has no --%s, so a script has no way to answer that question", name)
+			}
+		}
+	}
+}
+
+// A no flag has to be an answer, which is the part that stops the prompt.
+// Registering the flag and leaving it out of the "already given" set would
+// still ask.
+func TestTheNoFlagsCountAsAnswers(t *testing.T) {
+	src := readNewCmdSource(t)
+	for _, want := range []string{
+		`Changed("saas-organizations") || noSaaSOrgs`,
+		`Changed("saas-billing") || noSaaSBilling`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("grit new does not treat a no flag as an answer (%s missing), so the prompt still opens", want)
+		}
+	}
+	for _, want := range []string{
+		"opts.SaaSOrganizations = false",
+		"opts.SaaSBilling = false",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("grit new registers a no flag and never acts on it (%s missing)", want)
+		}
+	}
+}

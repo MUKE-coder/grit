@@ -94,3 +94,65 @@ func TestResolveUniqueColumnsListsTheColumns(t *testing.T) {
 		}
 	}
 }
+
+// grit#319: `--fields "reference:string:unique" --unique reference` emitted
+//
+//	Reference string `gorm:"size:255;uniqueIndex;uniqueIndex:idx_payment_unique,priority:1"`
+//
+// which is one index declared twice. AutoMigrate created both, nothing
+// failed, and every insert wrote a redundant B-tree on four of the
+// highest-insert tables in a real product.
+func TestASingleColumnCompositeSeesTheFieldModifier(t *testing.T) {
+	def := uniqueDef()
+	def.Fields = append(def.Fields, generate.Field{Name: "reference", Type: "string", Unique: true})
+
+	cols, err := resolveUniqueColumns(def, "reference")
+	if err != nil {
+		t.Fatalf("resolveUniqueColumns: %v", err)
+	}
+	covered := alreadyUniqueOnItsOwn(def, cols)
+	if len(covered) != 1 || covered[0] != "reference" {
+		t.Errorf("the duplicate declaration was not seen: %v", covered)
+	}
+
+	// And a column with no modifier is not reported, or every single-column
+	// --unique would be dropped and the flag would do nothing at all.
+	if covered := alreadyUniqueOnItsOwn(def, []string{"email"}); len(covered) != 0 {
+		t.Errorf("email carries no :unique and was reported as covered: %v", covered)
+	}
+}
+
+// Over more than one column the two are different indexes, so the composite
+// stands. What is reported is that it can never be violated, which is a thing
+// to say rather than a thing to overrule.
+func TestACompositeContainingAUniqueColumnIsReportedAndKept(t *testing.T) {
+	def := uniqueDef()
+	def.Fields = append(def.Fields, generate.Field{Name: "reference", Type: "string", Unique: true})
+
+	cols, err := resolveUniqueColumns(def, "reference,name")
+	if err != nil {
+		t.Fatalf("resolveUniqueColumns: %v", err)
+	}
+	if len(cols) != 2 {
+		t.Fatalf("the composite lost a column: %v", cols)
+	}
+	if covered := alreadyUniqueOnItsOwn(def, cols); len(covered) != 1 || covered[0] != "reference" {
+		t.Errorf("the overlap was not reported: %v", covered)
+	}
+}
+
+// The flag's own help says which of the two spellings to use. The issue was
+// filed by somebody who passed both because the description read as though
+// the flag is what makes the importer's OnConflict work, which implied it was
+// needed in addition to the modifier.
+func TestTheUniqueFlagSaysItIsForCompositeKeys(t *testing.T) {
+	flag := generateResourceCmd().Flags().Lookup("unique")
+	if flag == nil {
+		t.Fatal("generate resource has no --unique")
+	}
+	for _, want := range []string{"TOGETHER", ":unique"} {
+		if !strings.Contains(flag.Usage, want) {
+			t.Errorf("--unique's help does not mention %q, so both spellings read as needed:\n%s", want, flag.Usage)
+		}
+	}
+}

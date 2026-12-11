@@ -87,8 +87,16 @@ func doctorCmd() *cobra.Command {
 				} else {
 					printer.Printf("  %s %s\n", mark, f.Message)
 				}
+				// The remedy is labelled and coloured, the check id is not.
+				//
+				// Both used to print in the same gray, one under the other,
+				// and the remedy read as metadata: grit#320 was filed saying
+				// doctor "names the file but not the remedy" by somebody
+				// looking straight at `grit routes --write`. A line nobody
+				// sees is a line nobody has.
 				if f.Fix != "" {
-					gray.Printf("      %s\n", f.Fix)
+					cyan.Printf("      fix: ")
+					fmt.Printf("%s\n", f.Fix)
 				}
 				gray.Printf("      (%s)\n", f.Check)
 			}

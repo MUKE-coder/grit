@@ -497,7 +497,7 @@ function Field({ label, required, children }: { label: string; required?: boolea
 func adminTicketThreadPage(opts Options) string {
 	return `"use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/chrome/PageHeader";
@@ -529,7 +529,19 @@ const priorityClass: Record<Ticket["priority"], string> = {
   critical: "bg-danger/10 text-danger",
 };
 
+// The boundary is what lets the build prerender this route. In a static
+// export the id arrives in the query string, so the screen reads
+// useSearchParams, and a client page that reads the URL with nothing
+// suspending above it fails "next build" on the prerender.
 export default function TicketThreadPage() {
+  return (
+    <Suspense fallback={null}>
+      <TicketThread />
+    </Suspense>
+  );
+}
+
+function TicketThread() {
   // The ticket id, from whichever shape this app's routes take.
   //
   // A Next app with a server reads it from the path segment; a static export

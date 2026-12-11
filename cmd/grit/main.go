@@ -37,7 +37,7 @@ import (
 	"github.com/MUKE-coder/grit/v3/internal/ui"
 )
 
-var version = "3.620.0"
+var version = "3.621.0"
 
 // usageError marks the errors where showing usage is the helpful thing: an
 // unknown flag, a missing argument. Everything else is a runtime failure, and
@@ -194,6 +194,7 @@ func newCmd() *cobra.Command {
 	var archFlag, frontendFlag, style, theme, dbProvider, storageDriver string
 	var inPlace, force, includeDesktop, withI18n, withMultitenant bool
 	var saas, saasOrgs, saasBilling, noSaaS bool
+	var noSaaSOrgs, noSaaSBilling bool
 	var noInstall bool
 
 	// Legacy flags (backward compatibility)
@@ -297,6 +298,17 @@ func newCmd() *cobra.Command {
 				return fmt.Errorf("invalid frontend %q: must be next, vite, or tanstack", frontendFlag)
 			}
 
+			// Opposite answers to one question. Taking the last one on the
+			// line would be guessing at which they meant.
+			if saasOrgs && noSaaSOrgs {
+				cmd.SilenceUsage = true
+				return fmt.Errorf("--saas-organizations and --no-saas-organizations answer the same question both ways: pass one")
+			}
+			if saasBilling && noSaaSBilling {
+				cmd.SilenceUsage = true
+				return fmt.Errorf("--saas-billing and --no-saas-billing answer the same question both ways: pass one")
+			}
+
 			// Show interactive selector only when the user did not provide any
 			// architecture/frontend shortcuts or explicit long-form flags.
 			// We check the resolved flag values directly (set by PreRunE) rather
@@ -352,11 +364,24 @@ func newCmd() *cobra.Command {
 			//
 			// Nothing is asked twice: the picker already asked, and a flag is
 			// an answer.
+			//
+			// A question is answered by EITHER flag. --saas-billing says yes
+			// and --no-saas-billing says no, and both of them mean nobody
+			// needs to be asked. Until v3.621.0 only the yes existed, so a
+			// script that wanted organizations and no Stripe had nothing to
+			// type, and the command stopped on a question nobody could
+			// answer (grit#316).
 			if anyFlagSet {
+				if noSaaSOrgs {
+					opts.SaaSOrganizations = false
+				}
+				if noSaaSBilling {
+					opts.SaaSBilling = false
+				}
 				given := prompt.SaaSQuestions{
 					App:           cmd.Flags().Changed("saas"),
-					Organizations: cmd.Flags().Changed("saas-organizations"),
-					Billing:       cmd.Flags().Changed("saas-billing"),
+					Organizations: cmd.Flags().Changed("saas-organizations") || noSaaSOrgs,
+					Billing:       cmd.Flags().Changed("saas-billing") || noSaaSBilling,
 				}
 				if err := askAboutCustomers(&opts, given, noSaaS); err != nil {
 					return err
@@ -543,7 +568,7 @@ func newCmd() *cobra.Command {
 	// Shorthand architecture flags
 	cmd.Flags().BoolVar(&apiOnly, "api", false, "Shorthand for --arch=api")
 	cmd.Flags().BoolVar(&adminOnly, "admin", false,
-		"The API and the admin in one binary, with no customer-facing site: the admin is served at /, and the blog example is left out. Use with --api, as `grit new my-app --api --admin`")
+		"The API and the admin in one binary, with no customer-facing site: the admin is served at /, and the blog example is left out. Use with --api, as: grit new my-app --api --admin")
 	cmd.Flags().BoolVar(&mobileOnly, "mobile", false, "Shorthand for --arch=mobile")
 	// Not "triple with docs" — scaffold.go turns Full on for Expo (IncludeExpo),
 	// Wails (IncludeDesktop) AND the docs site, so it is every target at once.
@@ -566,6 +591,12 @@ func newCmd() *cobra.Command {
 			"and skips the question")
 	cmd.Flags().BoolVar(&saasBilling, "saas-billing", false,
 		"With --saas: you charge them. Installs the stripe plugin and skips the question")
+	cmd.Flags().BoolVar(&noSaaSOrgs, "no-saas-organizations", false,
+		"With --saas: customers do not belong to organizations. Skips the question, for a "+
+			"script that wants no multitenant plugin")
+	cmd.Flags().BoolVar(&noSaaSBilling, "no-saas-billing", false,
+		"With --saas: you do not charge them here. Skips the question, for a script that "+
+			"bills some other way than the stripe plugin")
 	cmd.Flags().BoolVar(&withMultitenant, "multitenant", false,
 		"Add multi-tenancy: organizations, memberships, per-organization roles, "+
 			"and query scoping for the models you mark tenant.Owned. The same as "+
@@ -600,7 +631,11 @@ func newCmd() *cobra.Command {
 	cmd.Flags().Bool("single", false, "Shorthand for --arch=single: one folder, the frontend at its root and the Go module in api/, no Turborepo. Defaults to a Vite SPA the binary embeds, with the admin panel inside it at /admin, so the API and the admin ship as one file; add --next for a Next.js frontend, which runs as its own process")
 	cmd.Flags().Bool("double", false, "Shorthand for --arch=double: the Go API and one frontend, with the admin as a route group inside it")
 	cmd.Flags().Bool("triple", false, "Shorthand for --arch=triple: the Go API, a customer-facing frontend and a separate admin, in one pnpm monorepo")
-	cmd.Flags().BoolVar(&inPlace, "here", false, "Scaffold into the current directory instead of creating a new folder")
+	cmd.Flags().BoolVar(&inPlace, "here", false,
+		"Scaffold into the current directory instead of creating a new folder. It still "+
+			"takes the project name as an argument, which is how to scaffold inside a folder "+
+			"whose own name is not a legal project name: grit new myapp --here, inside RENANT/. "+
+			"Passing a bare dot instead takes the name FROM the directory and refuses an uppercase one")
 	cmd.Flags().BoolVar(&force, "force", false, "Allow scaffolding into a non-empty directory (use with --here)")
 
 	return cmd
@@ -1503,8 +1538,25 @@ func generateResourceCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				def.Unique = cols
-				fmt.Printf("  • --unique: a row is unique by (%s)\n", strings.Join(cols, ", "))
+				switch covered := alreadyUniqueOnItsOwn(def, cols); {
+				case len(cols) == 1 && len(covered) == 1:
+					// The same index twice, under two names. Said rather
+					// than silently dropped, because the flag was typed and
+					// a flag that does nothing without saying so is the
+					// next bug report (grit#319).
+					fmt.Printf("  • --unique %s was left out: %s:unique already makes that column "+
+						"unique, and a one-column composite beside it is the same index under a "+
+						"second name, written on every insert\n", cols[0], covered[0])
+				case len(covered) > 0:
+					def.Unique = cols
+					fmt.Printf("  • --unique: a row is unique by (%s)\n", strings.Join(cols, ", "))
+					fmt.Printf("  ⚠ %s is unique on its own, so the composite over (%s) can never "+
+						"be violated. Drop :unique from the field, or drop the column from --unique\n",
+						strings.Join(covered, " and "), strings.Join(cols, ", "))
+				default:
+					def.Unique = cols
+					fmt.Printf("  • --unique: a row is unique by (%s)\n", strings.Join(cols, ", "))
+				}
 			}
 			if err := gen.Run(); err != nil {
 				return err
@@ -1549,9 +1601,11 @@ func generateResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&ownedBy, "owned-by", "",
 		"Scope the resource to its owner: the named belongs_to-User field decides who may read or write each row (e.g. --owned-by user). Adds the field if absent. ADMIN is exempt")
 	cmd.Flags().StringVar(&unique, "unique", "",
-		"Columns a row is unique by, comma-separated (e.g. --unique email, or --unique \"name,company\"). "+
+		"Columns a row is unique by TOGETHER, comma-separated (e.g. --unique \"name,company\"). "+
 			"Gives the CSV importer something to conflict with, so re-importing the same file skips rows "+
-			"instead of duplicating them, and a duplicate write answers 409 rather than succeeding")
+			"instead of duplicating them, and a duplicate write answers 409 rather than succeeding. "+
+			"For ONE column the :unique field modifier is the whole job (reference:string:unique) and "+
+			"does all of the above; passing both declares the same index twice")
 	cmd.Flags().BoolVar(&appendOnly, "append-only", false,
 		"Rows are created and read, never changed or deleted: no update or delete routes, a GORM guard, and a database trigger installed by grit migrate. For ledgers, audit trails and consent records")
 	cmd.Flags().BoolVar(&auditReads, "audit-reads", false,
@@ -3933,6 +3987,33 @@ func uniqueFieldNamed(def *generate.ResourceDefinition, name string) *generate.F
 		}
 	}
 	return nil
+}
+
+// alreadyUniqueOnItsOwn names the columns of a --unique index that are
+// already unique by themselves, because their field carries :unique.
+//
+// A single-column --unique over such a column is the SAME index twice:
+//
+//	Reference string `gorm:"size:255;uniqueIndex;uniqueIndex:idx_payment_unique,priority:1"`
+//
+// AutoMigrate creates both, nothing fails, and every insert into the table
+// writes a second B-tree for no reason. The tables where a human-readable
+// unique reference is wanted are usually a product's highest-insert tables,
+// and pg_indexes was the only place it was visible (grit#319).
+//
+// Over more than one column the two declarations are different indexes, and
+// the redundancy runs the other way: a column unique on its own makes any
+// composite containing it unviolatable. That is worth saying and not worth
+// overruling, because which of the two the caller meant is their decision.
+func alreadyUniqueOnItsOwn(def *generate.ResourceDefinition, cols []string) []string {
+	var covered []string
+	for _, name := range cols {
+		field := uniqueFieldNamed(def, name)
+		if field != nil && field.Unique {
+			covered = append(covered, field.Name)
+		}
+	}
+	return covered
 }
 
 // uniqueFieldNames lists what the caller could have named, for the error.

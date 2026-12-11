@@ -93,6 +93,11 @@ var checks = []struct {
 	// A bool that can never be saved as false, which stores "unticked" as
 	// "ticked" with no error anywhere (grit#179).
 	{"bool-default-true", checkBoolDefaultTrue},
+	// One unique index declared twice on one column, which AutoMigrate
+	// creates twice and never drops. Nothing fails; every insert writes a
+	// redundant B-tree, and pg_indexes was the only place it was visible
+	// (grit#319).
+	{"duplicate-unique-index", checkDuplicateUniqueIndex},
 	// A checked-in SQL pair that cannot be loaded, or cannot be rolled back.
 	// Both are readable from the files, so they are found before a deploy
 	// rather than after AutoMigrate has already run (grit#162).

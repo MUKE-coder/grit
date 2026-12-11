@@ -27,7 +27,7 @@ package plugin
 func mtWebOnboardingPage() string {
 	return `"use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Building2, Loader2 } from "lucide-react";
 import { ProtectedWebRoute } from "@/components/ProtectedWebRoute";
@@ -40,10 +40,15 @@ import { afterSetupPath } from "@/lib/after-signup";
 // Whoever creates it is its owner, and the owner is the one who can invite
 // everybody else. That is decided by the API on insert, not here.
 
+// The Suspense boundary is what lets "next build" prerender this route.
+// OnboardingForm reads ?plan= with useSearchParams, and a client component
+// that reads the URL with no boundary above it fails the build outright.
 export default function OnboardingOrganizationPage() {
   return (
     <ProtectedWebRoute>
-      <OnboardingForm />
+      <Suspense fallback={null}>
+        <OnboardingForm />
+      </Suspense>
     </ProtectedWebRoute>
   );
 }
