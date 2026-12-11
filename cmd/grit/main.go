@@ -37,7 +37,7 @@ import (
 	"github.com/MUKE-coder/grit/v3/internal/ui"
 )
 
-var version = "3.621.0"
+var version = "3.622.0"
 
 // usageError marks the errors where showing usage is the helpful thing: an
 // unknown flag, a missing argument. Everything else is a runtime failure, and
@@ -892,6 +892,12 @@ written.
 Supports scalar, select, and toggle types. For relationship, file, slug, or
 array fields, regenerate the resource instead.
 
+A column your own code fills takes the server_set modifier, and then it is a
+column rather than a question: closed_at:datetime:server_set gets the model
+field, the entity schema, the TypeScript type and a sortable table column, and
+is left out of the create and update schemas, the admin form, the handler and
+the writable whitelist, so no request can set it.
+
 A spec with a | in it must be quoted, or the shell reads it as a pipe and the
 field arrives with one option and no error. The readable form avoids the
 question: status:select[draft, sent, paid].
@@ -901,6 +907,7 @@ Examples:
   grit g field Invoice "status:select[draft, sent, paid]"
   grit g field Invoice notes:text
   grit g field Invoice paid:toggle
+  grit g field Invoice settled_at:datetime:server_set
 
 A field the resource already has is refused: changing a column's type or its
 options is a migration, not a generator run.`,

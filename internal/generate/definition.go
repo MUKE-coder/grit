@@ -501,6 +501,24 @@ func modsAfter(parts []string, n int) []string {
 // Deliberately a subset: unique, required, optional and when=. The positional
 // ones (auto and its prefix) belong to the main loop, where the position is
 // meaningful.
+// serverSetRedundant names why a column is already the server's to write, or
+// "" when server_set means something on it.
+//
+// A slug is derived from another column by a hook, an auto number comes from a
+// sequence in BeforeCreate, and a many_to_many is a join table rather than a
+// column, so in all three there is nothing a request could have sent. Accepting
+// the modifier there and ignoring it would teach the wrong thing about what it
+// does (grit#323).
+func serverSetRedundant(typ string, auto bool) string {
+	switch {
+	case auto:
+		return "auto"
+	case typ == "slug", typ == "many_to_many":
+		return typ
+	}
+	return ""
+}
+
 func applyFieldModifiers(f *Field, mods []string) error {
 	for _, mod := range mods {
 		switch strings.ToLower(strings.TrimSpace(mod)) {
@@ -512,10 +530,16 @@ func applyFieldModifiers(f *Field, mods []string) error {
 			f.Required = true
 		case "optional":
 			f.Required = false
+		case "server_set", "server-set":
+			if why := serverSetRedundant(f.Type, f.Auto); why != "" {
+				return fmt.Errorf("field %q: %s is already filled by the server, so server_set adds nothing", f.Name, why)
+			}
+			f.ServerSet = true
+			f.Required = false
 		default:
 			cond, ok := parseWhenModifier(mod)
 			if !ok {
-				return fmt.Errorf("invalid modifier %q for field %q (valid here: unique, required, optional, when=<field>=<value>)", strings.TrimSpace(mod), f.Name)
+				return fmt.Errorf("invalid modifier %q for field %q (valid here: unique, required, optional, server_set, when=<field>=<value>)", strings.TrimSpace(mod), f.Name)
 			}
 			f.ShowWhen = cond
 		}
@@ -906,6 +930,7 @@ func parseFieldInput(input string) (Field, error) {
 	// can consume an optional prefix that follows it (name:string:auto:INV).
 	encrypted := false
 	sensitive := false
+	serverSet := false
 	var showWhen *FieldCondition
 	mods := parts[2:]
 
@@ -958,6 +983,14 @@ func parseFieldInput(input string) (Field, error) {
 			encrypted = true
 		case "sensitive":
 			sensitive = true
+		case "server_set", "server-set":
+			// The server decides this column's value, so nothing in a request
+			// body may set it and no form may ask for it. Until v3.622.0 this
+			// could only be said in a YAML definition, which a project
+			// generated from --fields does not have, so the documented
+			// behaviour was unreachable for most resources (grit#323).
+			serverSet = true
+			required = false
 		case "":
 			// ignore empty modifiers
 		default:
@@ -970,7 +1003,7 @@ func parseFieldInput(input string) (Field, error) {
 				showWhen = cond
 				continue
 			}
-			return Field{}, fmt.Errorf("invalid modifier %q for field %q (valid: unique, required, optional, auto, encrypted, sensitive, when=<field>=<value>)", mod, name)
+			return Field{}, fmt.Errorf("invalid modifier %q for field %q (valid: unique, required, optional, auto, encrypted, sensitive, server_set, when=<field>=<value>)", mod, name)
 		}
 	}
 
@@ -997,6 +1030,12 @@ func parseFieldInput(input string) (Field, error) {
 		}
 	}
 
+	if serverSet {
+		if why := serverSetRedundant(typ, auto); why != "" {
+			return Field{}, fmt.Errorf("field %q: %s is already filled by the server, so server_set adds nothing", name, why)
+		}
+	}
+
 	if auto && typ != "string" {
 		return Field{}, fmt.Errorf("field %q: auto is only valid on string fields (got %q)", name, typ)
 	}
@@ -1014,6 +1053,7 @@ func parseFieldInput(input string) (Field, error) {
 		AutoPrefix:     autoPrefix,
 		Encrypted:      encrypted,
 		Sensitive:      sensitive,
+		ServerSet:      serverSet,
 		ShowWhen:       showWhen,
 		DefaultCountry: defaultCountry,
 		Max:            ratingMax,

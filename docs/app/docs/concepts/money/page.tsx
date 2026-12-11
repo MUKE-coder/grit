@@ -303,6 +303,36 @@ fields: [
                 </Callout>
               </div>
 
+              {/* Importing */}
+              <div className="mb-12">
+                <h2 className="text-2xl font-semibold tracking-tight mb-4">
+                  Importing a spreadsheet of amounts
+                </h2>
+                <p className="text-muted-foreground leading-relaxed mb-4">
+                  A spreadsheet holds major units, because that is what people type into one.
+                  The generated importer converts each cell on the way in, and the currency it
+                  converts against is <code>app.currency</code>, the runtime setting under
+                  System &gt; Settings with <code>APP_CURRENCY</code> behind it. That setting
+                  is doing more than labelling the row: it decides the scale. The same{' '}
+                  <code>5000</code> in a file becomes 500000 under USD and 5000 under UGX,
+                  because one has two decimal places and the other has none, so a project left
+                  on the wrong currency imports every amount a hundred times out.
+                </p>
+                <p className="text-muted-foreground leading-relaxed mb-4">
+                  A sibling column overrides it per row. If the file has both{' '}
+                  <code>amount</code> and <code>amount_currency</code>, each row is read in its
+                  own currency and a mixed export imports correctly.
+                </p>
+                <Callout type="note" title="A cell that is not a number fails its row">
+                  <code>500,000</code> with a thousands separator, <code>$12.50</code> with a
+                  symbol, or a stray note in a numeric column: the row is counted as failed and
+                  the error names the column and what it found, rather than the amount being
+                  stored as zero. The same holds for every numeric column, not only money. A
+                  zero that was never in the file is worse than a failure, because nothing
+                  reports it and the total is wrong forever. Empty still means not provided.
+                </Callout>
+              </div>
+
               {/* Migrating */}
               <div className="mb-12">
                 <h2 className="text-2xl font-semibold tracking-tight mb-4">

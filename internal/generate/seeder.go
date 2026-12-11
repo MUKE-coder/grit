@@ -311,6 +311,11 @@ func definitionFromModelFileMode(apiRoot, name string, mode modelReadMode) (*Res
 					// *string with default:null, which is a migration that
 					// drops a NOT NULL nobody asked to drop.
 					Required: columnIsRequired(gf),
+					// And without this the server:"true" tag is dropped on
+					// the way back from the model, so a rebuild or an Expo
+					// form regenerated from it asked for the column again
+					// (grit#323).
+					ServerSet: gf.ServerSet,
 				})
 			}
 			continue
@@ -327,6 +332,9 @@ func definitionFromModelFileMode(apiRoot, name string, mode modelReadMode) (*Res
 			if rerr != nil {
 				return nil, rerr
 			}
+			// Read from the model's own tag, so a definition rebuilt from it
+			// still knows the column is the server's to write (grit#323).
+			f.ServerSet = gf.ServerSet
 			def.Fields = append(def.Fields, f)
 			continue
 		}

@@ -530,6 +530,13 @@ func Upgrade(uOpts UpgradeOptions) error {
 		if err := repairImportServices(root, opts); err != nil {
 			fmt.Printf("  ⚠ hardening the CSV imports: %v\n", err)
 		}
+		// app.currency, which those importers read. Before the pass above
+		// would be no better: an undeclared key reads as "" and the importer
+		// falls back to the literal either way, and this pass has to be able
+		// to run on its own for a project whose importers are already current.
+		if err := repairSettingsCurrency(root, opts); err != nil {
+			fmt.Printf("  ⚠ declaring app.currency: %v\n", err)
+		}
 		// Sentinel's WAF stepped aside for a richtext body only on its public
 		// path, so the admin panel could publish a post whose body quoted a
 		// shell command and then never edit it: every PUT answered 403. Adds the

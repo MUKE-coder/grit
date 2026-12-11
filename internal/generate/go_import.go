@@ -96,6 +96,7 @@ func (g *Generator) writeGoImportHandler(names Names) error {
 	var headers []string
 	needStrconv := false
 	needMoney := false
+	needSettings := false
 	needDatatypes := false
 
 	needCrypto := false
@@ -213,33 +214,45 @@ func (g *Generator) writeGoImportHandler(names Names) error {
 			// it does not parse, so a bad cell is a failed row, not a 500.
 			needDatatypes = true
 			assign.WriteString(fmt.Sprintf("\t\tif v, ok := get(rec, %q); ok && v != \"\" {\n\t\t\titem.%s = datatypes.JSON(v)\n\t\t}\n", jsonName, goName))
+		// Every number column fails the row it cannot read, rather than
+		// storing the zero value and reporting success (grit#322, found on a
+		// money column and true of all of them). An EMPTY cell is still
+		// "not provided" and leaves the zero value: a sparse spreadsheet is
+		// normal, a letter in a number column is not.
 		case FieldInt, FieldRating:
 			needStrconv = true
-			assign.WriteString(fmt.Sprintf("\t\tif v, ok := get(rec, %q); ok {\n\t\t\tn, _ := strconv.Atoi(v)\n\t\t\titem.%s = n\n\t\t}\n", jsonName, goName))
+			assign.WriteString(scaffold.ImportNumberAssign(jsonName, goName,
+				scaffold.ImportParseInt, "n", "a whole number"))
 		case FieldUint:
 			needStrconv = true
-			assign.WriteString(fmt.Sprintf("\t\tif v, ok := get(rec, %q); ok {\n\t\t\tn, _ := strconv.Atoi(v)\n\t\t\titem.%s = uint(n)\n\t\t}\n", jsonName, goName))
+			assign.WriteString(scaffold.ImportNumberAssign(jsonName, goName,
+				scaffold.ImportParseInt, "uint(n)", "a whole number"))
 		case FieldFloat, FieldPercent:
 			needStrconv = true
-			assign.WriteString(fmt.Sprintf("\t\tif v, ok := get(rec, %q); ok {\n\t\t\tn, _ := strconv.ParseFloat(v, 64)\n\t\t\titem.%s = n\n\t\t}\n", jsonName, goName))
+			assign.WriteString(scaffold.ImportNumberAssign(jsonName, goName,
+				scaffold.ImportParseFloat, "n", "a number"))
 		case FieldMoney:
 			// A CSV cell carries a human figure like 19.99, so it is read as
 			// major units and converted once. The currency comes from a
-			// sibling <field>_currency column when the file has one; guessing
-			// it from the amount is not possible and defaulting silently is
-			// better than importing an amount with no currency at all.
+			// sibling <field>_currency column when the file has one, and from
+			// the project's own app.currency setting when it does not.
+			//
+			// Not a hardcoded "USD", which is what this emitted (grit#322).
+			// The fallback currency is not a label, it picks the SCALE:
+			// money.FromMajor multiplies by 10^Exponent(currency), and the
+			// exponent is 0 for UGX and 2 for USD. So a file of UGX figures
+			// imported as USD was stored a hundred times too large, and
+			// nothing said so until somebody reconciled.
+			//
+			// A cell that is not a number fails the row. It used to drop the
+			// ParseFloat error, which stored the zero value beside it and
+			// reported the import a success: "500,000" as written by Excel
+			// became 0.00. Row errors are what every other validation in this
+			// loop already uses.
 			needStrconv = true
 			needMoney = true
-			assign.WriteString(fmt.Sprintf(
-				"\t\tif v, ok := get(rec, %q); ok && v != \"\" {\n"+
-					"\t\t\tcur := \"USD\"\n"+
-					"\t\t\tif c, ok := get(rec, %q); ok && c != \"\" {\n"+
-					"\t\t\t\tcur = c\n"+
-					"\t\t\t}\n"+
-					"\t\t\tmajor, _ := strconv.ParseFloat(v, 64)\n"+
-					"\t\t\titem.%s = money.FromMajor(major, cur)\n"+
-					"\t\t}\n",
-				jsonName, jsonName+"_currency", goName))
+			needSettings = true
+			assign.WriteString(scaffold.ImportMoneyAssign(jsonName, goName))
 		case FieldBool, FieldToggle:
 			assign.WriteString(fmt.Sprintf("\t\tif v, ok := get(rec, %q); ok {\n\t\t\titem.%s = v == \"true\" || v == \"1\" || v == \"yes\"\n\t\t}\n", jsonName, goName))
 		case FieldCheck:
@@ -263,6 +276,23 @@ func (g *Generator) writeGoImportHandler(names Names) error {
 	moneyImport := ""
 	if needMoney {
 		moneyImport = "\n\t\"" + g.Module + "/internal/money\""
+	}
+	// The project's own currency, read once rather than per row, and upper-cased
+	// because money.Exponent is keyed by the ISO code. An older project has not
+	// declared app.currency, in which case settings.String answers "" and the
+	// literal keeps the behaviour that project already had.
+	settingsImport, moneySetup := "", ""
+	if needSettings {
+		// A project generated before internal/settings existed has no package
+		// to read app.currency from, and an import of one that is not there is
+		// a file that does not compile. Those projects keep the literal, which
+		// is what their other importers already do.
+		if fileExists(filepath.Join(g.APIRoot(), "internal", "settings", "defaults.go")) {
+			settingsImport = "\t\"" + g.Module + "/internal/settings\"\n"
+			moneySetup = scaffold.ImportCurrencySetup
+		} else {
+			moneySetup = scaffold.ImportCurrencyFallback
+		}
 	}
 	strconvImport := ""
 	if needStrconv {
@@ -308,6 +338,8 @@ func (g *Generator) writeGoImportHandler(names Names) error {
 		"{{GORM_IMPORT}}", gormImport,
 		"{{HEADERS}}", templateHeaders,
 		"{{OWNER_SETUP}}", ownerSetup,
+		"{{MONEY_SETUP}}", moneySetup,
+		"{{SETTINGS_IMPORT}}", settingsImport,
 		"{{AUTHZ_IMPORT}}", authzImport,
 		"{{TENANT_IMPORT}}", tenantImport,
 	)
@@ -445,7 +477,7 @@ import (
 
 	{{AUTHZ_IMPORT}}"{{MODULE}}/internal/imports"
 	"{{MODULE}}/internal/models"
-{{TENANT_IMPORT}})
+{{SETTINGS_IMPORT}}{{TENANT_IMPORT}})
 
 // StartImport records a CSV import of {{Plural}} about to run: the job a client
 // polls for progress.
@@ -478,7 +510,7 @@ func (s *{{Pascal}}Service) ImportCSV(ctx context.Context, jobID, path string) {
 			log.Printf("import job %s: recording progress: %v", jobID, err)
 		}
 	}
-{{OWNER_SETUP}}	defer os.Remove(path)
+{{OWNER_SETUP}}{{MONEY_SETUP}}	defer os.Remove(path)
 	// This runs in a bare goroutine, so gin.Recovery() does NOT cover it: an
 	// unrecovered panic here would crash the whole server. Recover, and mark
 	// the job failed so the client's poll terminates instead of hanging.

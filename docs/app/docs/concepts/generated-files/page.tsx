@@ -318,6 +318,13 @@ export function useCreateProduct() {
                 Need to pull a resource back out? <code>grit generate remove resource &lt;Name&gt;</code>{' '}
                 deletes exactly these files and unwinds the marker injections &mdash; a clean inverse
                 of generation.
+                <br />
+                <br />
+                Some fields add a file of their own, and those go too: a seeder from{' '}
+                <code>--seed</code>, and <code>internal/services/&lt;name&gt;_sequence.go</code>{' '}
+                from an <code>auto</code> field. The shared{' '}
+                <code>internal/sequence/</code> package stays, because every other numbered
+                resource is still using it.
               </Callout>
 
               <div className="flex items-center justify-between border-t border-border pt-8 mt-12">

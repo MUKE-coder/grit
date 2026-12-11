@@ -98,6 +98,13 @@ func AddField(resourceName, spec string) error {
 	if err := g.ensureModelImport(names, f); err != nil {
 		return err
 	}
+	// Both edits to the model are done. The injected line carries one space
+	// between its name, its type and its tag, where the struct around it is
+	// aligned in columns, so without this every `grit generate field` left the
+	// project failing `gofmt -l` on a file it had just written. Before the
+	// shape is recorded below, so what doctor compares against is the file as
+	// it will stay.
+	formatGoFile(filepath.Join(g.APIRoot(), "internal", "models", names.Snake+".go"))
 
 	// The model is now what it is going to be, and everything below is
 	// generated out of it. Recorded so `grit doctor` does not report the
@@ -344,6 +351,13 @@ func (g *Generator) injectModelField(names Names, f Field) error {
 	if f.Sensitive {
 		tags += ` sensitive:"true"`
 	}
+	// Likewise: `grit sync` reads this tag to decide what a form may ask for
+	// and what the create and update schemas accept. Without it here, a column
+	// added with server_set was marked server-set nowhere, so the modifier was
+	// accepted and silently did nothing (grit#323).
+	if f.ServerSet {
+		tags += ` server:"true"`
+	}
 	line := fmt.Sprintf("\t%s %s `%s`", goName, f.GoType(), tags)
 	if err := injectModelLine(path, names.Pascal, line); err != nil {
 		return err
@@ -362,6 +376,16 @@ func (g *Generator) injectZodField(names Names, f Field) error {
 			return err
 		}
 	}
+	// A column the server fills is returned and never accepted, so it goes in
+	// the entity schema and in neither of the two the API validates a request
+	// against. Putting it in those is what made the admin form ask for it
+	// (grit#323).
+	if f.ServerFilled() {
+		return injectAfterAnyAnchor(path,
+			[]string{fmt.Sprintf("export const %sSchema = z.object({", names.Pascal)},
+			fmt.Sprintf("  %s: %s,", snake, f.ZodType()))
+	}
+
 	// A generated resource has Create<Name>Schema. The built-in User has
 	// RegisterSchema instead, which is the same thing under another name.
 	createAnchors := []string{fmt.Sprintf("export const Create%sSchema = z.object({", names.Pascal)}
@@ -455,8 +479,13 @@ func (g *Generator) injectAdminField(names Names, f Field) error {
 		if !hasMarker(path, "// grit:fields:auto-end") {
 			return fmt.Errorf("%w: %s has no field markers", errNoAnchor, filepath.Base(path))
 		}
-		if err := injectBefore(path, "// grit:fields:auto-end", formLine); err != nil {
-			return err
+		// The mirror of the rule below: a column the server fills gets the
+		// table column and not the form field, because an input whose value
+		// the API discards is a save that reports success and changes nothing.
+		if !f.ServerFilled() {
+			if err := injectBefore(path, "// grit:fields:auto-end", formLine); err != nil {
+				return err
+			}
 		}
 		// The form keeps the field, because a value nobody can set is a
 		// comment. The table does not: the API sends nothing, so the column

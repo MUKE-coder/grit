@@ -1,9 +1,12 @@
 package generate
 
 import (
+	"bytes"
 	"fmt"
+	"go/format"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -19,6 +22,39 @@ type SequenceOptions struct {
 	Prefix string
 	Reset  string
 	Width  int
+
+	// Counter is the row in sequence.Counter this sequence draws from. Empty
+	// means the resource's own name, which is right for a standalone
+	// `grit generate sequence` and wrong for an auto field.
+	//
+	// It exists because there were two names for one logical sequence: the
+	// model's BeforeCreate hook numbered from "<resource>_<field>" and the
+	// wrapper generated beside it in the same run numbered from "<resource>".
+	// sequence.Counter is keyed by (name, bucket), so those are two rows, both
+	// starting at 1, and a handler calling the wrapper and a row created
+	// through the hook were issued the SAME number. On a column with a unique
+	// index the second insert fails; without one, two records carry the same
+	// human-facing identifier and nothing says so (grit#321).
+	Counter string
+
+	// TenantOwned makes the wrapper take a context and draw from this
+	// organization's counter, the way the hook already does. Without it the
+	// wrapper handed out numbers from a platform-wide counter on a resource
+	// whose rows belong to one organization, which is the leak the hook's own
+	// comment exists to prevent.
+	TenantOwned bool
+}
+
+// SequenceCounterName is the counter one logical sequence draws from.
+//
+// The single answer for the hook, the wrapper and the upgrade: field empty
+// means the resource's own name.
+func SequenceCounterName(resource, field string) string {
+	snake := toSnakeCase(resource)
+	if field == "" {
+		return strings.ToLower(snake)
+	}
+	return strings.ToLower(snake + "_" + toSnakeCase(field))
 }
 
 // GenerateSequence runs the sequence generator. On the first invocation
@@ -66,6 +102,17 @@ func generateSequenceAt(root, module, arch string, opts SequenceOptions) error {
 
 	names := MakeNames(opts.Name)
 
+	// `grit generate sequence Invoice` on a resource whose model already
+	// numbers itself has to draw from the hook's counter, not from a second
+	// one named after the resource. Read from the hook rather than guessed at:
+	// the field it numbers is in that call, and nowhere else by then.
+	if opts.Counter == "" {
+		if counter, tenantOwned, ok := counterFromModelHook(apiRoot, names); ok {
+			opts.Counter = counter
+			opts.TenantOwned = tenantOwned
+		}
+	}
+
 	fmt.Printf("\n  Generating sequence: %s (prefix=%s, reset=%s)\n\n", names.Pascal, opts.Prefix, opts.Reset)
 
 	sequencePkgPath := filepath.Join(apiRoot, "internal", "sequence", "sequence.go")
@@ -98,11 +145,47 @@ func generateSequenceAt(root, module, arch string, opts SequenceOptions) error {
 
 	fmt.Printf("\n  ✅ Sequence generated.\n\n")
 	fmt.Printf("  Use it from a handler:\n\n")
-	fmt.Printf("      number, err := services.Next%sNumber(h.DB, time.Now())\n", names.Pascal)
+	if opts.TenantOwned {
+		fmt.Printf("      number, err := services.Next%sNumber(h.ctx(c), h.DB, time.Now())\n", names.Pascal)
+	} else {
+		fmt.Printf("      number, err := services.Next%sNumber(h.DB, time.Now())\n", names.Pascal)
+	}
 	fmt.Printf("      // → %s-202605-%s\n\n", opts.Prefix, strings.Repeat("0", opts.Width-1)+"1")
+	counter := opts.Counter
+	if counter == "" {
+		counter = SequenceCounterName(names.Pascal, "")
+	}
+	fmt.Printf("  Counter row: %s", counter)
+	if opts.TenantOwned {
+		fmt.Printf(" per organization")
+	}
+	fmt.Printf("\n\n")
 
 	return nil
 }
+
+// counterFromModelHook reads the counter a model's BeforeCreate hook numbers
+// from, and whether it is per organization.
+//
+// The hook is the authority: it is what runs on every create, so anything else
+// issuing numbers for that resource has to agree with it rather than the other
+// way round.
+func counterFromModelHook(apiRoot string, names Names) (counter string, tenantOwned bool, ok bool) {
+	data, err := os.ReadFile(filepath.Join(apiRoot, "internal", "models", names.Snake+".go"))
+	if err != nil {
+		return "", false, false
+	}
+	m := hookCounterRe.FindStringSubmatch(string(data))
+	if m == nil {
+		return "", false, false
+	}
+	return m[1], strings.TrimSpace(m[2]) != "", true
+}
+
+// The Name a generated BeforeCreate hook passes to sequence.Next, and the
+// `+ ":" + orgID` that makes it per organization.
+var hookCounterRe = regexp.MustCompile(
+	`sequence\.Next\(tx, sequence\.Config\{\s*\n\s*Name:\s*"([^"]+)"(\s*\+\s*":"\s*\+\s*orgID)?`)
 
 func defaultPrefix(name string) string {
 	upper := strings.ToUpper(name)
@@ -246,6 +329,70 @@ func formatNumber(prefix, bucket string, width int, n uint64) string {
 // closes over the configured prefix/reset/width so handlers don't need
 // to know any of that.
 func sequenceWrapperGo(module string, names Names, opts SequenceOptions) string {
+	counter := opts.Counter
+	if counter == "" {
+		counter = SequenceCounterName(names.Pascal, "")
+	}
+	example := opts.Prefix + "-202605-" + strings.Repeat("0", opts.Width-1) + "1"
+
+	if opts.TenantOwned {
+		// One counter per organization, and no number at all without one.
+		//
+		// The same rule, and the same refusal, as the model's BeforeCreate
+		// hook: a fixed name means every organization draws from one counter,
+		// so each sees gaps it cannot explain and can measure how many numbers
+		// the others issue. Gap-free numbering per business is a legal
+		// requirement in several countries, which is what auto is for.
+		//
+		// This wrapper takes a context where the one on a shared resource does
+		// not, because there is no honest way to number without knowing whose
+		// counter to use. A call site that has no context cannot be given a
+		// correct number, and a compile error there is better than a number
+		// from the wrong counter (grit#321).
+		return fmt.Sprintf(`package services
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+
+	"%s/internal/sequence"
+	"%s/internal/tenant"
+)
+
+// Next%sNumber returns the next %s identifier (e.g. %s) for the organization
+// on ctx. The counter resets %s, is per organization, and is generated
+// atomically.
+//
+// It draws from the same counter row as the model's BeforeCreate hook, so a
+// number issued here and a number issued by a create are never the same.
+func Next%sNumber(ctx context.Context, db *gorm.DB, t time.Time) (string, error) {
+	orgID, ok := tenant.FromContext(ctx)
+	if !ok {
+		return "", fmt.Errorf("%s: no organization on the context, so there is no counter to number from")
+	}
+	return sequence.Next(db, sequence.Config{
+		Name:   %q + ":" + orgID,
+		Prefix: "%s",
+		Reset:  sequence.Reset%s,
+		Width:  %d,
+	}, t)
+}
+`,
+			module, module,
+			names.Pascal, names.Lower, example,
+			opts.Reset,
+			names.Pascal,
+			names.Lower,
+			counter,
+			opts.Prefix,
+			titleReset(opts.Reset),
+			opts.Width,
+		)
+	}
+
 	return fmt.Sprintf(`package services
 
 import (
@@ -256,11 +403,14 @@ import (
 	"%s/internal/sequence"
 )
 
-// Next%sNumber returns the next %s identifier (e.g. %s-202605-%s).
+// Next%sNumber returns the next %s identifier (e.g. %s).
 // The counter resets %s and is generated atomically.
+//
+// It draws from the same counter row as the model's BeforeCreate hook, so a
+// number issued here and a number issued by a create are never the same.
 func Next%sNumber(db *gorm.DB, t time.Time) (string, error) {
 	return sequence.Next(db, sequence.Config{
-		Name:   "%s",
+		Name:   %q,
 		Prefix: "%s",
 		Reset:  sequence.Reset%s,
 		Width:  %d,
@@ -270,11 +420,10 @@ func Next%sNumber(db *gorm.DB, t time.Time) (string, error) {
 		module,
 		names.Pascal,
 		names.Lower,
-		opts.Prefix,
-		strings.Repeat("0", opts.Width-1)+"1",
+		example,
 		opts.Reset,
 		names.Pascal,
-		strings.ToLower(names.Snake),
+		counter,
 		opts.Prefix,
 		titleReset(opts.Reset),
 		opts.Width,
@@ -327,5 +476,39 @@ func injectSequenceMigrate(apiRoot, module string) error {
 		return err
 	}
 
-	return injectBefore(modelFile, "// grit:models", "\t\t&sequence.Counter{},")
+	if err := injectBefore(modelFile, "// grit:models", "\t\t&sequence.Counter{},"); err != nil {
+		return err
+	}
+	// The import went in after "gorm.io/gorm", which is sorted only in a
+	// project whose user.go has nothing between that and its own packages. In
+	// one that imports gorm.io/gorm/logger and an internal package of its own,
+	// the new line landed above both and left `gofmt -l` with something to say
+	// about a file the project never edited (grit#321).
+	//
+	// Formatted rather than inserted more cleverly: gofmt knows where an import
+	// belongs, and after the injection above there are no further string edits
+	// to this file whose anchors a reformat could move.
+	formatGoFile(modelFile)
+	return nil
+}
+
+// formatGoFile rewrites one generated Go file the way gofmt would.
+//
+// A file that does not parse is left exactly as it is: the caller has just
+// added something to it, and replacing a broken file with a reformat of
+// itself would only hide which edit broke it.
+//
+// Never call this between two string edits to the same file. A reformat moves
+// the anchor the second edit matches on, and the edit then does nothing and
+// says nothing.
+func formatGoFile(path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	out, err := format.Source(data)
+	if err != nil || bytes.Equal(out, data) {
+		return
+	}
+	_ = os.WriteFile(path, out, 0o644)
 }

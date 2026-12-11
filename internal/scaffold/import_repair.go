@@ -26,6 +26,105 @@ const (
 	importOpenAnchor     = "\tf, err := os.Open(path)\n"
 )
 
+// The number columns as grit generate wrote them before v3.622.0, each
+// dropping its parse error (grit#322). A cell that is not a number stored the
+// zero value and the import reported success: a money column also took its
+// currency from a hardcoded "USD", which is a hundred times the figure for
+// every zero-decimal currency.
+//
+// Machine-written text, matched exactly, so an importer somebody has edited by
+// hand is left alone rather than guessed at.
+var (
+	oldImportMoneyRe = regexp.MustCompile(`\t\tif v, ok := get\(rec, "(\w+)"\); ok && v != "" \{\n` +
+		`\t\t\tcur := "USD"\n` +
+		`\t\t\tif c, ok := get\(rec, "\w+"\); ok && c != "" \{\n` +
+		`\t\t\t\tcur = c\n` +
+		`\t\t\t\}\n` +
+		`\t\t\tmajor, _ := strconv\.ParseFloat\(v, 64\)\n` +
+		`\t\t\titem\.(\w+) = money\.FromMajor\(major, cur\)\n` +
+		`\t\t\}\n`)
+
+	oldImportIntRe = regexp.MustCompile(`\t\tif v, ok := get\(rec, "(\w+)"\); ok \{\n` +
+		`\t\t\tn, _ := strconv\.Atoi\(v\)\n` +
+		`\t\t\titem\.(\w+) = (n|uint\(n\))\n` +
+		`\t\t\}\n`)
+
+	oldImportFloatRe = regexp.MustCompile(`\t\tif v, ok := get\(rec, "(\w+)"\); ok \{\n` +
+		`\t\t\tn, _ := strconv\.ParseFloat\(v, 64\)\n` +
+		`\t\t\titem\.(\w+) = n\n` +
+		`\t\t\}\n`)
+)
+
+// repairImportNumbers rewrites every number column that threw its parse error
+// away, and takes a money column's fallback currency from the project's own
+// app.currency setting instead of the literal.
+//
+// Every edit is decided before any is made: replacing a money block without
+// also declaring importCurrency above it would leave the importer unable to
+// compile, so where the declaration has nowhere to go the money half is
+// skipped whole and said out loud.
+func repairImportNumbers(out *string, apiRoot string) (fixed []string, warn []string, needSettings bool) {
+	src := *out
+	money := oldImportMoneyRe.FindAllStringSubmatchIndex(src, -1)
+	declared := strings.Contains(src, "importCurrency :=")
+	canDeclare := declared || strings.Count(src, importCountersAnchor) == 1
+	if len(money) > 0 && !canDeclare {
+		warn = append(warn, "an amount column here reads a hardcoded USD, which is a hundred times "+
+			"the figure for a currency with no minor unit, and the importer is not the one grit "+
+			"generate wrote: take the fallback from settings.String(ctx, \"app.currency\")")
+		money = nil
+	}
+
+	// Backwards, so an earlier replacement cannot move a later match.
+	replaced := 0
+	for i := len(money) - 1; i >= 0; i-- {
+		loc := money[i]
+		col := src[loc[2]:loc[3]]
+		goName := src[loc[4]:loc[5]]
+		src = src[:loc[0]] + ImportMoneyAssign(col, goName) + src[loc[1]:]
+		fixed = append([]string{col}, fixed...)
+		replaced++
+	}
+	if replaced > 0 && !declared {
+		setup := ImportCurrencyFallback
+		if fileExists(filepath.Join(apiRoot, "internal", "settings", "defaults.go")) {
+			setup = ImportCurrencySetup
+			needSettings = true
+		}
+		src = strings.Replace(src, importCountersAnchor, setup+importCountersAnchor, 1)
+	}
+
+	for _, re := range []struct {
+		re   *regexp.Regexp
+		expr string
+		kind string
+	}{
+		{oldImportIntRe, ImportParseInt, "a whole number"},
+		{oldImportFloatRe, ImportParseFloat, "a number"},
+	} {
+		matches := re.re.FindAllStringSubmatchIndex(src, -1)
+		for i := len(matches) - 1; i >= 0; i-- {
+			loc := matches[i]
+			col := src[loc[2]:loc[3]]
+			goName := src[loc[4]:loc[5]]
+			// The int pattern has a third group, for uint(n); the float one
+			// does not, so there are six indexes rather than eight.
+			assign := "n"
+			if len(loc) > 6 && loc[6] >= 0 {
+				assign = src[loc[6]:loc[7]]
+			}
+			src = src[:loc[0]] + ImportNumberAssign(col, goName, re.expr, assign, re.kind) + src[loc[1]:]
+			fixed = append([]string{col}, fixed...)
+		}
+	}
+
+	if len(fixed) == 0 {
+		return nil, warn, false
+	}
+	*out = src
+	return fixed, warn, needSettings
+}
+
 // importLimitGateDirect is ImportLimitGate for an importer generated before
 // v3.251.0, which has no record helper to report the wait through.
 const importLimitGateDirect = `	// Imports take turns: each holds a database connection and writes in
@@ -207,6 +306,10 @@ func addImportLikeGenerate(content, path, module string) (string, bool) {
 		anchor = "\t\"gorm.io/gorm/clause\"\n"
 	case module + "/internal/imports":
 		anchor = "\t\"" + module + "/internal/models\"\n"
+	case module + "/internal/settings":
+		// After models, which is where the generator puts it and what gofmt
+		// wants: imports, models, settings, tenant.
+		anchor, after = "\t\""+module+"/internal/models\"\n", true
 	}
 	if i := strings.Index(block, "\n"+anchor); anchor != "" && i >= 0 {
 		at := start + i + 1
@@ -271,6 +374,21 @@ func repairImportServiceSource(src, module, apiRoot string, multitenant bool) (s
 			fixed = append(fixed, "a user named in a CSV is resolved among this "+
 				"organization's members, not every user on the platform")
 		}
+	}
+
+	// A number column that cannot read its cell fails the row now, rather than
+	// storing zero under a job reporting success, and an amount with no
+	// currency beside it takes the project's own (grit#322).
+	if cols, numberWarn, needSettings := repairImportNumbers(&out, apiRoot); len(cols) > 0 {
+		if needSettings {
+			imports = append(imports, module+"/internal/settings")
+		}
+		fixed = append(fixed, "a cell that is not a number fails its row instead of being "+
+			"stored as zero, and an amount takes app.currency rather than a hardcoded USD ("+
+			strings.Join(cols, ", ")+")")
+		warn = append(warn, numberWarn...)
+	} else {
+		warn = append(warn, numberWarn...)
 	}
 
 	if !strings.Contains(out, "imports.Wait(") {

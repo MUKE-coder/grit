@@ -115,11 +115,22 @@ func SyncAdminResource(root string, s GoStruct) (added int, warnings []string, e
 			continue
 		}
 
-		colLine := buildAutoColumnLine(f, fieldKey)
-		formLine := buildAutoFormFieldLine(f, fieldKey)
-
-		updated = insertBeforeMarker(updated, "// grit:cols:auto-end", colLine)
-		updated = insertBeforeMarker(updated, "// grit:fields:auto-end", formLine)
+		updated = insertBeforeMarker(updated, "// grit:cols:auto-end",
+			buildAutoColumnLine(f, fieldKey))
+		// A column the server fills gets the table column and NOT the form
+		// field, which is the rule grit generate follows and the one this
+		// writer did not: a slug, the owner of an --owned-by row, an auto
+		// number, and anything carrying server:"true".
+		//
+		// Adding the input back is not cosmetic. The API refuses the value and
+		// the admin still asks for it, so somebody fills it in, saves, sees no
+		// error and believes the write happened. It was also the command the
+		// docs tell you to run after changing a model that put it back
+		// (grit#323).
+		if !f.ServerFilled() {
+			updated = insertBeforeMarker(updated, "// grit:fields:auto-end",
+				buildAutoFormFieldLine(f, fieldKey))
+		}
 		added++
 	}
 

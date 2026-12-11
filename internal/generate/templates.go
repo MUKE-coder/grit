@@ -223,7 +223,9 @@ func (g *Generator) writeGoModel(names Names) error {
 		if prefix == "" {
 			prefix = defaultPrefix(names.Pascal)
 		}
-		counter := names.Snake + "_" + toSnakeCase(f.Name)
+		// The same function the wrapper beside this uses: one logical sequence,
+		// one counter row (grit#321).
+		counter := SequenceCounterName(names.Pascal, f.Name)
 		if g.Definition.TenantOwned {
 			// One counter per organization, not one for the platform.
 			//
@@ -1375,9 +1377,11 @@ func (g *Generator) resourceDefinitionFileContent(names Names) string {
 		if owner != nil && f.Name == owner.Name {
 			continue
 		}
-		// Auto-number fields are filled by the server in BeforeCreate — keep them
-		// out of the create/edit form entirely (they still show in the table/detail).
-		if f.IsAuto() {
+		// Filled by the server, so asking for it is asking for a value the
+		// next write discards: an auto number from a sequence in BeforeCreate,
+		// and anything marked server_set. Both still show in the table and on
+		// the detail page, which are reads (grit#323).
+		if f.ServerFilled() {
 			continue
 		}
 		// An embedding is produced by a model from the row's own text, not

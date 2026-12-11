@@ -516,16 +516,17 @@ func (g *Generator) mcpFieldSchema(f Field, creating bool) string {
 //   - Encrypted and Sensitive: a recovery phrase or a shared secret. Sensitive
 //     is never read back at all, so offering it to an agent is offering a
 //     write-only field it cannot verify.
-//   - ServerSet: the server fills it, so a value an agent sends is overwritten
-//     by the next hook. Asking for it is asking for a number that does nothing.
+//   - ServerFilled: the server fills it, so a value an agent sends is
+//     overwritten by the next hook. Asking for it is asking for a number that
+//     does nothing. That covers server_set, an auto number from a sequence and
+//     a slug: an agent was offered the auto number, which reads as a field it
+//     can choose and is not (grit#323).
 //   - file and files: an upload is a multipart request this transport does not
 //     make, and a model cannot produce the bytes.
-//   - slug: derived from its source field, so setting it directly puts the two
-//     out of step.
 func (g *Generator) writableForMCP() []Field {
 	var out []Field
 	for _, f := range g.Definition.Fields {
-		if f.Encrypted || f.Sensitive || f.ServerSet {
+		if f.Encrypted || f.Sensitive || f.ServerFilled() {
 			continue
 		}
 		switch f.Type {

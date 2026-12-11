@@ -32,7 +32,13 @@ func TestGenerateThenRemoveLeavesNothingBehind(t *testing.T) {
 	const module = "myapp/apps/api"
 	root := setupMinimalProject(t, module)
 
-	def, err := ParseInlineFields("BlogPost", "title:string,status:select[draft,published]")
+	// An auto field, which writes internal/services/<name>_sequence.go beside
+	// the model's BeforeCreate hook. Added to this fixture in v3.622.0: the
+	// wrapper was missing from the removal list and nothing here had an auto
+	// field, so the one artefact with no removal was the one artefact the
+	// fixture did not produce (grit#321). Same shape as the seeder before it.
+	def, err := ParseInlineFields("BlogPost",
+		"title:string,status:select[draft,published],reference:string:auto:BLG")
 	if err != nil {
 		t.Fatalf("ParseInlineFields: %v", err)
 	}
@@ -66,6 +72,14 @@ func TestGenerateThenRemoveLeavesNothingBehind(t *testing.T) {
 	if !mentionsResource(t, root, names) {
 		t.Fatal("generate wrote nothing that names the resource, so this test " +
 			"would pass whatever remove did")
+	}
+	// Each feature above has to have actually produced its file, or this test
+	// quietly stops covering it. The sequence wrapper is named here because it
+	// is the one that was missing.
+	wrapper := filepath.Join(root, "apps", "api", "internal", "services", "blog_post_sequence.go")
+	if _, statErr := os.Stat(wrapper); statErr != nil {
+		t.Fatalf("the auto field wrote no sequence wrapper, so the removal this "+
+			"test exists for is not being exercised: %v", statErr)
 	}
 
 	t.Chdir(root)

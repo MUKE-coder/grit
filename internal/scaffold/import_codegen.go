@@ -414,3 +414,97 @@ func TestReleasingTwiceFreesOneTurn(t *testing.T) {
 }
 `
 }
+
+// A number column in a CSV, which is the other thing both writers must agree
+// on (grit#322).
+//
+// Two faults lived in the five lines the generator used to emit for a money
+// column, and one of them in every number column beside it:
+//
+//   - the fallback currency was the literal "USD". It is not a label, it picks
+//     the SCALE: money.FromMajor multiplies by 10^Exponent(currency), 0 for UGX
+//     and 2 for USD, so a file of shilling figures was stored a hundred times
+//     too large.
+//   - the parse error was dropped, which stored the zero value beside it and
+//     reported the import a success. "500,000", as Excel writes it, became 0.
+//
+// Both are fixed here rather than in the generator, so the upgrade that brings
+// an older project's importers up emits the identical text.
+
+// ImportCurrencySetup resolves the project's own currency once, before the
+// rows. Goes after the owner setup and before the file is opened.
+//
+// The literal fallback is for a project generated before app.currency existed:
+// settings.String answers "" for a key nothing declared, and that project's
+// imports then mean exactly what they meant before.
+const ImportCurrencySetup = `	// The currency for any amount column whose file has no <column>_currency
+	// beside it. System > Settings > General, or APP_CURRENCY.
+	importCurrency := strings.ToUpper(strings.TrimSpace(settings.String(ctx, "app.currency")))
+	if importCurrency == "" {
+		importCurrency = "USD"
+	}
+`
+
+// ImportCurrencyFallback is ImportCurrencySetup for a project with no
+// internal/settings package: there is nothing to read, so the currency is the
+// literal that project's importers already used.
+const ImportCurrencyFallback = `	// No settings package in this project to read app.currency from.
+	importCurrency := "USD"
+`
+
+// ImportMoneyAssign is the row code for one money column.
+func ImportMoneyAssign(jsonName, goName string) string {
+	return fmt.Sprintf(
+		"\t\tif v, ok := get(rec, %q); ok && v != \"\" {\n"+
+			"\t\t\tcur := importCurrency\n"+
+			"\t\t\tif c, ok := get(rec, %q); ok && c != \"\" {\n"+
+			"\t\t\t\tcur = strings.ToUpper(strings.TrimSpace(c))\n"+
+			"\t\t\t}\n"+
+			"\t\t\tmajor, err := strconv.ParseFloat(strings.TrimSpace(v), 64)\n"+
+			"\t\t\tif err != nil {\n"+
+			"\t\t\t\tfailed++\n"+
+			"\t\t\t\tif len(rowErrors) < 50 {\n"+
+			"\t\t\t\t\trowErrors = append(rowErrors, map[string]interface{}{\"row\": rowNum, \"message\": fmt.Sprintf(%q, v)})\n"+
+			"\t\t\t\t}\n"+
+			"\t\t\t\tcontinue\n"+
+			"\t\t\t}\n"+
+			"\t\t\titem.%s = money.FromMajor(major, cur)\n"+
+			"\t\t}\n",
+		jsonName, jsonName+"_currency",
+		jsonName+": %q is not an amount. Write it as a plain number, with no thousands separators and no currency symbol.",
+		goName)
+}
+
+// ImportNumberAssign is the row code for one number column: parse the cell,
+// fail the row if it is not a number, assign if it is.
+//
+// expr is the parse call and must bind n and err; assign is what goes into the
+// field, which is n for everything but a uint column. kind is how the failure
+// names what it wanted, so the message says what to put in the cell.
+//
+// An EMPTY cell is still "not provided" and leaves the zero value: a sparse
+// spreadsheet is the normal case, a letter in a number column is not.
+func ImportNumberAssign(jsonName, goName, expr, assign, kind string) string {
+	return fmt.Sprintf(
+		"\t\tif v, ok := get(rec, %q); ok && v != \"\" {\n"+
+			"\t\t\tn, err := %s\n"+
+			"\t\t\tif err != nil {\n"+
+			"\t\t\t\tfailed++\n"+
+			"\t\t\t\tif len(rowErrors) < 50 {\n"+
+			"\t\t\t\t\trowErrors = append(rowErrors, map[string]interface{}{\"row\": rowNum, \"message\": fmt.Sprintf(%q, v)})\n"+
+			"\t\t\t\t}\n"+
+			"\t\t\t\tcontinue\n"+
+			"\t\t\t}\n"+
+			"\t\t\titem.%s = %s\n"+
+			"\t\t}\n",
+		jsonName, expr,
+		jsonName+": %q is not "+kind+".",
+		goName, assign)
+}
+
+// The three parse calls, named so the generator and the repair cannot spell
+// them differently.
+const (
+	ImportParseInt   = "strconv.Atoi(strings.TrimSpace(v))"
+	ImportParseFloat = "strconv.ParseFloat(strings.TrimSpace(v), 64)"
+)

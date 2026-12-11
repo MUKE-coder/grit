@@ -518,6 +518,17 @@ import { API_ROUTES, ROLES } from "@shared/constants";`} />
                   type a value the next write overwrites.
                 </p>
                 <p className="text-sm text-muted-foreground leading-relaxed mt-3">
+                  There are three ways to say it, and they produce the same column. In a
+                  YAML definition it is <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">server_set: true</code> on
+                  the field. On the command line it is a modifier, so
+                  <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">grit generate resource Shipment --fields &quot;reference:string,delivered_at:datetime:server_set&quot;</code>
+                  and the same for <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">grit generate field Shipment delivered_at:datetime:server_set</code>. And on
+                  a column that already exists, put <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">server:&quot;true&quot;</code> on
+                  the Go field and run <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">grit sync</code>: the
+                  tag is what both the generator and the sync read, so a column marked by
+                  hand is treated exactly like one generated that way.
+                </p>
+                <p className="text-sm text-muted-foreground leading-relaxed mt-3">
                   A field with a <code className="text-xs font-mono bg-accent/50 px-1.5 py-0.5 rounded">default</code> is
                   optional on create even when it is required, because the server supplies
                   it when the client says nothing.

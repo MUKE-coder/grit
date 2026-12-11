@@ -91,6 +91,135 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.622.0 */}
+            <div className="mb-12" id="v3.622.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.622.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 11, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Three columns the generator filled in wrongly, and all three were silent</h3>
+
+                <p>
+                  Three reports, read one after the other, that turn out to
+                  share a shape: in each one the generator wrote code that
+                  compiled, ran, reported success, and put the wrong number in
+                  the database. Nothing crashed. Nothing logged. The only way
+                  any of them was found is somebody reading a row and knowing
+                  what it should have said.
+                </p>
+
+                <h4>Two counters handing out the same number</h4>
+
+                <p>
+                  A resource with an <code>auto</code> field gets two things: a{' '}
+                  <code>BeforeCreate</code> hook on the model, and a{' '}
+                  <code>services.NextXNumber</code> wrapper to call from a
+                  handler. They are meant to be two doors onto one counter.
+                  They were two counters. The hook asked for the row named{' '}
+                  <code>seq_probe_number</code> and the wrapper asked for{' '}
+                  <code>seq_probe</code>, so a project that numbered some rows
+                  through the hook and some through the handler issued{' '}
+                  <code>TST-202612-0001</code> twice and let a unique index
+                  reject whichever insert arrived second. Both now name{' '}
+                  <code>&lt;resource&gt;_&lt;field&gt;</code>, and{' '}
+                  <code>grit generate sequence</code> over a field whose model
+                  already has a hook reads the counter name out of that hook
+                  instead of choosing its own, so the explicit command cannot
+                  reintroduce the split either.
+                </p>
+
+                <p>
+                  On a <code>--tenant-owned</code> resource the wrapper was
+                  worse than inconsistent: it numbered from one global counter,
+                  so every organisation shared a sequence and could read the
+                  others&apos; volume off its own invoice numbers. The wrapper
+                  takes the request context now, numbers from that
+                  organisation&apos;s own row, and refuses rather than falling
+                  back to the global one when there is no organisation in the
+                  context. Also from the same report: the model file was left
+                  unformatted after the counter was registered, and{' '}
+                  <code>grit remove resource</code> left the sequence wrapper
+                  behind while reporting success.
+                </p>
+
+                <h4>Every imported amount a hundred times too large</h4>
+
+                <p>
+                  A money column holds minor units, so what scale an amount is
+                  stored at depends on the currency: 5,000 is 500000 under USD
+                  and 5000 under UGX. The generated CSV importer hardcoded{' '}
+                  <code>&quot;USD&quot;</code>. A Ugandan project importing a
+                  price list got every figure multiplied by a hundred, on rows
+                  that imported without a single error. The importer reads{' '}
+                  <code>app.currency</code> now, which is a runtime setting
+                  with <code>APP_CURRENCY</code> behind it and is declared for
+                  every project, and a sibling{' '}
+                  <code>&lt;column&gt;_currency</code> in the file still
+                  overrides it per row.
+                </p>
+
+                <p>
+                  The other half of that report is the worse half. Every
+                  numeric column in the importer discarded its parse error, so{' '}
+                  <code>500,000</code> with a thousands separator,{' '}
+                  <code>$12.50</code> with a symbol, or anything else a real
+                  export contains was stored as <strong>zero</strong> and
+                  counted as a success. A row that fails is a row somebody
+                  fixes; a zero nobody was told about is a wrong total that
+                  survives every reconciliation. Money, int, uint, float,
+                  percent and rating all fail the row now, with an error that
+                  names the column and quotes what it found. An empty cell
+                  still means not provided, which is the one case where doing
+                  nothing is right.
+                </p>
+
+                <p>
+                  Existing projects get both through <code>grit upgrade</code>,
+                  which rewrites the importer in place and declares the
+                  setting, and says which columns it changed rather than
+                  claiming to have fixed the file.
+                </p>
+
+                <h4>A column the server fills, that the admin kept asking for</h4>
+
+                <p>
+                  <code>server_set: true</code> is documented to take a column
+                  out of the create schema, the update schema and the admin
+                  form, while keeping it in the response. It took it out of two
+                  of those three. The admin form still rendered an input for it,
+                  so a hook-derived <code>closed_at</code> was a box somebody
+                  could type into and whose value the next write overwrote.
+                  There was also no way to say it on a column that already
+                  existed, which is when you usually want to: hand-editing the
+                  Go tag worked until <code>grit sync</code> put the field back
+                  into the schemas and the form.
+                </p>
+
+                <p>
+                  Every surface that asks &quot;should a person type this&quot;
+                  now asks one predicate, <code>ServerFilled</code>, which
+                  covers <code>server_set</code>, auto and slug together: the
+                  admin form, the Expo form, the admin resource written by{' '}
+                  <code>grit sync</code>, the portal form and the agent tools,
+                  which had been offering an auto-numbered column to a model as
+                  something to set. There is an inline modifier for it, so{' '}
+                  <code>closed_at:datetime:server_set</code> works in{' '}
+                  <code>--fields</code> and in <code>grit generate field</code>,
+                  and it is refused on slug, auto and many-to-many, which are
+                  server-filled already and where it would only read as though
+                  it were doing something.
+                </p>
+
+                <p className="text-sm text-muted-foreground">
+                  Fixes grit#321, grit#322 and grit#323.
+                </p>
+              </div>
+            </div>
+
             {/* v3.621.0 */}
             <div className="mb-12" id="v3.621.0">
               <div className="flex items-center gap-3 mb-4">

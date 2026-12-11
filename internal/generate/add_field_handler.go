@@ -8,6 +8,7 @@ import (
 
 	"github.com/MUKE-coder/grit/v3/internal/codefmt"
 	"github.com/MUKE-coder/grit/v3/internal/manifest"
+	"github.com/MUKE-coder/grit/v3/internal/scaffold"
 )
 
 // `grit generate field` used to stop at the model, the Zod schemas, the
@@ -83,12 +84,21 @@ func importAssign(f Field) (code string, needStrconv, ok bool) {
 	switch FieldType(f.Type) {
 	case FieldDate, FieldDatetime:
 		return "", false, false
+	// Every number column fails the row it cannot read rather than storing a
+	// zero and reporting success, and it says so from the same emitter the
+	// generator uses: these three used to carry their own `n, _ :=` copy, so
+	// one column added later put the grit#322 bug back into an importer that
+	// had just been repaired of it. TrimRight because a block inserted into
+	// existing lines carries no trailing newline of its own.
 	case FieldInt, FieldRating:
-		return fmt.Sprintf("\t\tif v, ok := get(rec, %q); ok {\n\t\t\tn, _ := strconv.Atoi(v)\n\t\t\titem.%s = n\n\t\t}", jsonName, goName), true, true
+		return strings.TrimRight(scaffold.ImportNumberAssign(jsonName, goName,
+			scaffold.ImportParseInt, "n", "a whole number"), "\n"), true, true
 	case FieldUint:
-		return fmt.Sprintf("\t\tif v, ok := get(rec, %q); ok {\n\t\t\tn, _ := strconv.Atoi(v)\n\t\t\titem.%s = uint(n)\n\t\t}", jsonName, goName), true, true
+		return strings.TrimRight(scaffold.ImportNumberAssign(jsonName, goName,
+			scaffold.ImportParseInt, "uint(n)", "a whole number"), "\n"), true, true
 	case FieldFloat, FieldPercent:
-		return fmt.Sprintf("\t\tif v, ok := get(rec, %q); ok {\n\t\t\tn, _ := strconv.ParseFloat(v, 64)\n\t\t\titem.%s = n\n\t\t}", jsonName, goName), true, true
+		return strings.TrimRight(scaffold.ImportNumberAssign(jsonName, goName,
+			scaffold.ImportParseFloat, "n", "a number"), "\n"), true, true
 	case FieldBool, FieldToggle:
 		return fmt.Sprintf("\t\tif v, ok := get(rec, %q); ok {\n\t\t\titem.%s = v == \"true\" || v == \"1\" || v == \"yes\"\n\t\t}", jsonName, goName), false, true
 	default: // string, text, richtext, select
@@ -236,6 +246,17 @@ func (g *Generator) injectHandlerField(names Names, f Field) error {
 	p := scalarHandlerParts(f)
 	snake := toSnakeCase(f.Name)
 
+	// A column the server fills never reaches the request structs, the create
+	// assignment, the update map or the PATCH allow-list. It stays sortable
+	// and filterable, which are reads.
+	//
+	// This is the half of server_set that is a security property rather than a
+	// tidiness one: a request struct with no such field cannot be made to
+	// accept one, whatever the body says (grit#323).
+	if f.ServerFilled() {
+		return g.handlerReadsOnly(l, path, rel, names, f)
+	}
+
 	createOpen := l.find(0, fmt.Sprintf("type Create%sRequest struct {", names.Pascal))
 	createClose := l.closeOf(createOpen)
 	if createClose < 0 {
@@ -313,6 +334,28 @@ func (g *Generator) injectHandlerField(names Names, f Field) error {
 	return nil
 }
 
+// handlerReadsOnly wires a server-filled column into the list's sort and
+// filter whitelists, and into nothing that writes.
+//
+// Deliberately not the request structs: see injectHandlerField.
+func (g *Generator) handlerReadsOnly(l *goLines, path, rel string, names Names, f Field) error {
+	snake := toSnakeCase(f.Name)
+	if sortableInList(f) {
+		l.addToInlineMap(l.findPrefix(0, "Sortable:"), snake)
+	}
+	if !f.IsSecret() {
+		l.addToInlineMap(l.findPrefix(0, "Filterable:"), snake)
+	}
+	if err := l.write(path); err != nil {
+		return fmt.Errorf("writing %s: %w", rel, err)
+	}
+	fmt.Printf("  ✓ %s  (sortable, filterable: the server fills this column, so no request may set it)\n", rel)
+	if l.findPrefix(0, "Sortable:") < 0 {
+		return g.injectServiceWhitelists(names, f, "")
+	}
+	return nil
+}
+
 // injectServiceWhitelists adds f to a service's writable columns and to the
 // list's sort and filter whitelists.
 func (g *Generator) injectServiceWhitelists(names Names, f Field, patchKey string) error {
@@ -328,6 +371,21 @@ func (g *Generator) injectServiceWhitelists(names Names, f Field, patchKey strin
 	}
 	snake := toSnakeCase(f.Name)
 
+	// Not writable, by declaration. Everything below this that writes is
+	// skipped, and the sort and filter whitelists are not.
+	if f.ServerFilled() {
+		if sortableInList(f) {
+			l.addToInlineMap(l.findPrefix(0, "Sortable:"), snake)
+		}
+		if !f.IsSecret() {
+			l.addToInlineMap(l.findPrefix(0, "Filterable:"), snake)
+		}
+		if err := l.write(path); err != nil {
+			return fmt.Errorf("writing %s: %w", rel, err)
+		}
+		fmt.Printf("  ✓ %s  (sortable, filterable)\n", rel)
+		return nil
+	}
 	if l.find(0, fmt.Sprintf("var writable%s = map[string]bool{", names.Pascal)) < 0 {
 		fmt.Printf("  ⚠ %s: no writable%s map, so PATCH will not accept %q until it is added there\n",
 			rel, names.Pascal, snake)
@@ -365,6 +423,11 @@ func (g *Generator) injectServiceWhitelists(names Names, f Field, patchKey strin
 // handler before it, so the file holding them is found rather than assumed.
 // The downloadable template's header row is the handler's either way.
 func (g *Generator) injectImportField(names Names, f Field) {
+	// An import is a write path like any other: a server-filled column read
+	// from a CSV would be overwritten by the hook that owns it (grit#323).
+	if f.ServerFilled() {
+		return
+	}
 	code, needStrconv, ok := importAssign(f)
 	if !ok {
 		return
@@ -397,9 +460,14 @@ func (g *Generator) injectImportField(names Names, f Field) {
 			l.insert(models, fmt.Sprintf("\t%q", g.Module+"/internal/crypto"))
 		}
 	}
-	if needStrconv && !l.contains("\"strconv\"") {
-		if imp := l.find(0, "import ("); imp >= 0 {
-			l.insert(imp+1, "\t\"strconv\"")
+	if needStrconv {
+		for _, pkg := range []string{"strconv", "strings", "fmt"} {
+			if l.contains("\"" + pkg + "\"") {
+				continue
+			}
+			if imp := l.find(0, "import ("); imp >= 0 {
+				l.insert(imp+1, "\t\""+pkg+"\"")
+			}
 		}
 	}
 	if err := l.write(rowsPath); err != nil {

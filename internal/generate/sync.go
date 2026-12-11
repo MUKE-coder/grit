@@ -271,6 +271,15 @@ type GoField struct {
 	Omitempty bool
 }
 
+// ServerFilled reports a column whose value the server decides, read from the
+// model rather than from a definition: a slug's source column, the owner of an
+// --owned-by row, or a server:"true" tag.
+//
+// The Field twin of this lives in field.go. Both exist because the generator
+// works from a definition and sync works from the parsed model, and the two
+// have to agree about which columns a form may ask for (grit#323).
+func (f GoField) ServerFilled() bool { return f.ServerSet || f.Owner || f.Slug != "" }
+
 // parseGoStructs parses all struct declarations from a Go file.
 // ParseGoStructs is the public entry point — needed by the
 // internal/expose package which scaffolds web pages from a Go model.
@@ -580,7 +589,7 @@ func buildZodSchema(s GoStruct) string {
 		// whatever the body said. Asking a create form for either is asking
 		// for a value that will be discarded, and the form cannot be
 		// submitted without inventing one.
-		if f.Slug != "" || f.Owner || f.ServerSet {
+		if f.ServerFilled() {
 			continue
 		}
 

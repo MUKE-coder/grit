@@ -23,6 +23,35 @@ Also worth knowing:
 ---
 
 
+## v3.622.0 - December 11, 2026
+
+### Three columns the generator filled in wrongly, and all three were silent
+
+Three reports, read one after the other, that turn out to share a shape: in each one the generator wrote code that compiled, ran, reported success, and put the wrong number in the database. Nothing crashed. Nothing logged. The only way any of them was found is somebody reading a row and knowing what it should have said.
+
+#### Two counters handing out the same number
+
+A resource with an `auto` field gets two things: a `BeforeCreate` hook on the model, and a `services.NextXNumber` wrapper to call from a handler. They are meant to be two doors onto one counter. They were two counters. The hook asked for the row named `seq_probe_number` and the wrapper asked for `seq_probe`, so a project that numbered some rows through the hook and some through the handler issued `TST-202612-0001` twice and let a unique index reject whichever insert arrived second. Both now name `<resource>_<field>`, and `grit generate sequence` over a field whose model already has a hook reads the counter name out of that hook instead of choosing its own, so the explicit command cannot reintroduce the split either.
+
+On a `--tenant-owned` resource the wrapper was worse than inconsistent: it numbered from one global counter, so every organisation shared a sequence and could read the others' volume off its own invoice numbers. The wrapper takes the request context now, numbers from that organisation's own row, and refuses rather than falling back to the global one when there is no organisation in the context. Also from the same report: the model file was left unformatted after the counter was registered, and `grit remove resource` left the sequence wrapper behind while reporting success.
+
+#### Every imported amount a hundred times too large
+
+A money column holds minor units, so what scale an amount is stored at depends on the currency: 5,000 is 500000 under USD and 5000 under UGX. The generated CSV importer hardcoded `"USD"`. A Ugandan project importing a price list got every figure multiplied by a hundred, on rows that imported without a single error. The importer reads `app.currency` now, which is a runtime setting with `APP_CURRENCY` behind it and is declared for every project, and a sibling `<column>_currency` in the file still overrides it per row.
+
+The other half of that report is the worse half. Every numeric column in the importer discarded its parse error, so `500,000` with a thousands separator, `$12.50` with a symbol, or anything else a real export contains was stored as **zero** and counted as a success. A row that fails is a row somebody fixes; a zero nobody was told about is a wrong total that survives every reconciliation. Money, int, uint, float, percent and rating all fail the row now, with an error that names the column and quotes what it found. An empty cell still means not provided, which is the one case where doing nothing is right.
+
+Existing projects get both through `grit upgrade`, which rewrites the importer in place and declares the setting, and says which columns it changed rather than claiming to have fixed the file.
+
+#### A column the server fills, that the admin kept asking for
+
+`server_set: true` is documented to take a column out of the create schema, the update schema and the admin form, while keeping it in the response. It took it out of two of those three. The admin form still rendered an input for it, so a hook-derived `closed_at` was a box somebody could type into and whose value the next write overwrote. There was also no way to say it on a column that already existed, which is when you usually want to: hand-editing the Go tag worked until `grit sync` put the field back into the schemas and the form.
+
+Every surface that asks "should a person type this" now asks one predicate, `ServerFilled`, which covers `server_set`, auto and slug together: the admin form, the Expo form, the admin resource written by `grit sync`, the portal form and the agent tools, which had been offering an auto-numbered column to a model as something to set. There is an inline modifier for it, so `closed_at:datetime:server_set` works in `--fields` and in `grit generate field`, and it is refused on slug, auto and many-to-many, which are server-filled already and where it would only read as though it were doing something.
+
+Fixes grit#321, grit#322 and grit#323.
+
+
 ## v3.621.0 - December 11, 2026
 
 ### A new SaaS project that could not be scaffolded, and then could not be built

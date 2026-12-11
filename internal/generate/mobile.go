@@ -868,7 +868,14 @@ func (g *Generator) mobileFormSource(names Names) string {
 
 	for _, f := range g.Definition.Fields {
 		t := FieldType(f.Type)
-		if t == FieldSlug || t == FieldManyToMany || t == FieldStringArray {
+		if t == FieldManyToMany || t == FieldStringArray {
+			continue
+		}
+		// The same rule the admin form follows: a column the server fills is
+		// not an input. A slug was already skipped here by type; an auto
+		// number and a server_set column were not, so the Expo form asked for
+		// both (grit#323).
+		if f.ServerFilled() {
 			continue
 		}
 		n := toSnakeCase(f.Name)

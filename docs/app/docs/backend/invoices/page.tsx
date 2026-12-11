@@ -3,6 +3,7 @@ import { ArrowRight, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DocsShell } from '@/components/docs/shell'
 import { CodeBlock } from '@/components/code-block'
+import { Callout } from '@/components/callout'
 import { getDocMetadata } from '@/config/docs-metadata'
 
 export const metadata = getDocMetadata('/docs/backend/invoices')
@@ -157,7 +158,14 @@ grit g resource InvoiceItem \\
             <p className="text-muted-foreground leading-relaxed mb-4 mt-6">
               That writes <code>internal/sequence/</code> (a generic counter package) and{' '}
               <code>internal/services/invoice_sequence.go</code> exposing{' '}
-              <code>NextInvoiceNumber(db, t)</code>. <code>--reset</code> controls when the
+              <code>NextInvoiceNumber(db, t)</code>, which reads the counter row named{' '}
+              <code>invoice_number</code>: the resource in snake case, then the field. On a
+              resource generated with <code>--tenant-owned</code> the wrapper takes the request
+              context too, <code>NextInvoiceNumber(ctx, db, t)</code>, and numbers from that
+              organisation&rsquo;s own row rather than one global sequence, so two tenants both
+              start at 0001 and neither can read the other&rsquo;s position. It refuses rather
+              than falling back to the global row when the context carries no organisation.{' '}
+              <code>--reset</code> controls when the
               counter rolls over (<code>monthly</code>, <code>yearly</code>, <code>never</code>)
               and <code>--width</code> the zero-padding — so the numbers look like:
             </p>
@@ -184,7 +192,11 @@ func (m *Invoice) BeforeCreate(tx *gorm.DB) error {
 	}
 	if m.Number == "" {
 		number, err := sequence.Next(tx, sequence.Config{
-			Name: "invoice", Prefix: "INV", Reset: sequence.ResetMonthly, Width: 4,
+			// The counter row. This name is the whole of the sharing: the
+			// generated services.NextInvoiceNumber wrapper reads the same row,
+			// and anything that names a different one is a second counter
+			// handing out the same numbers.
+			Name: "invoice_number", Prefix: "INV", Reset: sequence.ResetMonthly, Width: 4,
 		}, time.Now())
 		if err != nil {
 			return err
@@ -194,6 +206,15 @@ func (m *Invoice) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }`}
             />
+            <Callout type="warning" title="One field, one counter row">
+              The hook and the wrapper have to name the same row. Two names means two counters
+              over one column, each gap-free on its own and both issuing{' '}
+              <code>INV-202607-0001</code>, which a unique index then rejects on whichever
+              write arrives second. The generator names both{' '}
+              <code>&lt;resource&gt;_&lt;field&gt;</code> for exactly this reason, and{' '}
+              <code>grit generate sequence</code> over a field whose model already has a hook
+              reads the name out of that hook rather than choosing its own.
+            </Callout>
             <p className="text-muted-foreground leading-relaxed mb-4 mt-6">
               Because the counter lives in a row that&apos;s locked and incremented in the same
               transaction as the insert, this is safe under concurrent load — no two invoices ever

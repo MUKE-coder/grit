@@ -3,6 +3,30 @@ package scaffold
 // apiSettingsHandlerGo emits internal/handlers/settings.go.
 func apiSettingsHandlerGo() string { return tmpl("api/handlers/settings.go") }
 
+// SettingsCurrencyDefine declares app.currency.
+//
+// Its own constant because two writers need the identical text: this template,
+// for a new project, and repairSettingsCurrency, which adds it to a project
+// generated before it existed. Without the declaration the key is undeclared,
+// so settings.String answers "" for it AND the APP_CURRENCY override does
+// nothing, which left an upgraded project with no way to say what it bills in
+// (grit#322).
+const SettingsCurrencyDefine = `	Define(Setting{
+		Key:   "app.currency",
+		Type:  TypeString,
+		Label: "Default currency",
+		Help: "An ISO 4217 code, for example UGX or USD. Used wherever a figure " +
+			"arrives with no currency beside it, which is every CSV import a " +
+			"person exports from a spreadsheet. It decides the SCALE as well as " +
+			"the label: UGX has no minor unit and USD has two, so the same cell " +
+			"is stored as 500000 under UGX and 50000000 under USD.",
+		Group:    "General",
+		Default:  "USD",
+		Validate: NotEmpty(),
+		Order:    4,
+	})
+`
+
 // apiSettingsDefaultsGo emits internal/settings/defaults.go: the declarations
 // every project starts with.
 //
@@ -52,6 +76,7 @@ func RegisterDefaults() {
 		Order:   3,
 	})
 
+` + SettingsCurrencyDefine + `
 	Define(Setting{
 		Key:   "mcp.instructions",
 		Type:  TypeText,

@@ -45,7 +45,7 @@ func (g *Generator) portalFields() []portalFormField {
 	owner := g.Definition.OwnerField()
 	var out []portalFormField
 	for _, f := range g.Definition.Fields {
-		if f.IsAuto() || f.ServerSet || f.IsSlug() {
+		if f.ServerFilled() {
 			continue
 		}
 		if owner != nil && f.Name == owner.Name {

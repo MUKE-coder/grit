@@ -105,6 +105,14 @@ func RemoveResourceAt(root, name string) error {
 		filepath.Join(apiRoot, "internal", "handlers", names.Snake+"_tree.go"),
 		filepath.Join(apiRoot, "internal", "services", names.Snake+"_tree.go"),
 		filepath.Join(apiRoot, "internal", "services", names.Snake+"_tree_test.go"),
+		// --- the auto-number wrapper, from an auto field ---
+		//
+		// Written by generate resource beside the model's BeforeCreate hook,
+		// and left behind by every removal until v3.622.0: dead code naming a
+		// model that no longer exists, which still compiled, so nothing
+		// complained (grit#321). The shared internal/sequence package and the
+		// Counter rows stay: other resources number from them.
+		filepath.Join(apiRoot, "internal", "services", names.Snake+"_sequence.go"),
 		// --- the resource's workflow, from a status field ---
 		filepath.Join(apiRoot, "internal", "services", names.Snake+"_workflow.go"),
 		// The definition itself, which registers the state machine from its

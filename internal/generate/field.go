@@ -365,6 +365,21 @@ func (f Field) SharedSchema() (module, name string) {
 // IsAuto reports a string field that is auto-generated from a sequence.
 func (f Field) IsAuto() bool { return f.Auto }
 
+// ServerFilled reports a column whose value the server decides, so no form may
+// ask for it: a slug derived from another column, an auto number from a
+// sequence, or anything marked server_set.
+//
+// One predicate because there are four writers of forms (the admin resource
+// file, the Expo form, and the sync passes that bring each up to a changed
+// model) and they each had their own list. ServerSet was in exactly one of
+// them, so a field declared server_set kept its admin form input: the API
+// refused the value and the form still asked for it, which is a save that
+// reports success and changes nothing (grit#323).
+//
+// Not a read. The table column stays: seeing a server-filled value is the
+// whole point of having it.
+func (f Field) ServerFilled() bool { return f.ServerSet || f.IsAuto() || f.IsSlug() }
+
 // FieldOption is one choice in a select or check field: Value is stored,
 // Label is shown.
 type FieldOption struct {

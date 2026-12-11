@@ -376,7 +376,14 @@ func (g *Generator) Run() error {
 		if prefix == "" {
 			prefix = defaultPrefix(names.Pascal)
 		}
-		if err := generateSequenceAt(g.Root, g.Module, g.Architecture, SequenceOptions{Name: names.Pascal, Prefix: prefix}); err != nil {
+		// Counter and TenantOwned, so the wrapper written in this same run
+		// draws from the row the hook above numbers from (grit#321).
+		if err := generateSequenceAt(g.Root, g.Module, g.Architecture, SequenceOptions{
+			Name:        names.Pascal,
+			Prefix:      prefix,
+			Counter:     SequenceCounterName(names.Pascal, f.Name),
+			TenantOwned: g.Definition.TenantOwned,
+		}); err != nil {
 			return fmt.Errorf("setting up auto-number for field %q: %w", f.Name, err)
 		}
 	}

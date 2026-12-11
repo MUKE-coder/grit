@@ -175,6 +175,14 @@ func SetupRoutes(r *gin.Engine, db *gorm.DB) {
 	writeTestFile(t, filepath.Join(root, "apps", "api", "internal", "services", "form_share_dispatch.go"),
 		scaffold.FormShareDispatchGo())
 
+	// settings/defaults.go, again from the scaffold's own template. The
+	// importer reads app.currency from this package and falls back to a
+	// literal where the package is absent, so a fixture without it tested the
+	// fallback and never the behaviour (grit#322). Same trap as the file
+	// above, one release later.
+	writeTestFile(t, filepath.Join(root, "apps", "api", "internal", "settings", "defaults.go"),
+		scaffold.APISettingsDefaultsGo())
+
 	// packages/shared marker files
 	writeTestFile(t, filepath.Join(root, "packages", "shared", "schemas", "index.ts"),
 		"// grit:schemas\n")
