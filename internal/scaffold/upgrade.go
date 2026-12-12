@@ -537,6 +537,13 @@ func Upgrade(uOpts UpgradeOptions) error {
 		if err := repairSettingsCurrency(root, opts); err != nil {
 			fmt.Printf("  ⚠ declaring app.currency: %v\n", err)
 		}
+		// And the boot-time check of every environment override. After the
+		// pass above, because the declaration it repairs is one of the things
+		// this then validates, and a project is better off adopting both in
+		// one upgrade than reporting a value it is about to fix (grit#325).
+		if err := repairSettingsCheckEnv(root, opts); err != nil {
+			fmt.Printf("  ⚠ checking the environment overrides at boot: %v\n", err)
+		}
 		// Sentinel's WAF stepped aside for a richtext body only on its public
 		// path, so the admin panel could publish a post whose body quoted a
 		// shell command and then never edit it: every PUT answered 403. Adds the
@@ -1054,6 +1061,21 @@ func Upgrade(uOpts UpgradeOptions) error {
 	// the others leave behind, and its anchor is one line none of them touch.
 	if err := repairDBLogger(root, opts); err != nil {
 		fmt.Printf("  ⚠ quietening the GORM logger: %v\n", err)
+	}
+
+	// The counter's first use, which could not survive concurrent callers: a
+	// row-level SELECT FOR UPDATE locks nothing when the row does not exist
+	// yet, so the first invoice of every new month failed for all but one
+	// caller (grit#324).
+	//
+	// Its own pass, outside the architecture blocks, and a repair at all only
+	// because internal/sequence/sequence.go is written ONCE, by the first
+	// sequence a project generates, and skipped by every call after that. It
+	// is not in writeFrameworkOwnedFiles either, so without this pass the fix
+	// would have reached new projects only and every project carrying the bug
+	// would have kept it.
+	if err := repairSequenceRace(root, opts); err != nil {
+		fmt.Printf("  ⚠ fixing the sequence counter's first use: %v\n", err)
 	}
 
 	// --- Shared package ---

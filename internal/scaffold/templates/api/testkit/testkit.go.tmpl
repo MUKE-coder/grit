@@ -7,7 +7,9 @@ package testkit
 import (
 	"context"
 	"fmt"
+	neturl "net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -82,6 +84,151 @@ func sqliteDB(tb testing.TB) *gorm.DB {
 	}
 	installTriggers(tb, db)
 	return db
+}
+
+// Handles returns n independent handles to one freshly migrated test database.
+//
+// DB caps its pool at a single connection, and for good reasons: every
+// connection to ":memory:" gets its own empty database, and the Postgres
+// schema is selected with a session-level SET search_path. The cost is that
+// goroutines sharing a handle from DB queue on that one connection instead of
+// interleaving, so a concurrency test written the obvious way passes whether
+// or not the locking it is testing works at all.
+//
+// grit#324 lived in internal/sequence behind exactly that. The counter's first
+// use could not survive concurrent callers, and the test did not notice:
+// deleting an unrelated row lock left it passing, which is what gave the bug
+// away in the end.
+//
+// Each handle here has its own pool, so n goroutines really do contend. SQLite
+// gets a file rather than ":memory:", and the Postgres schema is pinned in the
+// connection string rather than in the session.
+//
+// One goroutine per handle, never one handle shared by n goroutines:
+//
+//	handles := testkit.Handles(t, 8)
+//	for i := range handles {
+//	    go func(h *gorm.DB) { ... }(handles[i])
+//	}
+func Handles(tb testing.TB, n int) []*gorm.DB {
+	tb.Helper()
+	if n < 1 {
+		tb.Fatalf("testkit.Handles needs at least one handle, asked for %d", n)
+	}
+	if url := strings.TrimSpace(os.Getenv(DatabaseURLEnv)); url != "" {
+		return postgresHandles(tb, url, n)
+	}
+	return sqliteHandles(tb, n)
+}
+
+// openHandle opens one handle and closes it when the test ends.
+//
+// Closed explicitly, because the SQLite handles hold a file inside the test's
+// own temporary directory and Windows will not unlink a file an open handle
+// still holds: the test would pass and then fail in cleanup. Cleanups run in
+// reverse order, so every close here happens before the directory goes.
+func openHandle(tb testing.TB, dialector gorm.Dialector, what string) *gorm.DB {
+	tb.Helper()
+	db, err := gorm.Open(dialector, &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		tb.Fatalf("opening %s: %v", what, err)
+	}
+	tb.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	return db
+}
+
+func sqliteHandles(tb testing.TB, n int) []*gorm.DB {
+	tb.Helper()
+
+	// A file, because every connection to ":memory:" is its own empty
+	// database. _busy_timeout so a writer waits for the one ahead of it:
+	// without it SQLite answers "database is locked" and the test reads as a
+	// failure of whatever it was actually testing.
+	//
+	// WAL and synchronous=NORMAL because this is a throwaway database in a
+	// temporary directory, and a file database at the default settings fsyncs
+	// every statement: migrating the schema took 22 seconds a test. It does
+	// not soften what the test can catch. Two writers still serialize, and a
+	// transaction that reads before it writes is still refused the upgrade
+	// immediately, which is measured: the grit#324 shape fails three of eight
+	// callers under WAL too.
+	dsn := filepath.ToSlash(filepath.Join(tb.TempDir(), "concurrent.db")) +
+		"?_busy_timeout=10000&_foreign_keys=on&_journal_mode=WAL&_synchronous=NORMAL"
+
+	handles := make([]*gorm.DB, 0, n)
+	for i := 0; i < n; i++ {
+		handles = append(handles, openHandle(tb, sqlite.Open(dsn), "the test database"))
+	}
+	if err := handles[0].AutoMigrate(models.Models()...); err != nil {
+		tb.Fatalf("migrating the test database: %v", err)
+	}
+	installTriggers(tb, handles[0])
+	return handles
+}
+
+func postgresHandles(tb testing.TB, url string, n int) []*gorm.DB {
+	tb.Helper()
+
+	schema := fmt.Sprintf("test_%d_%s", schemaCounter.Add(1), sanitize(tb.Name()))
+	if len(schema) > 60 {
+		schema = schema[:60] // Postgres identifiers stop at 63 bytes.
+	}
+
+	admin := openHandle(tb, postgres.Open(url), DatabaseURLEnv)
+	// sanitize leaves only letters, digits and underscores, so there is
+	// nothing to quote.
+	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+		tb.Fatalf("creating schema %s: %v", schema, err)
+	}
+	tb.Cleanup(func() {
+		_ = admin.Exec("DROP SCHEMA " + schema + " CASCADE").Error
+	})
+
+	pinned := withSearchPath(tb, url, schema)
+	handles := make([]*gorm.DB, 0, n)
+	for i := 0; i < n; i++ {
+		handles = append(handles, openHandle(tb, postgres.Open(pinned), DatabaseURLEnv))
+	}
+	if err := handles[0].AutoMigrate(models.Models()...); err != nil {
+		tb.Fatalf("migrating schema %s: %v", schema, err)
+	}
+	installTriggers(tb, handles[0])
+	applySQLMigrations(tb, handles[0])
+	return handles
+}
+
+// withSearchPath puts the test's schema into a connection string.
+//
+// In the string rather than a SET statement, which is the whole difference
+// between this and postgresDB: SET search_path applies to the one connection
+// that ran it, so a pool with more than one connection would have some of them
+// pointing at public. That is why DB caps itself at a single connection, and
+// why it cannot be the handle a concurrency test uses.
+func withSearchPath(tb testing.TB, raw, schema string) string {
+	tb.Helper()
+
+	// The test's own schema first, then public, where extension types such as
+	// vector live.
+	want := schema + ",public"
+
+	if !strings.HasPrefix(raw, "postgres://") && !strings.HasPrefix(raw, "postgresql://") {
+		// The key=value form: host=localhost user=grit ...
+		return raw + " search_path=" + want
+	}
+	parsed, err := neturl.Parse(raw)
+	if err != nil {
+		tb.Fatalf("parsing %s: %v", DatabaseURLEnv, err)
+	}
+	query := parsed.Query()
+	query.Set("search_path", want)
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
 }
 
 // installTriggers adds the append-only triggers AutoMigrate does not create.

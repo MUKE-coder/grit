@@ -163,6 +163,17 @@ func (s *Store) Raw(ctx context.Context, key string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	// A setting the environment owns is read before anything stored. The
+	// ordinary order is the other way round, below: a stored value wins and
+	// the environment only seeds a setting nobody has saved. EnvWins is for
+	// the values that are not preferences, where an operator pinning one in
+	// the environment has to be the end of the argument (grit#325).
+	if declared.EnvWins {
+		if v, ok := declared.EnvOverride(); ok {
+			return v
+		}
+	}
+
 	if declared.Scope == User {
 		if uid, _ := ctx.Value(CtxUserID).(string); uid != "" {
 			if v, ok := s.cache[cacheKey(key, User, uid)]; ok {
@@ -194,6 +205,15 @@ func (s *Store) Set(key string, scope Scope, scopeID, value, actor string) error
 	}
 	if err := declared.Parse(value); err != nil {
 		return err
+	}
+	// Refused rather than stored and ignored, for the same reason as the scope
+	// check below: resolution would never read the row and nobody could tell
+	// why their change did nothing. The settings page says where the value
+	// comes from, so this is an answer somebody can act on.
+	if declared.EnvWins {
+		if _, set := declared.EnvOverride(); set {
+			return ErrEnvOwned{Key: key, Env: declared.EnvName()}
+		}
 	}
 	// A setting declared global cannot be overridden per tenant or per user.
 	// Storing the row anyway would be worse than refusing: resolution would
@@ -264,6 +284,18 @@ type ErrScopeNotAllowed struct {
 func (e ErrScopeNotAllowed) Error() string {
 	return e.Key + " cannot be set per " + string(e.Scope) +
 		": it is declared " + string(e.Allowed)
+}
+
+// ErrEnvOwned is returned when the environment owns a setting's value.
+type ErrEnvOwned struct {
+	Key string
+	Env string
+}
+
+func (e ErrEnvOwned) Error() string {
+	return e.Key + " is set by " + e.Env + " in this environment, so it cannot be " +
+		"changed here: a stored value would be ignored. Change " + e.Env +
+		" and restart, or unset it to manage this from the settings page."
 }
 
 // ── Typed accessors ──────────────────────────────────────────────────────

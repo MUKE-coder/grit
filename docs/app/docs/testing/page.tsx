@@ -458,6 +458,61 @@ func TestAValidReferenceIsAccepted(t *testing.T) {
                 and this guard then catches every test that needed them.
               </p>
 
+              <h2 id="real-concurrency" className="mt-10">
+                A concurrency test needs more than one connection
+              </h2>
+              <p>
+                <code>testkit.DB(t)</code> caps its pool at a single connection, and it has to:
+                every connection to <code>:memory:</code> gets its own empty database, and on
+                Postgres the test&apos;s schema is selected with a session-level{' '}
+                <code>SET search_path</code>, which applies to the connection that ran it. The
+                consequence is the kind this page keeps returning to. Goroutines sharing that
+                handle queue on the one connection instead of interleaving, so a test written
+                the obvious way passes whether or not the locking it is testing works.
+              </p>
+              <p>
+                That is not hypothetical. The sequence package could not survive concurrent
+                callers at a counter&apos;s first use for months, and the way it was found was
+                deleting an unrelated row lock, watching the test pass anyway, and realising the
+                test had never been concurrent.
+              </p>
+              <p>
+                <code>testkit.Handles(t, n)</code> returns <em>n</em> independent handles to one
+                freshly migrated database, each with its own pool. SQLite gets a file rather
+                than <code>:memory:</code>, and the Postgres schema is pinned in the connection
+                string rather than in the session. One goroutine per handle, never one handle
+                shared by several:
+              </p>
+              <CodeBlock
+                language="go"
+                code={`func TestTheFirstNumberSurvivesConcurrentCallers(t *testing.T) {
+	const callers = 8
+	handles := testkit.Handles(t, callers)
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	numbers := make([]string, callers)
+	errs := make([]error, callers)
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func(i int, h *gorm.DB) {
+			defer wg.Done()
+			<-start          // every caller waits, then all of them go at once
+			numbers[i], errs[i] = sequence.Next(h, cfg, at)
+		}(i, handles[i])
+	}
+	close(start)
+	wg.Wait()
+	// then: no errors, and eight distinct numbers
+}`}
+              />
+              <p>
+                One instant shared by every caller, not <code>time.Now()</code> inside each
+                goroutine, so they contend for the same counter row rather than passing for the
+                wrong reason across a month boundary. The same shape works for anything that
+                claims a row: stock, an outbox, a seat limit.
+              </p>
+
               <h2 id="a-caller-who-is-not-an-admin" className="mt-10">
                 A caller who holds a permission and is not an administrator
               </h2>

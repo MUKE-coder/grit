@@ -65,8 +65,6 @@ func writeAPIFiles(root string, opts Options) error {
 		filepath.Join(apiRoot, "internal", "handlers", "realtime_test.go"):          apiRealtimeHandlerTestGo(),
 		filepath.Join(apiRoot, "internal", "handlers", "realtime.go"):               apiRealtimeHandlerGo(),
 		filepath.Join(apiRoot, "internal", "sync", "softdelete_test.go"):            syncSoftDeleteTestGo(),
-		filepath.Join(apiRoot, "internal", "settings", "settings.go"):               apiSettingsRegistryGo(),
-		filepath.Join(apiRoot, "internal", "settings", "store.go"):                  apiSettingsStoreGo(),
 		filepath.Join(apiRoot, "internal", "settings", "defaults.go"):               apiSettingsDefaultsGo(),
 		filepath.Join(apiRoot, "internal", "models", "setting.go"):                  apiSettingsModelGo(),
 		filepath.Join(apiRoot, "internal", "handlers", "settings.go"):               apiSettingsHandlerGo(),
@@ -8890,7 +8888,7 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	// Settings: declare, then open the store. Declaring after Init would mean
 	// a setting the first cache load never saw.
 	settings.RegisterDefaults()
-	settings.Init(db)
+` + SettingsCheckEnvBlock + `	settings.Init(db)
 	// What the assistant and connected agents do is written down from here
 	// on, through a buffer: the recorder is called on the request path of
 	// every tool call, and an INSERT in front of one would make writing down

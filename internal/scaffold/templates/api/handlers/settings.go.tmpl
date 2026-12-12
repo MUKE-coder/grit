@@ -32,14 +32,19 @@ type settingView struct {
 	Scope      settings.Scope     `json:"scope"`
 	Permission string             `json:"permission,omitempty"`
 	// FromEnv marks a value that is currently coming from an environment
-	// variable because nothing is stored. The admin shows where it came from,
-	// and saving still works: the stored value then wins, which is the
-	// precedence the store resolves with.
+	// variable. For most settings that means nothing is stored yet, and
+	// saving still works: the stored value then wins, which is the precedence
+	// the store resolves with.
 	FromEnv bool `json:"from_env"`
 	// EnvVar names the variable, so the admin can say "currently from
-	// APP_NAME" rather than leaving the reader to guess.
-	EnvVar   string `json:"env_var,omitempty"`
-	Editable bool   `json:"editable"`
+	// APP_NAME" rather than leaving the reader to guess. Derived from the key
+	// unless the declaration names one, which none of them do.
+	EnvVar string `json:"env_var,omitempty"`
+	// EnvOwned marks a setting whose variable is set AND which is declared
+	// EnvWins: the value cannot be changed here, because the store would
+	// ignore a stored one. app.currency is the case this exists for.
+	EnvOwned bool `json:"env_owned"`
+	Editable bool `json:"editable"`
 }
 
 // List handles GET /api/settings.
@@ -56,6 +61,9 @@ func (h *SettingsHandler) List(c *gin.Context) {
 		// not what the reader is looking at.
 		envValue, hasEnv := s.EnvOverride()
 		fromEnv := hasEnv && value == envValue
+		// Owned is stronger than sourced: the variable is set and this
+		// setting is declared EnvWins, so no stored value can take over.
+		envOwned := hasEnv && s.EnvWins
 		if s.Type == settings.TypeSecret && value != "" {
 			// Never send a secret back. It can be replaced, not read.
 			value = "********"
@@ -64,9 +72,13 @@ func (h *SettingsHandler) List(c *gin.Context) {
 			Key: s.Key, Type: s.Type, Label: s.Label, Help: s.Help,
 			Group: s.Group, Value: value, Default: s.Default,
 			Options: s.Options, Scope: s.Scope, Permission: s.Permission,
-			FromEnv:  fromEnv,
-			EnvVar:   envVarIf(fromEnv, s.Env),
-			Editable: s.Permission == "" || authz.Granted(grants, s.Permission),
+			FromEnv: fromEnv,
+			// EnvName() rather than the Env field. They agree for a setting
+			// that has been through Define, which every setting here has; the
+			// accessor is the one that is right either way.
+			EnvVar:   envVarIf(fromEnv || envOwned, s.EnvName()),
+			EnvOwned: envOwned,
+			Editable: !envOwned && (s.Permission == "" || authz.Granted(grants, s.Permission)),
 		})
 	}
 
@@ -131,6 +143,18 @@ func (h *SettingsHandler) Update(c *gin.Context) {
 		if err := declared.Parse(value); err != nil {
 			respond.Fail(c, respond.CodeValidationError, err.Error(), map[string]string{key: err.Error()})
 			return
+		}
+		// Checked here as well as in the store, so the promise above holds: a
+		// batch that is going to be refused is refused before anything in it
+		// is written. The store refuses it too, because it is not the only
+		// way in (grit#325).
+		if declared.EnvWins {
+			if _, set := declared.EnvOverride(); set {
+				respond.Fail(c, respond.CodeSettingRejected,
+					key+" is set by "+declared.EnvName()+" in this environment, so it "+
+						"cannot be changed here: a stored value would be ignored.")
+				return
+			}
 		}
 		details[key] = value
 	}

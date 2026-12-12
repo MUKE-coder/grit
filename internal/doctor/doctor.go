@@ -98,6 +98,11 @@ var checks = []struct {
 	// redundant B-tree, and pg_indexes was the only place it was visible
 	// (grit#319).
 	{"duplicate-unique-index", checkDuplicateUniqueIndex},
+	// A sequence counter whose first use cannot survive concurrent callers.
+	// internal/sequence/sequence.go is written once and never refreshed, so a
+	// project that has not upgraded has no other way to find out, and the
+	// symptom is a duplicate key on the busiest day of the month (grit#324).
+	{"sequence-first-use-race", checkSequenceRace},
 	// A checked-in SQL pair that cannot be loaded, or cannot be rolled back.
 	// Both are readable from the files, so they are found before a deploy
 	// rather than after AutoMigrate has already run (grit#162).

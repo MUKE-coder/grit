@@ -23,6 +23,39 @@ Also worth knowing:
 ---
 
 
+## v3.623.0 - December 12, 2026
+
+### A counter row that was locked before it existed
+
+Two reports about numbers a project cannot afford to get wrong: the reference on a document, and the currency every amount is stored under. One of them was exactly right. The other was wrong about its own cause and right about everything that mattered.
+
+#### Two invoices with the same reference
+
+`sequence.Next` hands out `INV-202612-0001` and the next number after it. It did that by taking a row lock on the counter and then reading the row: `SELECT ... FOR UPDATE`, and on `ErrRecordNotFound`, create it. Which is correct for every call except the first one for a bucket, because a lock on a row that does not exist locks nothing. Every concurrent caller on a new month missed, and they all raced to insert the same primary key.
+
+Measured on a real Postgres with eight concurrent callers against an empty counter: two of the eight failed with `duplicate key value violates unique constraint`, and the eight calls produced **six distinct numbers**. Two documents would have shared a reference. On SQLite four of the eight failed with `database is locked`. The fix is one statement earlier: create the row with `ON CONFLICT DO NOTHING`, then lock it and increment, so the lock has something to hold. Same probe afterwards, on both engines: nothing failed and every number was distinct.
+
+The package comment claimed the old code was safe under concurrent load. It now explains why the row is written before it is locked, which is the part somebody reading it in a year needs. Existing projects get the fix through `grit upgrade`, which rewrites `internal/sequence/sequence.go`: a file the generator writes once and had no way of revisiting. There is also a 38th doctor check, `sequence-first-use-race`, so a project that has not upgraded is told rather than left to find out.
+
+#### A concurrency test that could not fail
+
+The reason this shipped is more interesting than the bug. `testkit.DB` caps the pool at one connection, deliberately, because `:memory:` SQLite gives each connection its own empty database. So a test that starts eight goroutines against it does not test eight concurrent writers: it queues eight sequential ones, and passes against code that races. Every such test in a generated project was green for that reason.
+
+`testkit.Handles(t, n)` returns *n* real independent handles, on a file-backed SQLite database or on the project's Postgres when `TEST_DATABASE_URL` is set, each with its own schema. The generator writes two tests with it into `internal/sequence/sequence_test.go`: one that eight callers survive a first use, and one that twelve callers produce twelve consecutive numbers with no gap and no repeat. Both fail against the old code, which is the only evidence that a concurrency test is a concurrency test.
+
+#### A currency anything could be set to
+
+The second report said `APP_CURRENCY` was ignored. It is not, and never was: a registered setting derives its environment name from its key, so the variable has always resolved. What was true is everything around it.
+
+`app.currency` decides the scale every money column is written at, because a minor unit is two decimal places under USD and none under UGX. So a stored value overriding the environment variable is backwards: the deployment owns that answer, not a row somebody can change at runtime. It is declared `EnvWins` now, and a write to it through `PUT /api/settings` is refused naming the variable that owns it, before anything is written.
+
+It also had no validation beyond "not empty", which accepted `shillings` and `UGXX`. An unrecognised code resolves to two decimal places, so a typo stored every Ugandan amount a hundred times too large without an error on any row. There is a `CurrencyCode` validator over the ISO 4217 set now, and `settings.CheckEnv()` runs every environment override through its own declaration's parser at boot, so a bad value is a line in the log at startup rather than a wrong column six weeks later.
+
+One correction in the docs, the help text and the repair message, all three of which pointed at `System > Settings > General` for changing this. There is no such page. They name `APP_CURRENCY` and `PUT /api/settings`, which is where the setting actually lives, and the help now says out loud that changing the currency converts nothing: rows already written keep the scale they were written at.
+
+Fixes grit#324 and grit#325.
+
+
 ## v3.622.0 - December 11, 2026
 
 ### Three columns the generator filled in wrongly, and all three were silent

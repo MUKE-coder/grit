@@ -38,7 +38,7 @@ func repairSettingsCurrency(root string, opts Options) error {
 
 func repairSettingsCurrencySource(src string) (string, []string, []string) {
 	if strings.Contains(src, `"app.currency"`) {
-		return src, nil, nil
+		return updateSettingsCurrencyDeclaration(src)
 	}
 	const anchor = "func RegisterDefaults() {\n"
 	if strings.Count(src, anchor) != 1 {
@@ -48,5 +48,81 @@ func repairSettingsCurrencySource(src string) (string, []string, []string) {
 	}
 	out := strings.Replace(src, anchor, anchor+SettingsCurrencyDefine+"\n", 1)
 	return out, []string{"app.currency is declared, so an amount with no currency column takes " +
-		"the project's own (System > Settings > General, or APP_CURRENCY)"}, nil
+		"the project's own (APP_CURRENCY, or PUT /api/settings)"}, nil
+}
+
+// updateSettingsCurrencyDeclaration brings an existing declaration up to date.
+//
+// A project that already had app.currency still had two real problems, and
+// the v3.622.0 repair returned early whenever the key was present at all, so
+// neither could ever be fixed by an upgrade (grit#325): Validate was NotEmpty,
+// which takes "shillings" and "UGXX" and lets money.Exponent answer 2 for
+// them, and a stored value beat APP_CURRENCY on a setting whose value is the
+// scale the ledger is written at.
+//
+// Edited in place, line by line, rather than replaced with
+// SettingsCurrencyDefine wholesale. defaults.go is the developer's file, and
+// the first thing a project with one currency does to this declaration is
+// change its Default: the report that found this had done exactly that. A
+// byte-exact match would have skipped every project that had adopted the
+// setting properly.
+func updateSettingsCurrencyDeclaration(src string) (string, []string, []string) {
+	key := strings.Index(src, `"app.currency"`)
+	open := strings.LastIndex(src[:key], "Define(Setting{")
+	if open < 0 {
+		return src, nil, []string{"app.currency is declared outside a Define(Setting{...}) " +
+			"block, so it was left alone: add EnvWins true and Validate CurrencyCode() by " +
+			"hand, or a typo in the code stays a silent change of scale"}
+	}
+	closeRel := strings.Index(src[key:], "\n\t})\n")
+	if closeRel < 0 {
+		return src, nil, []string{"the app.currency declaration does not end where this " +
+			"repair expects, so it was left alone: add EnvWins true and Validate " +
+			"CurrencyCode() by hand"}
+	}
+	end := key + closeRel + len("\n\t})\n")
+
+	block := src[open:end]
+	updated := block
+	var fixed []string
+
+	// NotEmpty accepted "shillings". This setting picks the SCALE amounts are
+	// stored at, so that was three orders of magnitude of silence.
+	if strings.Contains(updated, "Validate: NotEmpty(),") {
+		updated = strings.Replace(updated, "Validate: NotEmpty(),", "Validate: CurrencyCode(),", 1)
+		fixed = append(fixed, "app.currency is validated as an ISO 4217 code rather than "+
+			"merely non-empty, so UGXX is refused instead of being stored at USD's scale")
+	}
+
+	// The environment owns it. Inserted before Default rather than appended,
+	// because Default is in every vintage of this declaration and the field
+	// order then matches what the generator writes.
+	if !strings.Contains(updated, "EnvWins") {
+		marker := "\n\t\tDefault:"
+		if i := strings.Index(updated, marker); i >= 0 {
+			updated = updated[:i] + "\n\t\t// The environment owns this one. See the note on Setting.EnvWins." +
+				"\n\t\tEnvWins: true," + updated[i:]
+			fixed = append(fixed, "APP_CURRENCY now wins over a stored value, because the scale "+
+				"a ledger is written at is not a preference")
+		}
+	}
+
+	// The help text explained the scale and never said that changing it
+	// converts nothing. Only replaced if it is still the text Grit wrote: a
+	// project that has rewritten its own help keeps it.
+	const oldHelpTail = `"is stored as 500000 under UGX and 50000000 under USD.",`
+	if strings.Contains(updated, oldHelpTail) {
+		updated = strings.Replace(updated, oldHelpTail,
+			`"is stored as 500000 under UGX and 50000000 under USD. Changing it " +`+"\n"+
+				"\t\t\t"+`"converts nothing: rows already written keep the scale they were " +`+"\n"+
+				"\t\t\t"+`"written at, so a table can end up holding two. Treat a change as a " +`+"\n"+
+				"\t\t\t"+`"migration, not a preference, which is why APP_CURRENCY wins over " +`+"\n"+
+				"\t\t\t"+`"anything saved here.",`, 1)
+		fixed = append(fixed, "and its help says that changing it converts no existing row")
+	}
+
+	if updated == block {
+		return src, nil, nil
+	}
+	return src[:open] + updated + src[end:], fixed, nil
 }

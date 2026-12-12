@@ -217,10 +217,19 @@ func (m *Invoice) BeforeCreate(tx *gorm.DB) error {
             </Callout>
             <p className="text-muted-foreground leading-relaxed mb-4 mt-6">
               Because the counter lives in a row that&apos;s locked and incremented in the same
-              transaction as the insert, this is safe under concurrent load — no two invoices ever
-              get the same number, and there are no gaps. Want a different shape entirely (say{' '}
-              <code>2026/Q3/0001</code>)? The helper is plain Go you can edit; the sequence package
-              just hands you the next integer.
+              transaction as the insert, this is safe under concurrent load: no two invoices ever
+              get the same number, and there are no gaps. The counter row is created before it is
+              locked, with <code>ON CONFLICT DO NOTHING</code>, which matters more than it sounds.
+              A row-level lock locks a row, so on a counter nobody has used yet there is nothing
+              to lock and nothing to serialise on, and the first number of every new month would
+              be issued to one caller and refused to the rest. Creating it first also makes the
+              transaction write-first, which is what makes this work on SQLite. Both halves have
+              a test in <code>internal/sequence/sequence_test.go</code> that runs eight callers
+              at the first number and fails without the fix.
+            </p>
+            <p className="text-muted-foreground leading-relaxed mb-4 mt-6">
+              Want a different shape entirely (say <code>2026/Q3/0001</code>)? The helper is plain
+              Go you can edit; the sequence package just hands you the next integer.
             </p>
             <p className="text-muted-foreground leading-relaxed mb-4 mt-6">
               <strong>The number fills in on the server, not in the form.</strong> The hook runs at

@@ -91,6 +91,144 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.623.0 */}
+            <div className="mb-12" id="v3.623.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.623.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 12, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A counter row that was locked before it existed</h3>
+
+                <p>
+                  Two reports about numbers a project cannot afford to get
+                  wrong: the reference on a document, and the currency every
+                  amount is stored under. One of them was exactly right. The
+                  other was wrong about its own cause and right about
+                  everything that mattered.
+                </p>
+
+                <h4>Two invoices with the same reference</h4>
+
+                <p>
+                  <code>sequence.Next</code> hands out{' '}
+                  <code>INV-202612-0001</code> and the next number after it. It
+                  did that by taking a row lock on the counter and then reading
+                  the row: <code>SELECT ... FOR UPDATE</code>, and on{' '}
+                  <code>ErrRecordNotFound</code>, create it. Which is correct
+                  for every call except the first one for a bucket, because a
+                  lock on a row that does not exist locks nothing. Every
+                  concurrent caller on a new month missed, and they all raced to
+                  insert the same primary key.
+                </p>
+
+                <p>
+                  Measured on a real Postgres with eight concurrent callers
+                  against an empty counter: two of the eight failed with{' '}
+                  <code>duplicate key value violates unique constraint</code>,
+                  and the eight calls produced <strong>six distinct numbers</strong>.
+                  Two documents would have shared a reference. On SQLite four of
+                  the eight failed with <code>database is locked</code>. The fix
+                  is one statement earlier: create the row with{' '}
+                  <code>ON CONFLICT DO NOTHING</code>, then lock it and
+                  increment, so the lock has something to hold. Same probe
+                  afterwards, on both engines: nothing failed and every number
+                  was distinct.
+                </p>
+
+                <p>
+                  The package comment claimed the old code was safe under
+                  concurrent load. It now explains why the row is written
+                  before it is locked, which is the part somebody reading it in
+                  a year needs. Existing projects get the fix through{' '}
+                  <code>grit upgrade</code>, which rewrites{' '}
+                  <code>internal/sequence/sequence.go</code>: a file the
+                  generator writes once and had no way of revisiting. There is
+                  also a 38th doctor check,{' '}
+                  <code>sequence-first-use-race</code>, so a project that has
+                  not upgraded is told rather than left to find out.
+                </p>
+
+                <h4>A concurrency test that could not fail</h4>
+
+                <p>
+                  The reason this shipped is more interesting than the bug.{' '}
+                  <code>testkit.DB</code> caps the pool at one connection,
+                  deliberately, because <code>:memory:</code> SQLite gives each
+                  connection its own empty database. So a test that starts eight
+                  goroutines against it does not test eight concurrent writers:
+                  it queues eight sequential ones, and passes against code that
+                  races. Every such test in a generated project was green for
+                  that reason.
+                </p>
+
+                <p>
+                  <code>testkit.Handles(t, n)</code> returns <em>n</em> real
+                  independent handles, on a file-backed SQLite database or on
+                  the project&apos;s Postgres when{' '}
+                  <code>TEST_DATABASE_URL</code> is set, each with its own
+                  schema. The generator writes two tests with it into{' '}
+                  <code>internal/sequence/sequence_test.go</code>: one that eight
+                  callers survive a first use, and one that twelve callers
+                  produce twelve consecutive numbers with no gap and no
+                  repeat. Both fail against the old code, which is the only
+                  evidence that a concurrency test is a concurrency test.
+                </p>
+
+                <h4>A currency anything could be set to</h4>
+
+                <p>
+                  The second report said <code>APP_CURRENCY</code> was ignored.
+                  It is not, and never was: a registered setting derives its
+                  environment name from its key, so the variable has always
+                  resolved. What was true is everything around it.
+                </p>
+
+                <p>
+                  <code>app.currency</code> decides the scale every money column
+                  is written at, because a minor unit is two decimal places
+                  under USD and none under UGX. So a stored value overriding the
+                  environment variable is backwards: the deployment owns that
+                  answer, not a row somebody can change at runtime. It is
+                  declared <code>EnvWins</code> now, and a write to it through{' '}
+                  <code>PUT /api/settings</code> is refused naming the variable
+                  that owns it, before anything is written.
+                </p>
+
+                <p>
+                  It also had no validation beyond &quot;not empty&quot;, which
+                  accepted <code>shillings</code> and <code>UGXX</code>. An
+                  unrecognised code resolves to two decimal places, so a typo
+                  stored every Ugandan amount a hundred times too large without
+                  an error on any row. There is a <code>CurrencyCode</code>{' '}
+                  validator over the ISO 4217 set now, and{' '}
+                  <code>settings.CheckEnv()</code> runs every environment
+                  override through its own declaration&apos;s parser at boot, so
+                  a bad value is a line in the log at startup rather than a
+                  wrong column six weeks later.
+                </p>
+
+                <p>
+                  One correction in the docs, the help text and the repair
+                  message, all three of which pointed at{' '}
+                  <code>System &gt; Settings &gt; General</code> for changing
+                  this. There is no such page. They name{' '}
+                  <code>APP_CURRENCY</code> and{' '}
+                  <code>PUT /api/settings</code>, which is where the setting
+                  actually lives, and the help now says out loud that changing
+                  the currency converts nothing: rows already written keep the
+                  scale they were written at.
+                </p>
+
+                <p className="text-sm text-muted-foreground">
+                  Fixes grit#324 and grit#325.
+                </p>
+              </div>
+            </div>
+
             {/* v3.622.0 */}
             <div className="mb-12" id="v3.622.0">
               <div className="flex items-center gap-3 mb-4">

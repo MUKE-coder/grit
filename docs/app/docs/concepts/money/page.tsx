@@ -311,9 +311,9 @@ fields: [
                 <p className="text-muted-foreground leading-relaxed mb-4">
                   A spreadsheet holds major units, because that is what people type into one.
                   The generated importer converts each cell on the way in, and the currency it
-                  converts against is <code>app.currency</code>, the runtime setting under
-                  System &gt; Settings with <code>APP_CURRENCY</code> behind it. That setting
-                  is doing more than labelling the row: it decides the scale. The same{' '}
+                  converts against is <code>app.currency</code>, the runtime setting whose
+                  value comes from <code>APP_CURRENCY</code>. That setting is doing more than
+                  labelling the row: it decides the scale. The same{' '}
                   <code>5000</code> in a file becomes 500000 under USD and 5000 under UGX,
                   because one has two decimal places and the other has none, so a project left
                   on the wrong currency imports every amount a hundred times out.

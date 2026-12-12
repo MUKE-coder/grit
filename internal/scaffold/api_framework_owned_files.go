@@ -215,6 +215,20 @@ func writeFrameworkOwnedFiles(root string, opts Options) error {
 		filepath.Join(apiRoot, "internal", "testkit", "testkit.go"): apiTestKitGo(),
 		filepath.Join(apiRoot, "internal", "testkit", "http.go"):    apiTestKitHTTPGo(),
 
+		// The settings registry and its store. Here since v3.623.0, and they
+		// had to move because grit#325 put new code in both: CurrencyCode,
+		// CheckEnv and the EnvWins branch of the resolution order. Without
+		// this an upgraded project would have had a defaults.go declaring
+		// Validate: CurrencyCode() against a registry that does not define
+		// it, which is a build failure rather than a missing fix.
+		//
+		// internal/settings/defaults.go is deliberately NOT here. That one is
+		// the developer's file, they are invited to add their own settings to
+		// it, and repairSettingsCurrency edits it surgically instead. It also
+		// uses {{PROJECT}}, which this writer does not substitute.
+		filepath.Join(apiRoot, "internal", "settings", "settings.go"): apiSettingsRegistryGo(),
+		filepath.Join(apiRoot, "internal", "settings", "store.go"):    apiSettingsStoreGo(),
+
 		filepath.Join(apiRoot, "internal", "services", "webhook_event.go"):            apiWebhookEventServiceGo(),
 		filepath.Join(apiRoot, "internal", "services", "webhook_event_test.go"):       apiWebhookEventServiceTestGo(),
 		filepath.Join(apiRoot, "internal", "webhooks", "dedup_test.go"):               apiWebhookDedupTestGo(),

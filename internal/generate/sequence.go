@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/MUKE-coder/grit/v3/internal/scaffold"
 )
 
 // SequenceOptions describes a single sequence generation request.
@@ -125,6 +127,17 @@ func generateSequenceAt(root, module, arch string, opts SequenceOptions) error {
 		}
 		fmt.Printf("  ✓ %sinternal/sequence/sequence.go\n", apiPrefix)
 
+		// The concurrency test travels with the package. grit#324 was a race
+		// on the counter's first use that survived because the obvious test
+		// for it cannot fail: testkit.DB caps its pool at one connection, so
+		// goroutines sharing it queue rather than interleave. This one uses
+		// testkit.Handles and would have caught it.
+		testPath := filepath.Join(apiRoot, "internal", "sequence", "sequence_test.go")
+		if err := writeFileWithDirs(testPath, scaffold.SequenceConcurrencyTestGo(module)); err != nil {
+			return fmt.Errorf("writing sequence package test: %w", err)
+		}
+		fmt.Printf("  ✓ %sinternal/sequence/sequence_test.go\n", apiPrefix)
+
 		// Inject the Counter model into AutoMigrate.
 		if err := injectSequenceMigrate(apiRoot, module); err != nil {
 			return fmt.Errorf("injecting AutoMigrate: %w", err)
@@ -208,15 +221,10 @@ func sequencePackageGo() string {
 //
 //	number, err := services.NextInvoiceNumber(db, time.Now())
 //
-// Concurrency note: Next() runs inside a transaction with a row-level
-// SELECT FOR UPDATE on Postgres so concurrent callers serialize on the
-// counter row. SQLite serializes writes globally. For high-throughput
-// numbering (>100 writes/sec on a single counter), consider a dedicated
-// sequence service.
+` + scaffold.SequenceConcurrencyNote + `
 package sequence
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -269,23 +277,7 @@ func Next(db *gorm.DB, cfg Config, t time.Time) (string, error) {
 
 	var next uint64
 	err := db.Transaction(func(tx *gorm.DB) error {
-		// Lock or create the counter row, then increment in one go.
-		// The row-level lock ensures concurrent callers serialize.
-		var c Counter
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("name = ? AND bucket = ?", cfg.Name, bucket).
-			First(&c).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c = Counter{Name: cfg.Name, Bucket: bucket, NextValue: 1}
-			next = 1
-			return tx.Create(&c).Error
-		}
-		if err != nil {
-			return err
-		}
-		c.NextValue++
-		next = c.NextValue
-		// An explicit UPDATE, not Save. With Reset "never" the bucket is "",
+` + scaffold.SequenceCounterIncrement + `		// An explicit UPDATE, not Save. With Reset "never" the bucket is "",
 		// which is the zero value of the string half of the primary key, and
 		// Save treats a zero primary key as a new row: it INSERTed a second
 		// ("name", "") and the second number of every such sequence failed on

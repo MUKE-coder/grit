@@ -36,6 +36,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"{{MODULE}}/internal/money"
 )
 
 // Kind is a setting's type. It decides the control the admin renders and how
@@ -73,9 +75,27 @@ type Setting struct {
 	// set. Always a string; typed accessors parse it.
 	Default string   ` + "`" + `json:"default"` + "`" + `
 	Options []Option ` + "`" + `json:"options,omitempty"` + "`" + `
-	// Env names an environment variable that overrides the stored value.
-	// Empty means the key's own SCREAMING_SNAKE form is used.
+	// Env names the environment variable this setting reads.
+	//
+	// Leave it empty, which every declaration does: Define fills it in with
+	// the key's own SCREAMING_SNAKE form, so app.currency reads APP_CURRENCY
+	// and cache.public_ttl_seconds reads CACHE_PUBLIC_TTL_SECONDS. Set it
+	// only to name a variable that is not the derived one.
+	//
+	// "-" opts out, for a key whose derived name would collide with a
+	// variable that already means something else.
 	Env string ` + "`" + `json:"-"` + "`" + `
+	// EnvWins makes the environment authoritative: while the variable is
+	// set, a stored value is ignored and the API refuses to write one.
+	//
+	// Off by default, because the ordinary case is a settings page whose
+	// saved value sticks and an environment variable that only seeds it.
+	// Turn it on for a value that is not a preference. app.currency decides
+	// the SCALE money is stored at, so changing it once rows exist is a
+	// migration rather than an edit, and an operator who pinned it should
+	// not find that somebody with access to a settings form has changed what
+	// the ledger means.
+	EnvWins bool ` + "`" + `json:"env_wins"` + "`" + `
 	// Scope says how far a value can be overridden below the global one.
 	Scope Scope ` + "`" + `json:"scope"` + "`" + `
 	// Permission gates editing. Empty means any admin.
@@ -190,21 +210,88 @@ func Groups() []string {
 	return out
 }
 
+// EnvName returns the environment variable this setting reads.
+//
+// Derived from the key unless Env names one, so a declaration does not have to
+// repeat itself: app.currency reads APP_CURRENCY. "" means the setting has
+// opted out with Env "-" and reads no variable at all.
+//
+// Define already fills Env in for a registered setting, so this usually just
+// returns it. It derives as well so that the rule holds for a Setting value
+// that has not been through Define, and so there is one place to read the
+// answer off rather than a field whose meaning depends on where you got it.
+func (s Setting) EnvName() string {
+	switch s.Env {
+	case "-":
+		return ""
+	case "":
+		return envName(s.Key)
+	default:
+		return s.Env
+	}
+}
+
 // EnvOverride returns the environment value for a setting, if one is set.
 //
-// The environment wins over the database on purpose. A container that sets
-// SMTP_HOST should not be quietly overridden by a value an admin typed months
-// ago, and an operator needs a way to force a value that does not involve the
-// application booting far enough to serve an admin page.
+// Where this sits in the resolution order, which Store.Raw implements: a user
+// override, then a tenant override, then the stored global value, then this,
+// then the declared default. So the environment seeds a setting nobody has
+// saved and then steps aside. That is what a settings page needs, because an
+// admin's edit has to stick, and it is why cors.origins and mcp.instructions
+// can ship with an empty default and still track CORS_ORIGINS and
+// MCP_INSTRUCTIONS until somebody saves one.
+//
+// EnvWins inverts it for one setting at a time: that value is read before
+// anything stored, and the API will not store one while the variable is set.
+//
+// Reading .env is somebody else's job. These values come from the process
+// environment, and a project's .env reaches it through config.loadDotEnv at
+// startup. So a value resolved somewhere that has not loaded it, which
+// includes a plain unit test, sees the declared default and not the file. That
+// is the likeliest reading of grit#325, which reported APP_CURRENCY as doing
+// nothing: it resolves correctly in a server that has booted.
+//
+// Note what does NOT happen here: nothing validates the value. Parse runs when
+// a value is written through the API and an environment variable is never
+// written, so a typo in APP_CURRENCY is read straight through. CheckEnv is the
+// pass that catches it, at boot.
 func (s Setting) EnvOverride() (string, bool) {
-	if s.Env == "" {
+	name := s.EnvName()
+	if name == "" {
 		return "", false
 	}
-	v, ok := os.LookupEnv(s.Env)
+	v, ok := os.LookupEnv(name)
 	if !ok || v == "" {
 		return "", false
 	}
 	return v, true
+}
+
+// CheckEnv reports every environment override that its own declaration would
+// reject.
+//
+// Call it at boot, once the declarations are in. Nothing else looks at these
+// values: an environment variable never goes through Set, so it never goes
+// through Parse. APP_CURRENCY=UGS reached money.Exponent, came back 2 because
+// UGS is not a code it knows, and stored every amount in the system a hundred
+// times too large, with no later symptom to find it by (grit#325, the half of
+// it that was real).
+//
+// Reported rather than fatal. The declaration doing the rejecting may be
+// stricter than an operator's reality, and a process that refuses to boot over
+// a currency code is a worse outage than a wrong one. The caller decides.
+func CheckEnv() []error {
+	var problems []error
+	for _, s := range All() {
+		value, ok := s.EnvOverride()
+		if !ok {
+			continue
+		}
+		if err := s.Parse(value); err != nil {
+			problems = append(problems, fmt.Errorf("%s=%q: %w", s.EnvName(), value, err))
+		}
+	}
+	return problems
 }
 
 // Parse checks a value against the setting's type and validator.
@@ -247,6 +334,23 @@ func MaxLen(n int) func(string) error {
 	return func(v string) error {
 		if len(v) > n {
 			return fmt.Errorf("must be %d characters or fewer", n)
+		}
+		return nil
+	}
+}
+
+// CurrencyCode rejects anything that is not an ISO 4217 code.
+//
+// app.currency is why this exists. NotEmpty was what guarded it, and that
+// accepts "shillings" and "UGXX": money.Exponent answers 2 for any code it
+// does not recognise, UGX has no minor unit, and the setting decides the SCALE
+// amounts are stored at rather than just their label. So a typo was three
+// orders of magnitude of silence (grit#325).
+func CurrencyCode() func(string) error {
+	return func(v string) error {
+		if !money.Known(v) {
+			return fmt.Errorf("%q is not an ISO 4217 currency code, such as UGX or USD",
+				strings.ToUpper(strings.TrimSpace(v)))
 		}
 		return nil
 	}

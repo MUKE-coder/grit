@@ -56,8 +56,15 @@ var deliveredElsewhere = map[string]bool{
 	// uses files.KeyList, which v3.544.0 added, so internal/files existing is
 	// not enough: it has to be refreshed. writeStorageFiles does that on
 	// upgrade, which is what qualifies it here.
-	"files":    true, // writeStorageFiles
-	"ids":      true, // writeCodegenRuntimeFiles
+	"files": true, // writeStorageFiles
+	"ids":   true, // writeCodegenRuntimeFiles
+	// In this group and not the one below, for the same reason as files.
+	// internal/settings/settings.go calls money.Known, which v3.623.0 added
+	// for the currency validator, so internal/money merely existing is not
+	// enough: it has to be refreshed. writeMoneyFiles does that, from inside
+	// the same "if hasAPI" block as writeFrameworkOwnedFiles, so the two
+	// always travel together.
+	"money":    true, // writeMoneyFiles
 	"paginate": true, // writeCodegenRuntimeFiles
 	"respond":  true, // writeRespondFiles
 	"sms":      true, // writeRecoveryFiles

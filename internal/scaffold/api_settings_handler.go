@@ -11,6 +11,21 @@ func apiSettingsHandlerGo() string { return tmpl("api/handlers/settings.go") }
 // so settings.String answers "" for it AND the APP_CURRENCY override does
 // nothing, which left an upgraded project with no way to say what it bills in
 // (grit#322).
+//
+// Three things here come from grit#325, and all three are because this
+// setting's value is a SCALE rather than a label. Note that the issue's own
+// diagnosis was wrong: Define has always derived APP_CURRENCY from the key, so
+// the override worked. These are the parts that did not.
+//
+//   - EnvWins, so APP_CURRENCY is the end of the argument rather than a
+//     default a stored row overrides. The alternative is that the scale the
+//     ledger is written at can be changed by anybody who can reach a settings
+//     form, while every historical row keeps the old one.
+//   - CurrencyCode instead of NotEmpty, because NotEmpty accepted "shillings"
+//     and "UGXX" and money.Exponent answers 2 for anything it does not
+//     recognise. A typo was every amount stored a hundred times too large.
+//   - The last sentence of Help, because the old text explained the scale
+//     beautifully and never said that changing it converts nothing.
 const SettingsCurrencyDefine = `	Define(Setting{
 		Key:   "app.currency",
 		Type:  TypeString,
@@ -19,10 +34,16 @@ const SettingsCurrencyDefine = `	Define(Setting{
 			"arrives with no currency beside it, which is every CSV import a " +
 			"person exports from a spreadsheet. It decides the SCALE as well as " +
 			"the label: UGX has no minor unit and USD has two, so the same cell " +
-			"is stored as 500000 under UGX and 50000000 under USD.",
-		Group:    "General",
+			"is stored as 500000 under UGX and 50000000 under USD. Changing it " +
+			"converts nothing: rows already written keep the scale they were " +
+			"written at, so a table can end up holding two. Treat a change as a " +
+			"migration, not a preference, which is why APP_CURRENCY wins over " +
+			"anything saved here.",
+		Group: "General",
+		// The environment owns this one. See the note on Setting.EnvWins.
+		EnvWins:  true,
 		Default:  "USD",
-		Validate: NotEmpty(),
+		Validate: CurrencyCode(),
 		Order:    4,
 	})
 `

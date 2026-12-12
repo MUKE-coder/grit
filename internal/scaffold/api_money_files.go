@@ -71,11 +71,69 @@ var exponents = map[string]int{
 }
 
 // Exponent returns how many decimal places a currency has.
+//
+// Two for anything it does not recognise, which is right for most of ISO 4217
+// and is why Known exists: an unrecognised code is not an error here, it is a
+// scale, so a typo would be stored as money a hundred times too large or small
+// with nothing to read in the logs. Validate the code where it enters the
+// system, with Known, rather than hoping this call notices.
 func Exponent(currency string) int {
 	if e, ok := exponents[strings.ToUpper(currency)]; ok {
 		return e
 	}
 	return 2
+}
+
+// codes is every ISO 4217 code this package will accept.
+//
+// Why a list at all, when Validate already checks the shape: the shape check
+// takes UGS and USH, and those are what somebody types when they mean UGX.
+// Exponent then answers 2 for them, UGX has no minor unit, and every amount in
+// the system is stored a hundred times too large. There is no later symptom to
+// find it by. A three-letter check cannot tell the difference and this can
+// (grit#325).
+//
+// Deliberately generous. It carries codes that ISO has withdrawn (SLL, ZWL,
+// CUC, VEF, ANG) alongside the ones that replaced them, and the funds and
+// metals, because refusing a code a real ledger is already denominated in is a
+// worse failure than accepting one that has been retired. The job here is
+// catching a typo, not auditing anybody's choice of currency.
+//
+// Maintenance: ISO 4217 changes roughly once a year, and always by addition
+// from this list's point of view. Add, do not remove.
+var codes = map[string]bool{}
+
+func init() {
+	for _, code := range strings.Fields(` + "`" + `
+		AED AFN ALL AMD ANG AOA ARS AUD AWG AZN
+		BAM BBD BDT BGN BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD
+		CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUC CUP CVE CZK
+		DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP
+		GBP GEL GHS GIP GMD GNF GTQ GYD
+		HKD HNL HRK HTG HUF IDR ILS INR IQD IRR ISK
+		JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT
+		LAK LBP LKR LRD LSL LYD
+		MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN
+		NAD NGN NIO NOK NPR NZD OMR
+		PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF
+		SAR SBD SCR SDG SEK SGD SHP SLE SLL SOS SRD SSP STN SVC SYP SZL
+		THB TJS TMT TND TOP TRY TTD TWD TZS
+		UAH UGX USD USN UYI UYU UYW UZS
+		VED VEF VES VND VUV WST
+		XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XOF XPD XPF XPT XSU XTS XUA XXX
+		YER ZAR ZMW ZWG ZWL
+	` + "`" + `) {
+		codes[code] = true
+	}
+}
+
+// Known reports whether a currency is an ISO 4217 code this package accepts.
+//
+// Use it on the way in: a setting, a form, an import. Not on the way out, and
+// not in arithmetic, where an amount already stored in an unknown currency
+// still has to be readable.
+func Known(currency string) bool {
+	return codes[strings.ToUpper(strings.TrimSpace(currency))]
 }
 
 // Money is an amount in minor units, plus its currency.
