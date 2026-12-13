@@ -64,6 +64,33 @@ func (l *Limiter) Allow(key string, max int, window time.Duration) (bool, time.D
 	return true, 0
 }
 
+// Release gives back one request counted against a bucket.
+//
+// It exists for one case, and it is the case that makes a per-permission tier
+// work at all. The floor limiter is mounted before authentication and counts
+// every request; the tier is mounted after, where a permission can be checked.
+// So by the time a tier says "this caller may make 600 of these", the floor has
+// already counted the request against a budget of 60, and the caller would be
+// refused by the floor long before reaching the tier they hold. Releasing the
+// floor's count when a tier takes ownership is what keeps the two from
+// fighting.
+//
+// Never below zero, and it does not resurrect an expired window: releasing a
+// count in a window that has already reset would hand out a request in the new
+// one, which is the opposite of the point.
+func (l *Limiter) Release(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	b, ok := l.buckets[key]
+	if !ok || l.now().After(b.reset) {
+		return
+	}
+	if b.count > 0 {
+		b.count--
+	}
+}
+
 // Remaining is how many requests are left in the current window, for the
 // X-RateLimit-Remaining header. It does not count a request.
 func (l *Limiter) Remaining(key string, max int) int {

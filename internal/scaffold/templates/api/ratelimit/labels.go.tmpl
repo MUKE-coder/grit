@@ -99,6 +99,14 @@ func AudienceOf(signedIn bool) Audience {
 // Keyed on the rule's label rather than the request's, so every route sharing
 // a class shares one budget. "20 creates in five seconds" means twenty, not
 // twenty per table, which is the difference between a limit and a suggestion.
-func Key(client string, rule Rule) string {
-	return client + "|" + string(rule.Audience) + "|" + rule.Label
+//
+// The grant is part of the key, so the two rules on one label are two buckets.
+// Without it a tier holder would spend the floor's budget and then be refused
+// by it, which is the bug a tier exists to avoid.
+//
+// subject is who is being counted, and the caller decides: the user for the
+// default client scope, the organization for ScopeOrg. Key does not work that
+// out itself because only the middleware knows what the request resolved to.
+func Key(subject string, rule Rule) string {
+	return subject + "|" + string(rule.Audience) + "|" + rule.Grant + "|" + rule.Label
 }

@@ -1,0 +1,193 @@
+package middleware
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"{{MODULE}}/internal/ratelimit"
+)
+
+// The tier through the real middlewares, in the real order.
+//
+// This file exists because a test of Rules.MatchGrant cannot see the bug that
+// matters. The matcher was right the first time and the feature still did not
+// work: RateLimit is mounted first and counts every request against the floor,
+// so a holder of a 600-per-minute tier was refused by the 60-per-minute floor
+// on request sixty-one and never reached their own budget. Only a request
+// travelling through both middlewares shows that.
+func tierRouter(t *testing.T, grants []string) (*gin.Engine, *ratelimit.Limiter) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+
+	rules := ratelimit.Rules{
+		{Label: "/reports", Grant: "reports.export", MaxRequests: 600, Window: time.Minute},
+		{Label: "/reports", MaxRequests: 60, Window: time.Minute},
+	}
+	// One limiter for both, which is the point: they share the buckets.
+	limiter := ratelimit.New()
+
+	r := gin.New()
+	// The floor, as routes.go mounts it on v1: before anybody is authenticated.
+	r.Use(RateLimit(rules, limiter))
+	// Then "authentication", which is all the tier needs from it.
+	r.Use(func(c *gin.Context) {
+		if len(grants) > 0 {
+			c.Set("user_id", "u1")
+			c.Set("user_grants", grants)
+		}
+		c.Next()
+	})
+	r.Use(RateLimitTier(rules, limiter))
+	r.GET("/reports", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+	return r, limiter
+}
+
+func getReports(r *gin.Engine) int {
+	req := httptest.NewRequest("GET", "/reports", nil)
+	req.Header.Set("Authorization", "Bearer t")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w.Code
+}
+
+// A holder must get past the floor's 60. This is the regression test for the
+// bug above: without Limiter.Release it fails on request 61.
+func TestATierHolderIsNotStoppedByTheFloor(t *testing.T) {
+	r, _ := tierRouter(t, []string{"reports.export"})
+
+	for i := 1; i <= 120; i++ {
+		if code := getReports(r); code != http.StatusOK {
+			t.Fatalf("request %d of 120 was refused with %d; a holder of a 600-per-minute "+
+				"tier is being stopped by the 60-per-minute floor", i, code)
+		}
+	}
+}
+
+// And the tier is a real limit, not an exemption.
+func TestATierHolderIsStoppedByTheTier(t *testing.T) {
+	rules := ratelimit.Rules{
+		{Label: "/reports", Grant: "reports.export", MaxRequests: 5, Window: time.Minute},
+		{Label: "/reports", MaxRequests: 2, Window: time.Minute},
+	}
+	limiter := ratelimit.New()
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(RateLimit(rules, limiter))
+	r.Use(func(c *gin.Context) {
+		c.Set("user_id", "u1")
+		c.Set("user_grants", []string{"reports.export"})
+		c.Next()
+	})
+	r.Use(RateLimitTier(rules, limiter))
+	r.GET("/reports", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+
+	for i := 1; i <= 5; i++ {
+		if code := getReports(r); code != http.StatusOK {
+			t.Fatalf("request %d of the tier's 5 was refused with %d", i, code)
+		}
+	}
+	if code := getReports(r); code != http.StatusTooManyRequests {
+		t.Errorf("the sixth request got %d, want 429: the tier is an exemption rather than a limit", code)
+	}
+}
+
+// Somebody without the grant stays on the floor, which is the other half of
+// "the granted rule wins and the ungranted one is the floor".
+func TestWithoutTheGrantTheFloorStillApplies(t *testing.T) {
+	rules := ratelimit.Rules{
+		{Label: "/reports", Grant: "reports.export", MaxRequests: 600, Window: time.Minute},
+		{Label: "/reports", MaxRequests: 3, Window: time.Minute},
+	}
+	limiter := ratelimit.New()
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(RateLimit(rules, limiter))
+	r.Use(func(c *gin.Context) {
+		c.Set("user_id", "u2")
+		c.Set("user_grants", []string{"something.else"})
+		c.Next()
+	})
+	r.Use(RateLimitTier(rules, limiter))
+	r.GET("/reports", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+
+	for i := 1; i <= 3; i++ {
+		if code := getReports(r); code != http.StatusOK {
+			t.Fatalf("request %d of the floor's 3 was refused with %d", i, code)
+		}
+	}
+	if code := getReports(r); code != http.StatusTooManyRequests {
+		t.Errorf("a caller holding no relevant grant got %d on request 4, want 429: they are "+
+			"being given the tier they do not hold", code)
+	}
+}
+
+// An unauthenticated caller meets the floor and nothing else, however many
+// credentials they wave. This is the property that makes a tier safe to set
+// above the floor.
+func TestAnUnauthenticatedCallerCannotBuyTheTier(t *testing.T) {
+	rules := ratelimit.Rules{
+		{Label: "/reports", Grant: "reports.export", MaxRequests: 600, Window: time.Minute},
+		{Label: "/reports", MaxRequests: 3, Window: time.Minute},
+	}
+	limiter := ratelimit.New()
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(RateLimit(rules, limiter))
+	// No authentication at all: nothing sets user_grants.
+	r.Use(RateLimitTier(rules, limiter))
+	r.GET("/reports", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+
+	for i := 1; i <= 3; i++ {
+		if code := getReports(r); code != http.StatusOK {
+			t.Fatalf("request %d of 3 refused with %d", i, code)
+		}
+	}
+	if code := getReports(r); code != http.StatusTooManyRequests {
+		t.Errorf("an unauthenticated caller got %d on request 4, want 429", code)
+	}
+}
+
+// A table with no tiers must behave exactly as it did before any of this
+// existed, including the headers.
+func TestATableWithNoTiersIsUnchanged(t *testing.T) {
+	rules := ratelimit.Rules{{Label: "/reports", MaxRequests: 2, Window: time.Minute}}
+	limiter := ratelimit.New()
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(RateLimit(rules, limiter))
+	r.Use(func(c *gin.Context) {
+		c.Set("user_id", "u1")
+		c.Set("user_grants", []string{"*"})
+		c.Next()
+	})
+	r.Use(RateLimitTier(rules, limiter))
+	r.GET("/reports", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+
+	for i := 1; i <= 2; i++ {
+		if code := getReports(r); code != http.StatusOK {
+			t.Fatalf("request %d of 2 refused with %d", i, code)
+		}
+	}
+	// Even a caller holding "*" gets no tier, because there is no tier.
+	if code := getReports(r); code != http.StatusTooManyRequests {
+		t.Errorf("request 3 got %d, want 429: a table with no Grant anywhere must limit "+
+			"exactly as it did before tiers existed", code)
+	}
+}
+
+// Releasing must not resurrect an expired window, which would hand out a
+// request in the new one.
+func TestReleaseDoesNotCrossAWindow(t *testing.T) {
+	now := time.Now()
+	l := ratelimit.New().WithClock(func() time.Time { return now })
+	l.Allow("k", 5, time.Minute)
+	now = now.Add(2 * time.Minute)
+	l.Release("k")
+	if got := l.Remaining("k", 5); got != 5 {
+		t.Errorf("after the window reset, Remaining is %d, want 5", got)
+	}
+}

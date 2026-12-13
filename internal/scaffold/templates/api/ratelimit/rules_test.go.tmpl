@@ -269,3 +269,155 @@ func TestLimiterSweepsExpiredBuckets(t *testing.T) {
 		t.Errorf("%d buckets survived the sweep; the map grows per caller for ever without it", len(l.buckets))
 	}
 }
+// ── The per-permission tier (grit#47) ────────────────────────────────────────
+
+// holding builds the predicate MatchGrant takes.
+func holding(permissions ...string) func(string) bool {
+	held := map[string]bool{}
+	for _, p := range permissions {
+		held[p] = true
+	}
+	return func(want string) bool { return held[want] }
+}
+
+func tierTable() Rules {
+	return Rules{
+		{Label: "/api/v1/reports", Grant: "reports.export", MaxRequests: 600, Window: time.Minute},
+		{Label: "/api/v1/reports", MaxRequests: 60, Window: time.Minute},
+		{Label: "/api/v1/exports", Grant: "reports.export", Scope: ScopeOrg, MaxRequests: 100, Window: time.Hour},
+		{Label: "/api/v1/", MaxRequests: 300, Window: 10 * time.Second},
+	}
+}
+
+// The whole point: one label, two budgets, and which one you get depends on
+// what you hold.
+func TestAGrantedRuleBeatsTheUngrantedOneOnTheSameLabel(t *testing.T) {
+	rules := tierTable()
+	labels := LabelsFor("GET", "/api/v1/reports")
+
+	rule, ok := rules.MatchGrant(labels, AudienceAuth, holding("reports.export"))
+	if !ok {
+		t.Fatal("a holder of reports.export matched no tier")
+	}
+	if rule.MaxRequests != 600 {
+		t.Errorf("the holder got %d requests, want the tier's 600", rule.MaxRequests)
+	}
+
+	if _, ok := rules.MatchGrant(labels, AudienceAuth, holding("something.else")); ok {
+		t.Error("a caller holding nothing relevant matched a tier; they must fall to the floor")
+	}
+}
+
+// The floor must not see the tier, or an unauthenticated caller buys the
+// larger budget by sending any old token.
+func TestTheFloorCannotSeeAGrantedRule(t *testing.T) {
+	rules := tierTable()
+
+	rule, ok := rules.Match(LabelsFor("GET", "/api/v1/reports"), AudienceAuth)
+	if !ok {
+		t.Fatal("the floor matched nothing at all")
+	}
+	if rule.MaxRequests != 60 {
+		t.Errorf("Match returned %d requests, want the ungranted floor's 60: a granted rule "+
+			"must be invisible before anybody is authenticated", rule.MaxRequests)
+	}
+	if rule.Grant != "" {
+		t.Errorf("Match returned a rule carrying the grant %q", rule.Grant)
+	}
+}
+
+// Two rules on one label are two buckets. Share them and a tier holder spends
+// the floor's budget and is then refused by it, which is the bug a tier exists
+// to prevent.
+func TestTheTierCountsInItsOwnBucket(t *testing.T) {
+	rules := tierTable()
+	labels := LabelsFor("GET", "/api/v1/reports")
+
+	floor, _ := rules.Match(labels, AudienceAuth)
+	tier, ok := rules.MatchGrant(labels, AudienceAuth, holding("reports.export"))
+	if !ok {
+		t.Fatal("no tier matched")
+	}
+	if Key("user:1", floor) == Key("user:1", tier) {
+		t.Fatalf("the floor and the tier share the bucket %q, so the tier's holder spends the "+
+			"floor's budget before reaching their own", Key("user:1", tier))
+	}
+}
+
+// A wildcard grant covers the tier, because that is what Granted does and the
+// predicate is the caller's to implement.
+func TestAWildcardHolderGetsTheTier(t *testing.T) {
+	rules := tierTable()
+	// What authz.Granted does with "*", modelled here so this package stays
+	// free of a dependency on it.
+	everything := func(string) bool { return true }
+
+	rule, ok := rules.MatchGrant(LabelsFor("GET", "/api/v1/reports"), AudienceAuth, everything)
+	if !ok || rule.MaxRequests != 600 {
+		t.Errorf("a caller holding everything did not get the tier: ok=%v rule=%+v", ok, rule)
+	}
+}
+
+// No predicate means no identity, which means no tier.
+func TestNoGrantsMeansNoTier(t *testing.T) {
+	if _, ok := tierTable().MatchGrant(LabelsFor("GET", "/api/v1/reports"), AudienceAuth, nil); ok {
+		t.Error("a request with no resolved grants matched a tier")
+	}
+}
+
+// A table with no granted rules must answer nothing rather than fall through
+// to an ungranted one, which the floor has already applied.
+func TestATableWithNoTiersMatchesNoTier(t *testing.T) {
+	plain := Rules{{Label: "/api/v1/", MaxRequests: 300, Window: 10 * time.Second}}
+	if _, ok := plain.MatchGrant(LabelsFor("GET", "/api/v1/orders"), AudienceAuth, holding("anything")); ok {
+		t.Error("a table with no Grant anywhere produced a tier")
+	}
+}
+
+// The org scope is a different bucket from the caller scope, and that is the
+// whole of the B2B metering case.
+func TestOrgScopeIsItsOwnBucket(t *testing.T) {
+	rules := tierTable()
+	rule, ok := rules.MatchGrant(LabelsFor("POST", "/api/v1/exports"), AudienceAuth, holding("reports.export"))
+	if !ok {
+		t.Fatal("the org-scoped rule did not match")
+	}
+	if rule.Scope != ScopeOrg {
+		t.Fatalf("expected ScopeOrg, got %q", rule.Scope)
+	}
+	if Key("org:acme", rule) == Key("user:1", rule) {
+		t.Error("the organization and the caller share a bucket, so the per-org budget is not per-org")
+	}
+	// Two users of one organization share it, which is the point.
+	if Key("org:acme", rule) != Key("org:acme", rule) {
+		t.Error("the same organization keyed differently twice")
+	}
+}
+
+// The combination that cannot work must be refused at start-up rather than
+// quietly counted per caller.
+func TestOrgScopeWithoutAGrantIsRefused(t *testing.T) {
+	bad := Rules{{Label: "/api/v1/", Scope: ScopeOrg, MaxRequests: 10, Window: time.Minute}}
+	problems := bad.Validate()
+	if len(problems) == 0 {
+		t.Fatal("an org-scoped rule with no grant passed validation; the organization is not " +
+			"known until a caller is authenticated, so it would have been counted per caller")
+	}
+}
+
+// Two rules differing only by grant are both reachable, which the duplicate
+// check must not mistake for a typo.
+func TestTwoRulesDifferingOnlyByGrantAreBothValid(t *testing.T) {
+	if problems := tierTable().Validate(); len(problems) != 0 {
+		t.Errorf("the worked example from the docs does not validate: %v", problems)
+	}
+}
+
+// And the real shipped table still validates with the new rules in Validate.
+func TestTheShippedTableStillValidates(t *testing.T) {
+	for _, dev := range []bool{true, false} {
+		if problems := Default().Validate(); len(problems) != 0 {
+			t.Errorf("dev=%v: the shipped table does not validate: %v", dev, problems)
+		}
+	}
+}

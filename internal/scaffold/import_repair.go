@@ -410,6 +410,14 @@ func repairImportServiceSource(src, module, apiRoot string, multitenant bool) (s
 		}
 	}
 
+	// Comment-only, and before the grit#326 edit below rather than after it,
+	// because that one matches a whole block of the generator's text and a
+	// rewritten comment inside the block would stop it matching.
+	if out2, fixedComment := repairCurrencyComment(out); len(fixedComment) > 0 {
+		out = out2
+		fixed = append(fixed, fixedComment...)
+	}
+
 	// grit#326, last of the source edits so the anchors above still match the
 	// text the generator wrote. It needs errors and gorm, which the loop below
 	// adds along with everything else.
@@ -513,4 +521,34 @@ func scopeImportUserLookups(out *string, module string) int {
 		*out = (*out)[:loc[0]] + replacement + (*out)[loc[1]:]
 	}
 	return len(matches)
+}
+
+// staleCurrencyComment is the sentence every importer generated before
+// v3.624.2 carried, pointing at System > Settings > General.
+//
+// There is no Settings page in the admin. v3.623.0 corrected this same
+// sentence in the docs, the help text and a repair message, and missed the
+// copy in the emitted importer, because the three it fixed were the three
+// somebody had grepped for. internal/scaffold/admin_breadcrumb_test.go now
+// fails on any generated file naming an admin page that is not mounted.
+const staleCurrencyComment = `	// beside it. System > Settings > General, or APP_CURRENCY.
+`
+
+const freshCurrencyComment = `	// beside it. APP_CURRENCY owns it, and PUT /api/settings is refused for
+	// this key: it decides the scale every money column is stored at, so the
+	// deployment owns the answer rather than a row somebody can change while
+	// rows are being written.
+`
+
+// repairCurrencyComment replaces it. Comment-only: the statement below it is
+// untouched, so this cannot stop a project compiling however the file has been
+// edited around it.
+func repairCurrencyComment(src string) (string, []string) {
+	n := strings.Count(src, staleCurrencyComment)
+	if n == 0 {
+		return src, nil
+	}
+	return strings.Replace(src, staleCurrencyComment, freshCurrencyComment, n),
+		[]string{"the currency comment no longer points at System > Settings > General, " +
+			"which is not a page: it names APP_CURRENCY and says why a stored override is refused"}
 }

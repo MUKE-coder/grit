@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"{{MODULE}}/internal/authz"
 	"{{MODULE}}/internal/ratelimit"
 	"{{MODULE}}/internal/respond"
 )
@@ -38,6 +39,14 @@ func RateLimit(rules ratelimit.Rules, limiter *ratelimit.Limiter) gin.HandlerFun
 		key := ratelimit.Key(rateLimitClient(c), rule)
 		allowed, retryAfter := limiter.Allow(key, rule.MaxRequests, rule.Window)
 
+		// The exact bucket this request was counted against, for RateLimitTier
+		// to give back if it takes ownership. Recorded rather than recomputed:
+		// this runs before authentication, so rateLimitClient sees no user and
+		// keys on the address, and the same call after auth would key on the
+		// user and release a bucket that was never counted. That bug is what
+		// TestATierHolderIsNotStoppedByTheFloor found.
+		c.Set("ratelimit_floor_key", key)
+
 		// The headers go out whether or not the request was allowed, because
 		// a client that can see its budget can slow down before it is
 		// stopped, and one that cannot will find out by being stopped.
@@ -56,6 +65,132 @@ func RateLimit(rules ratelimit.Rules, limiter *ratelimit.Limiter) gin.HandlerFun
 		}
 		c.Next()
 	}
+}
+
+// RateLimitTier applies the granted rules: the per-permission tier.
+//
+// Two middlewares rather than one, because they can honestly know different
+// things. RateLimit is mounted on v1, before any route authenticates anybody,
+// and is the identity-free floor every caller meets. This one is mounted after
+// authentication, where a permission has actually been resolved, and it is the
+// only thing that reads a rule's Grant.
+//
+// So a caller who sends a junk bearer token meets the floor and nothing else:
+// there is no tier without a resolved identity, which is the property that
+// makes a tier safe to raise above the floor.
+//
+// A request that matches no granted rule is NOT counted here. It has already
+// been counted by the floor, and counting it twice would make the floor's real
+// budget half of what the table says.
+//
+// It reads the grants the auth middleware put on the context rather than
+// resolving them again, which costs nothing and has a better answer: that list
+// is the merged one. An API key's grants are on it, because the API key
+// middleware sets the same key, so a tier covers the key surface without
+// knowing it exists. In a multitenant project the organization role's grants
+// are merged in too, so a tier can name a permission that only exists inside
+// an organization.
+func RateLimitTier(rules ratelimit.Rules, limiter *ratelimit.Limiter) gin.HandlerFunc {
+	if limiter == nil {
+		limiter = ratelimit.New()
+	}
+
+	// Nothing in the table narrows on a permission, which is the shipped
+	// default: Grit does not know a project's permissions, so it invents no
+	// tiers. Return a middleware that does nothing rather than one that walks
+	// the table on every request to discover that again.
+	tiered := false
+	for _, rule := range rules {
+		if rule.Grant != "" {
+			tiered = true
+			break
+		}
+	}
+	if !tiered {
+		return func(c *gin.Context) { c.Next() }
+	}
+
+	return func(c *gin.Context) {
+		grants := authz.CallerGrants(c)
+		if len(grants) == 0 {
+			// No identity, or an identity with no grants. Either way there is
+			// no tier to apply and the floor has already decided.
+			c.Next()
+			return
+		}
+
+		rule, ok := rules.MatchGrant(
+			ratelimit.LabelsFor(c.Request.Method, c.FullPath()),
+			ratelimit.AudienceOf(true),
+			func(permission string) bool { return authz.Granted(grants, permission) },
+		)
+		if !ok {
+			c.Next()
+			return
+		}
+
+		// The floor already counted this request, against a budget that is by
+		// definition smaller than the tier's. Give that count back, or the
+		// holder of a 600-per-minute tier is refused by the 60-per-minute
+		// floor on their sixty-first request and never sees the tier at all.
+		//
+		// Done here rather than by teaching the floor to skip tiered labels,
+		// because the floor runs before anybody is authenticated: "skip this
+		// if the caller might hold a permission" is a sentence it cannot
+		// evaluate, and skipping on the mere presence of an Authorization
+		// header would let a junk token buy its way past the floor on a
+		// public route.
+		//
+		// The key comes from the floor itself. It must not be recomputed here:
+		// the floor keyed on the address because no user was known yet, and
+		// this point is after auth, so the same call would produce a different
+		// bucket and release a count nobody took.
+		if floorKey := c.GetString("ratelimit_floor_key"); floorKey != "" {
+			limiter.Release(floorKey)
+		}
+
+		key := ratelimit.Key(rateLimitSubject(c, rule), rule)
+		allowed, retryAfter := limiter.Allow(key, rule.MaxRequests, rule.Window)
+
+		// These overwrite the floor's headers on purpose. The tier is the
+		// limit that will actually stop this caller, so it is the one worth
+		// reporting; reporting the floor to somebody who will never reach it
+		// is telling them the wrong number.
+		c.Header("X-RateLimit-Limit", strconv.Itoa(rule.MaxRequests))
+		c.Header("X-RateLimit-Remaining", strconv.Itoa(limiter.Remaining(key, rule.MaxRequests)))
+		c.Header("X-RateLimit-Tier", rule.Grant)
+
+		if !allowed {
+			seconds := int(retryAfter.Seconds())
+			if seconds < 1 {
+				seconds = 1
+			}
+			c.Header("Retry-After", strconv.Itoa(seconds))
+			respond.Fail(c, respond.CodeRateLimited,
+				"Too many requests. Try again in "+strconv.Itoa(seconds)+" seconds.")
+			return
+		}
+		c.Next()
+	}
+}
+
+// rateLimitSubject is whose budget a tiered request spends.
+//
+// ScopeOrg keys on the active organization, so one customer's users share a
+// budget and cannot eat another customer's, however many seats they have. The
+// tenant middleware sets org_id before this runs.
+//
+// With no organization on the request it falls back to the caller rather than
+// to one shared bucket: keying every org-scoped request on the empty string
+// would turn a per-organization rule into a single global budget, which is the
+// opposite of what it says.
+func rateLimitSubject(c *gin.Context, rule ratelimit.Rule) string {
+	if rule.Scope == ratelimit.ScopeOrg {
+		if org := c.GetString("org_id"); org != "" {
+			return "org:" + org
+		}
+	}
+	return rateLimitClient(c)
 }
 
 // carriesCredentials is the best this middleware can honestly know about who

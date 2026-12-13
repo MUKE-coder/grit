@@ -9139,6 +9139,13 @@ func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
 	// Request middleware added by plugins. It runs after auth, so anything here can read the
 	// authenticated user.
 	// grit:middleware:protected
+	// The per-permission tier, which is the half of the rate-limit table that needs an identity.
+	// Mounted here, after auth and after the plugin middleware above, for two reasons: a rule
+	// that narrows on a permission cannot be evaluated before anybody is authenticated, and an
+	// org-scoped rule needs the organization the tenant middleware puts on the context. The
+	// floor on v1 above is unchanged and still meets every caller first, so a junk bearer token
+	// buys nothing. Inert until a rule in the table carries a Grant; see internal/ratelimit.
+	protected.Use(middleware.RateLimitTier(rateLimitRules(cfg.AppEnv == "development"), nil))
 	{
 		// The MCP endpoint, on the protected group so a credential has already
 		// been checked by the time a tool runs. Every tool answers by making a

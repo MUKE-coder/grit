@@ -438,7 +438,10 @@ func TestReleasingTwiceFreesOneTurn(t *testing.T) {
 // settings.String answers "" for a key nothing declared, and that project's
 // imports then mean exactly what they meant before.
 const ImportCurrencySetup = `	// The currency for any amount column whose file has no <column>_currency
-	// beside it. System > Settings > General, or APP_CURRENCY.
+	// beside it. APP_CURRENCY owns it, and PUT /api/settings is refused for
+	// this key: it decides the scale every money column is stored at, so the
+	// deployment owns the answer rather than a row somebody can change while
+	// rows are being written.
 	importCurrency := strings.ToUpper(strings.TrimSpace(settings.String(ctx, "app.currency")))
 	if importCurrency == "" {
 		importCurrency = "USD"

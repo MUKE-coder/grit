@@ -61,7 +61,46 @@ type Rule struct {
 
 	// Audience narrows it to guests or to signed-in callers.
 	Audience Audience
+
+	// Grant narrows the rule to a caller holding this permission, which is
+	// how one endpoint gets two budgets:
+	//
+	//   {Label: "/api/v1/payments", Grant: "payments.approve", MaxRequests: 600, Window: time.Minute},
+	//   {Label: "/api/v1/payments", MaxRequests: 60, Window: time.Minute},
+	//
+	// Within a label, a rule with a Grant is more specific than one without,
+	// so the granted rule wins for a holder and the ungranted one is the
+	// floor for everybody else.
+	//
+	// A granted rule is NOT matched by Match, because Match runs before any
+	// route has authenticated anybody and a permission nobody has verified is
+	// not a permission. MatchGrant is the one that reads these, from a
+	// middleware mounted after authentication. So a caller who sends a junk
+	// bearer token cannot buy the larger budget: there is no tier without a
+	// resolved identity.
+	Grant string
+
+	// Scope is which bucket the count goes in.
+	//
+	// ScopeClient, the default, counts per caller. ScopeOrg counts per
+	// organization, which is the B2B metering case: one customer's traffic
+	// cannot eat another's budget, however many users they have.
+	Scope Scope
 }
+
+// Scope is whose budget a rule spends.
+type Scope string
+
+const (
+	// ScopeClient counts per caller: the user when there is one, the address
+	// otherwise. The zero value, so a rule that does not care says nothing.
+	ScopeClient Scope = ""
+
+	// ScopeOrg counts per organization. Only valid on a rule that also has a
+	// Grant, because the organization is known at the same moment the grants
+	// are and not before: see Validate.
+	ScopeOrg Scope = "org"
+)
 
 // Enabled reports whether the rule would limit anything.
 func (r Rule) Enabled() bool { return r.MaxRequests > 0 && r.Window > 0 }
@@ -84,6 +123,31 @@ type Rules []Rule
 // confuse the next reader.
 func Default() Rules {
 	return Rules{
+		// ── A per-permission tier ─────────────────────────────────────
+		//
+		// Commented out because it names a permission, and Grit does not know
+		// yours: a default budget for an invented permission either does
+		// nothing or breaks somebody's integration. Uncomment, change the
+		// permission to one of yours, and it works.
+		//
+		// Two rules on one label. Within a label a rule with a Grant is more
+		// specific than one without, so a holder of reports.export gets the
+		// larger budget and everybody else gets the floor:
+		//
+		//	{Label: "/api/v1/reports", Grant: "reports.export", MaxRequests: 600, Window: time.Minute},
+		//	{Label: "/api/v1/reports", MaxRequests: 60, Window: time.Minute},
+		//
+		// Scope: ScopeOrg counts per organization instead of per caller, which
+		// is the metering case: one customer cannot eat another's budget
+		// however many seats they have. It requires a Grant, because the
+		// organization is resolved by the same middleware as the grants and
+		// Validate refuses the combination that cannot work:
+		//
+		//	{Label: "/api/v1/exports", Grant: "reports.export", Scope: ScopeOrg, MaxRequests: 100, Window: time.Hour},
+		//
+		// The grants come from whatever authenticated the caller, so an API
+		// key is tiered by its own grants with nothing extra to configure.
+
 		// Credentials. One rule for everybody, with no audience split, and
 		// that is deliberate rather than an omission.
 		//
@@ -185,7 +249,83 @@ func (rules Rules) Match(labels []string, audience Audience) (Rule, bool) {
 }
 
 func (r Rule) applies(audience Audience) bool {
+	// A granted rule is invisible here. Match is the identity-free floor, and
+	// a rule that narrows on a permission cannot be evaluated before anybody
+	// has been authenticated. MatchGrant is where those are read.
+	if r.Grant != "" {
+		return false
+	}
 	return r.Audience == AudienceAll || r.Audience == audience
+}
+
+// MatchGrant is Match for the granted rules only: the tier.
+//
+// holds answers whether the caller holds a permission. It is called at most
+// once per candidate rule and only for rules that already matched on label and
+// audience, so a table with no granted rules costs one slice walk and no
+// permission lookups at all.
+//
+// Returns false when no granted rule matches, which is the common case and
+// means "the floor already decided": the caller has been counted once by
+// Match and must not be counted twice.
+//
+// Specificity is the same as Match (exact label, then method and path, then
+// longest prefix) because a tier that resolved differently from the floor
+// would be two tables wearing one name. Where two granted rules tie on
+// specificity, the FIRST in the table wins, so a project orders its own tiers
+// rather than getting whichever the map iteration found.
+func (rules Rules) MatchGrant(labels []string, audience Audience, holds func(string) bool) (Rule, bool) {
+	if holds == nil {
+		return Rule{}, false
+	}
+	granted := func(r Rule) bool {
+		if r.Grant == "" {
+			return false
+		}
+		if r.Audience != AudienceAll && r.Audience != audience {
+			return false
+		}
+		return holds(r.Grant)
+	}
+
+	for _, label := range labels {
+		for _, rule := range rules {
+			if rule.Label != label || !granted(rule) {
+				continue
+			}
+			if !rule.Enabled() {
+				// A tier turned off means "no tier", not "no limit": fall
+				// back to the floor rather than admitting the request
+				// unbounded, which is the opposite of what Match does with a
+				// disabled rule and is deliberate. A floor already ran.
+				return Rule{}, false
+			}
+			return rule, true
+		}
+	}
+
+	best := Rule{}
+	bestLen := -1
+	for _, label := range labels {
+		if !strings.HasPrefix(label, "/") {
+			continue
+		}
+		for _, rule := range rules {
+			if !strings.HasSuffix(rule.Label, "/") || !granted(rule) {
+				continue
+			}
+			if !strings.HasPrefix(label, rule.Label) {
+				continue
+			}
+			if len(rule.Label) > bestLen {
+				best, bestLen = rule, len(rule.Label)
+			}
+		}
+	}
+	if bestLen >= 0 && best.Enabled() {
+		return best, true
+	}
+	return Rule{}, false
 }
 
 // Validate reports the rules that cannot do anything, which is how a typo in a
@@ -198,12 +338,27 @@ func (rules Rules) Validate() []string {
 	seen := map[string]bool{}
 
 	for _, rule := range rules {
-		key := string(rule.Audience) + " " + rule.Label
+		key := string(rule.Audience) + " " + rule.Grant + " " + rule.Label
 		if seen[key] {
 			problems = append(problems, "two rules for "+rule.Label+
-				" with the same audience; the second can never be reached")
+				" with the same audience and grant; the second can never be reached")
 		}
 		seen[key] = true
+
+		// The organization is resolved by the same middleware that resolves
+		// the grants, so an org-scoped rule with no grant would be counted by
+		// Match, which runs earlier and has no organization to key on. Rather
+		// than quietly counting it per caller instead, say so.
+		if rule.Scope == ScopeOrg && rule.Grant == "" {
+			problems = append(problems, rule.Label+
+				" is scoped to the organization but has no grant, and the organization "+
+				"is only known once a caller is authenticated; give it a Grant or use "+
+				"the default client scope")
+		}
+		if rule.Scope != ScopeClient && rule.Scope != ScopeOrg {
+			problems = append(problems, rule.Label+
+				" has an unknown scope "+string(rule.Scope))
+		}
 
 		switch {
 		case rule.Label == "":

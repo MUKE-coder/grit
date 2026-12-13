@@ -23,6 +23,35 @@ Also worth knowing:
 ---
 
 
+## v3.624.2 - December 13, 2026
+
+### A rate limit a permission can raise, and a comment pointing at a page that is not there
+
+Two things, and the smaller one first because it had been noticed three releases running and written down rather than fixed.
+
+#### The breadcrumb to nowhere
+
+The generated CSV importer declared its own currency setting with a comment telling the reader to change it at `System > Settings > General`. There is no such page. v3.623.0 made `APP_CURRENCY` the owner of that value and had `PUT /api/settings` refuse a write to it, and corrected the docs, the help text and the repair message. It did not correct that one emitted comment, so every project scaffolded since has shipped a line sending somebody looking for a screen that cannot exist, to change a value that would be refused if it did.
+
+The comment now says what is true: the deployment owns the answer, because the currency decides the scale every money column is stored at, and a row somebody can change while rows are being written is the wrong place for it. `grit upgrade` rewrites an existing importer, matching the stale comment whole so an edited one is reported rather than half-rewritten.
+
+The guard is the part worth keeping. `internal/scaffold/admin_breadcrumb_test.go` reads every breadcrumb of the shape `System > Something` out of the templates, reads every `/system/` route out of the same sources, and fails when a template names a page the admin does not mount. It found the bug on its first run, against 40 mounted pages. Pointing a reader at a screen that does not exist is a documentation bug that compiles, which is why nothing caught it for three releases.
+
+#### A tier for a permission
+
+Rate limiting had one answer for every caller: a floor, keyed on the client, applied before anybody is authenticated. That is the right shape for abuse, and the wrong shape for a product, because the customer who pays for volume is held to the same ceiling as an anonymous one.
+
+A rule can carry a `Grant` now. A caller holding that permission is counted in their own bucket, with their own budget, and a rule with a grant is more specific than one without, so the table reads as written. The grants come from `user_grants` on the request context, which session auth and API-key auth both already set, so the tier covers the API-key surface without a second implementation and without a database query.
+
+`Scope` decides what the bucket is keyed on: `ScopeClient` for per-caller, which is the default, or `ScopeOrg` to pool an organisation's whole team against one allowance. A scope of org without a grant is refused at boot, because a pooled bucket with no permission behind it is a limit nobody asked for.
+
+#### What the unit tests could not see
+
+Twenty matcher tests passed on a feature that did not work. The floor middleware is mounted first and counts every request, so a caller holding a 600-per-minute tier was refused by the 60-per-minute floor on request 61 and never reached their own budget. Every test of the matcher was green, because the matcher was right.
+
+It took an end-to-end test driving real requests through both middlewares to see it, and the fix is that the tier gives the floor's count back: `Limiter.Release`, plus the floor recording the exact key it counted under so the tier releases that one. The first version of that fix recomputed the key instead, and released a bucket nobody had counted, because the floor runs before auth and keys on the IP while the tier keys on the user. A test asserting a number must count requests through the real stack, not through the function that decides them.
+
+
 ## v3.624.1 - December 13, 2026
 
 ### One version, seven copies of it

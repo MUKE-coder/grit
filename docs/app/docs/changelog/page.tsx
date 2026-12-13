@@ -91,6 +91,119 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.624.2 */}
+            <div className="mb-12" id="v3.624.2">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.624.2
+                </span>
+                <span className="text-sm text-muted-foreground">December 13, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A rate limit a permission can raise, and a comment pointing at a page that is not there</h3>
+
+                <p>
+                  Two things, and the smaller one first because it had been
+                  noticed three releases running and written down rather than
+                  fixed.
+                </p>
+
+                <h4>The breadcrumb to nowhere</h4>
+
+                <p>
+                  The generated CSV importer declared its own currency setting
+                  with a comment telling the reader to change it at{' '}
+                  <code>System &gt; Settings &gt; General</code>. There is no
+                  such page. v3.623.0 made <code>APP_CURRENCY</code> the owner
+                  of that value and had{' '}
+                  <code>PUT /api/settings</code> refuse a write to it, and
+                  corrected the docs, the help text and the repair message. It
+                  did not correct that one emitted comment, so every project
+                  scaffolded since has shipped a line sending somebody looking
+                  for a screen that cannot exist, to change a value that would
+                  be refused if it did.
+                </p>
+
+                <p>
+                  The comment now says what is true: the deployment owns the
+                  answer, because the currency decides the scale every money
+                  column is stored at, and a row somebody can change while rows
+                  are being written is the wrong place for it.{' '}
+                  <code>grit upgrade</code> rewrites an existing importer,
+                  matching the stale comment whole so an edited one is reported
+                  rather than half-rewritten.
+                </p>
+
+                <p>
+                  The guard is the part worth keeping.{' '}
+                  <code>internal/scaffold/admin_breadcrumb_test.go</code> reads
+                  every breadcrumb of the shape{' '}
+                  <code>System &gt; Something</code> out of the templates, reads
+                  every <code>/system/</code> route out of the same sources, and
+                  fails when a template names a page the admin does not mount.
+                  It found the bug on its first run, against 40 mounted pages.
+                  Pointing a reader at a screen that does not exist is a
+                  documentation bug that compiles, which is why nothing caught
+                  it for three releases.
+                </p>
+
+                <h4>A tier for a permission</h4>
+
+                <p>
+                  Rate limiting had one answer for every caller: a floor, keyed
+                  on the client, applied before anybody is authenticated. That
+                  is the right shape for abuse, and the wrong shape for a
+                  product, because the customer who pays for volume is held to
+                  the same ceiling as an anonymous one.
+                </p>
+
+                <p>
+                  A rule can carry a <code>Grant</code> now. A caller holding
+                  that permission is counted in their own bucket, with their own
+                  budget, and a rule with a grant is more specific than one
+                  without, so the table reads as written. The grants come from{' '}
+                  <code>user_grants</code> on the request context, which session
+                  auth and API-key auth both already set, so the tier covers the
+                  API-key surface without a second implementation and without a
+                  database query.
+                </p>
+
+                <p>
+                  <code>Scope</code> decides what the bucket is keyed on:{' '}
+                  <code>ScopeClient</code> for per-caller, which is the default,
+                  or <code>ScopeOrg</code> to pool an organisation's whole team
+                  against one allowance. A scope of org without a grant is
+                  refused at boot, because a pooled bucket with no permission
+                  behind it is a limit nobody asked for.
+                </p>
+
+                <h4>What the unit tests could not see</h4>
+
+                <p>
+                  Twenty matcher tests passed on a feature that did not work.
+                  The floor middleware is mounted first and counts every
+                  request, so a caller holding a 600-per-minute tier was refused
+                  by the 60-per-minute floor on request 61 and never reached
+                  their own budget. Every test of the matcher was green, because
+                  the matcher was right.
+                </p>
+
+                <p>
+                  It took an end-to-end test driving real requests through both
+                  middlewares to see it, and the fix is that the tier gives the
+                  floor's count back:{' '}
+                  <code>Limiter.Release</code>, plus the floor recording the
+                  exact key it counted under so the tier releases that one. The
+                  first version of that fix recomputed the key instead, and
+                  released a bucket nobody had counted, because the floor runs
+                  before auth and keys on the IP while the tier keys on the
+                  user. A test asserting a number must count requests through
+                  the real stack, not through the function that decides them.
+                </p>
+              </div>
+            </div>
+
             {/* v3.624.1 */}
             <div className="mb-12" id="v3.624.1">
               <div className="flex items-center gap-3 mb-4">

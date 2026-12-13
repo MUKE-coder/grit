@@ -154,6 +154,68 @@ Retry-After: 7
           otherwise, which is all a guest has.
         </p>
 
+        <h2>A tier for a permission</h2>
+        <p>
+          A rule can narrow on a permission, which is how one endpoint gets two budgets. Two rules
+          on one label, and within a label a rule with a <code>Grant</code> is more specific than
+          one without, so a holder gets the larger budget and everybody else gets the floor:
+        </p>
+        <CodeBlock
+          language="go"
+          code={`{Label: "/api/v1/reports", Grant: "reports.export", MaxRequests: 600, Window: time.Minute},
+{Label: "/api/v1/reports", MaxRequests: 60, Window: time.Minute},`}
+        />
+        <p>
+          The grants come from whatever authenticated the caller, so an API key is tiered by its
+          own grants with nothing extra to configure, and in a multitenant project an
+          organisation role&apos;s permissions count too.
+        </p>
+        <p>
+          Nothing in the shipped table carries a <code>Grant</code>. Grit does not know your
+          permissions, and a default budget for an invented one either does nothing or breaks
+          somebody&apos;s integration, so the mechanism ships and the table does not use it. There
+          is a commented example in <code>internal/ratelimit/rules.go</code> to copy.
+        </p>
+
+        <h3>Counting per organisation</h3>
+        <p>
+          <code>Scope: ScopeOrg</code> counts against the active organisation instead of the
+          caller, which is the metering case: one customer cannot eat another&apos;s budget however
+          many seats they have.
+        </p>
+        <CodeBlock
+          language="go"
+          code={`{Label: "/api/v1/exports", Grant: "reports.export", Scope: ScopeOrg, MaxRequests: 100, Window: time.Hour},`}
+        />
+        <p>
+          It requires a <code>Grant</code>. The organisation is resolved by the same middleware as
+          the grants and not before, so an org-scoped rule without one could only be counted per
+          caller, and <code>Validate</code> refuses it at start-up rather than quietly doing that.
+        </p>
+
+        <h3>Why there are two middlewares</h3>
+        <p>
+          <code>RateLimit</code> is mounted on <code>v1</code>, before any route authenticates
+          anybody, and is the floor every caller meets. <code>RateLimitTier</code> is mounted after
+          authentication, where a permission has actually been resolved, and it is the only thing
+          that reads a <code>Grant</code>. So there is no tier without a verified identity: a
+          caller who sends a junk bearer token meets the floor and nothing else, which is the
+          property that makes it safe to set a tier above the floor.
+        </p>
+        <p>
+          The floor counts first, so it would otherwise refuse a holder of a 600-per-minute tier on
+          their sixty-first request, before the tier was ever consulted. When a tier takes
+          ownership of a request it gives the floor&apos;s count back, using the bucket key the
+          floor recorded rather than recomputing it: the floor keyed on the address because no user
+          was known yet, and recomputing after authentication produces a different bucket and
+          releases a count nobody took. A request that matches no tier is not counted twice.
+        </p>
+        <p>
+          The response headers report the tier when one applied, because that is the limit which
+          will actually stop the caller, plus <code>X-RateLimit-Tier</code> naming the permission
+          that earned it.
+        </p>
+
         <h2>This is a floor, not a ceiling</h2>
         <p>
           The counters are in process and per instance, so behind three replicas a caller gets
