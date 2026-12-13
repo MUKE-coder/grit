@@ -23,6 +23,23 @@ Also worth knowing:
 ---
 
 
+## v3.627.0 - December 13, 2026
+
+### An index you can ask a question
+
+The plugin index has existed since v3.560.0 and `grit plugin list` printed all of it, which stops being an answer the moment the list is longer than a screen. `grit plugin search <term>` searches the summary and the description as well as the name, across the built-in registry and the community index together.
+
+Searching more than the name is the whole point: somebody looking for a plugin searches for the job, not the product. `billing` finds `stripe` and `organization` finds `multitenant`, and neither term appears in the name that answers it. A term that matches nothing exits zero, because "there is no such plugin" is an answer rather than a failure, and a non-zero exit would make a shell script treat a successful search as a broken one.
+
+`grit plugin info` now answers the three things it was always supposed to: compatibility, the Grit version it was last tested against, and known issues. The design decision underneath is that a *built-in* plugin gets no stored "tested with" field. It is compiled from the same binary and its contract test runs in this repository's own suite, so the Grit it was last tested against is the one you are holding, and a field restating that is a field that can disagree with the truth.
+
+Community plugins are where compatibility is genuinely unknown, so `community.json` gained optional `tested_with`, `min_grit` and `known_issues`. An absent value is printed as unstated rather than skipped, which matters more than it sounds: a missing row reads as "no problems here", and that is a claim nobody made.
+
+Fixed in the same pass, and the more embarrassing half: `grit plugin info` looked only at the built-in registry, so every community plugin the CLI had listed two commands earlier answered `unknown plugin`. That reads as the index being wrong rather than the lookup being partial, on the index we ask people to submit to. There is a test now that every name this CLI prints is a name it can describe.
+
+Both close boxes in PHASES.md 7.3. Also in this release: AGENTS.md gained the red lines a template may not cross, derived from the contact-app review's own Critical and High findings with each line carrying its finding id, which closes the last open standards item in Phase 8.
+
+
 ## v3.626.0 - December 13, 2026
 
 ### Five things that are only wrong once you deploy

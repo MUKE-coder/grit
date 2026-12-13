@@ -27,6 +27,7 @@ func pluginCmd() *cobra.Command {
 
 	cmd.AddCommand(pluginNewCmd())
 	cmd.AddCommand(pluginListCmd())
+	cmd.AddCommand(pluginSearchCmd())
 	cmd.AddCommand(pluginSubmitCmd())
 	cmd.AddCommand(pluginInfoCmd())
 	cmd.AddCommand(pluginAddCmd())
@@ -198,6 +199,7 @@ func pluginListCmd() *cobra.Command {
 
 			printCommunityPlugins()
 
+			fmt.Println("  grit plugin search <term> find one by what it does")
 			fmt.Println("  grit plugin info <name>   details")
 			fmt.Println("  grit plugin add <name>    install")
 			fmt.Println("  grit plugin submit        list one of your own")
@@ -353,6 +355,14 @@ func pluginInfoCmd() *cobra.Command {
 			printLogo()
 			p, err := plugin.Get(args[0])
 			if err != nil {
+				// Not built in. It may still be a name this CLI prints, so look
+				// in the community index before refusing.
+				for _, c := range plugin.Community() {
+					if strings.EqualFold(c.Name, args[0]) {
+						printCommunityInfo(c)
+						return nil
+					}
+				}
 				return err
 			}
 
@@ -374,9 +384,150 @@ func pluginInfoCmd() *cobra.Command {
 				}
 				fmt.Println()
 			}
+
+			// Compatibility, which for a built-in is not a stored field. It
+			// ships inside this binary and its contract test runs in this
+			// repository's own suite, so the Grit it was last tested against is
+			// the Grit you are holding. Saying that is honest; a "tested with"
+			// column that somebody has to remember to bump is not.
+			fmt.Printf("  Compatibility:   %s\n", color.New(color.Faint).Sprintf(
+				"built in to grit v%s, and tested with it", version))
+			printKnownIssues(p.KnownIssues)
 			return nil
 		},
 	}
+}
+
+// printCommunityInfo is `grit plugin info` for a plugin this binary does not
+// contain. Without it the command answered "unknown plugin" for every name in
+// the index it prints two commands earlier, which reads as the index being
+// wrong rather than the lookup being partial.
+func printCommunityInfo(p plugin.CommunityPlugin) {
+	faint := color.New(color.Faint)
+
+	fmt.Printf("  %s  %s\n\n", color.CyanString(p.Name), faint.Sprintf("by %s", p.Author))
+	fmt.Printf("  %s\n\n", p.Summary)
+	fmt.Printf("  Repository:      %s\n", p.Repo)
+	if p.Added != "" {
+		fmt.Printf("  Listed:          %s\n", faint.Sprint(p.Added))
+	}
+	if len(p.Architectures) > 0 {
+		fmt.Printf("  Architectures:   %s\n", strings.Join(p.Architectures, ", "))
+	}
+
+	// The three things box 7.3 asks for, and the point of each is that an
+	// absent value is printed rather than skipped. A missing row reads as "no
+	// problems here"; "not stated" reads as what it is.
+	tested, minGrit := p.TestedWith, p.MinGrit
+	if tested == "" {
+		tested = faint.Sprint("not stated by the author")
+	}
+	if minGrit == "" {
+		minGrit = faint.Sprint("not stated")
+	}
+	fmt.Printf("  Tested with:     %s\n", tested)
+	fmt.Printf("  Needs at least:  %s\n", minGrit)
+	printKnownIssues(p.KnownIssues)
+
+	fmt.Println()
+	fmt.Println("  " + faint.Sprint("Written by somebody else and not audited by us. Read the"))
+	fmt.Println("  " + faint.Sprint("repository before installing: grit plugin add "+p.Repo))
+	fmt.Println()
+}
+
+// printKnownIssues prints the list, or says there are none on record, which is
+// not the same claim as there being none.
+func printKnownIssues(issues []string) {
+	faint := color.New(color.Faint)
+	if len(issues) == 0 {
+		fmt.Printf("  Known issues:    %s\n", faint.Sprint("none on record"))
+		return
+	}
+	fmt.Println("  Known issues:")
+	for _, issue := range issues {
+		fmt.Printf("    %s %s\n", color.YellowString("!"), issue)
+	}
+}
+
+// pluginSearchCmd is `grit plugin search`. The index has existed since
+// v3.560.0 and `grit plugin list` printed all of it, which stops being an
+// answer the moment the list is longer than a screen.
+//
+// It searches the summary and the description, not just the name, because
+// somebody looking for a plugin is searching for what it does. "calendar" is
+// the easy case; "booking" is the one that matters, and it only matches if the
+// description is in scope.
+func pluginSearchCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "search <term>",
+		Short: "Search plugins by name, summary or description",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			printLogo()
+			term := strings.ToLower(strings.Join(args, " "))
+			faint := color.New(color.Faint)
+
+			var builtIn []plugin.Plugin
+			for _, p := range plugin.All() {
+				if matchesTerm(term, p.Name, p.Summary, p.Description) {
+					builtIn = append(builtIn, p)
+				}
+			}
+			var community []plugin.CommunityPlugin
+			for _, c := range plugin.Community() {
+				if matchesTerm(term, c.Name, c.Summary, c.Author, c.Repo) {
+					community = append(community, c)
+				}
+			}
+
+			if len(builtIn) == 0 && len(community) == 0 {
+				fmt.Printf("  No plugin matches %s.\n\n", color.CyanString(term))
+				fmt.Println("  " + faint.Sprint("grit plugin list     everything that exists"))
+				fmt.Println("  " + faint.Sprint("grit plugin submit   list one of your own"))
+				fmt.Println()
+				// Not an error. Nothing went wrong: the answer is that there is
+				// no such plugin, and a non-zero exit would make a shell script
+				// treat a successful search as a failure.
+				return nil
+			}
+
+			if len(builtIn) > 0 {
+				fmt.Println("  Built in:")
+				fmt.Println()
+				for _, p := range builtIn {
+					fmt.Printf("  %-16s %s\n", color.CyanString(p.Name), faint.Sprintf("v%s", p.Version))
+					fmt.Printf("  %-16s %s\n", "", faint.Sprint(p.Summary))
+					fmt.Println()
+				}
+			}
+			if len(community) > 0 {
+				fmt.Println("  Community:")
+				fmt.Println("  " + faint.Sprint("written by other people, listed but not audited") + "\n")
+				for _, c := range community {
+					fmt.Printf("  %-16s %s\n", color.CyanString(c.Name), faint.Sprintf("by %s", c.Author))
+					fmt.Printf("  %-16s %s\n", "", faint.Sprint(c.Summary))
+					fmt.Println()
+				}
+			}
+
+			fmt.Printf("  %s\n", faint.Sprint("grit plugin info <name>   compatibility and known issues"))
+			fmt.Println()
+			return nil
+		},
+	}
+}
+
+// matchesTerm reports whether any field contains the term, compared in lower
+// case. Substring rather than word matching: "auth" should find
+// "authentication", and a plugin index is too small for ranking to earn its
+// complexity.
+func matchesTerm(term string, fields ...string) bool {
+	for _, f := range fields {
+		if strings.Contains(strings.ToLower(f), term) {
+			return true
+		}
+	}
+	return false
 }
 
 func pluginAddCmd() *cobra.Command {

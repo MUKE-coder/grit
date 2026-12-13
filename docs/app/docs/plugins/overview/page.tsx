@@ -77,6 +77,7 @@ export default function PluginsOverviewPage() {
           {/* CLI */}
           <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">The commands</h2>
           <CodeBlock language="bash" code={`grit plugin list                 # what's available
+grit plugin search billing       # find one by what it does, not its name
 grit plugin info impersonate     # what a plugin does before you run it
 grit plugin add impersonate      # install (refuses to run on a dirty git tree)
 grit plugin update impersonate   # take this CLI's version of the files it owns

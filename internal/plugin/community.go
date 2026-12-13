@@ -27,6 +27,21 @@ type CommunityPlugin struct {
 	Added string `json:"added"`
 	// Architectures it supports, empty meaning all of them.
 	Architectures []string `json:"architectures,omitempty"`
+
+	// TestedWith is the Grit version the author last verified this against,
+	// as a bare version like "3.626.0". Unset is not a failure: it means
+	// nobody has said, which is itself the useful answer, and `grit plugin
+	// info` prints it as unstated rather than implying it works.
+	TestedWith string `json:"tested_with,omitempty"`
+
+	// MinGrit is the oldest Grit the plugin's generated code compiles against.
+	MinGrit string `json:"min_grit,omitempty"`
+
+	// KnownIssues are the problems the author or the index maintainer has
+	// recorded. A plugin is not delisted for having them: an honest list is
+	// worth more than a clean one, because the alternative is a reader finding
+	// out after installing.
+	KnownIssues []string `json:"known_issues,omitempty"`
 }
 
 // SubmitURL opens a submission against the index.

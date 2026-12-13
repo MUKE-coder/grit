@@ -91,6 +91,82 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.627.0 */}
+            <div className="mb-12" id="v3.627.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.627.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 13, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>An index you can ask a question</h3>
+
+                <p>
+                  The plugin index has existed since v3.560.0 and{' '}
+                  <code>grit plugin list</code> printed all of it, which stops
+                  being an answer the moment the list is longer than a screen.{' '}
+                  <code>grit plugin search &lt;term&gt;</code> searches the
+                  summary and the description as well as the name, across the
+                  built-in registry and the community index together.
+                </p>
+
+                <p>
+                  Searching more than the name is the whole point: somebody
+                  looking for a plugin searches for the job, not the product.{' '}
+                  <code>billing</code> finds <code>stripe</code> and{' '}
+                  <code>organization</code> finds <code>multitenant</code>, and
+                  neither term appears in the name that answers it. A term that
+                  matches nothing exits zero, because &quot;there is no such
+                  plugin&quot; is an answer rather than a failure, and a non-zero
+                  exit would make a shell script treat a successful search as a
+                  broken one.
+                </p>
+
+                <p>
+                  <code>grit plugin info</code> now answers the three things it
+                  was always supposed to: compatibility, the Grit version it was
+                  last tested against, and known issues. The design decision
+                  underneath is that a <em>built-in</em> plugin gets no stored
+                  &quot;tested with&quot; field. It is compiled from the same
+                  binary and its contract test runs in this repository&apos;s own
+                  suite, so the Grit it was last tested against is the one you
+                  are holding, and a field restating that is a field that can
+                  disagree with the truth.
+                </p>
+
+                <p>
+                  Community plugins are where compatibility is genuinely unknown,
+                  so <code>community.json</code> gained optional{' '}
+                  <code>tested_with</code>, <code>min_grit</code> and{' '}
+                  <code>known_issues</code>. An absent value is printed as
+                  unstated rather than skipped, which matters more than it
+                  sounds: a missing row reads as &quot;no problems here&quot;,
+                  and that is a claim nobody made.
+                </p>
+
+                <p>
+                  Fixed in the same pass, and the more embarrassing half:{' '}
+                  <code>grit plugin info</code> looked only at the built-in
+                  registry, so every community plugin the CLI had listed two
+                  commands earlier answered <code>unknown plugin</code>. That
+                  reads as the index being wrong rather than the lookup being
+                  partial, on the index we ask people to submit to. There is a
+                  test now that every name this CLI prints is a name it can
+                  describe.
+                </p>
+
+                <p>
+                  Both close boxes in PHASES.md 7.3. Also in this release:
+                  AGENTS.md gained the red lines a template may not cross,
+                  derived from the contact-app review&apos;s own Critical and
+                  High findings with each line carrying its finding id, which
+                  closes the last open standards item in Phase 8.
+                </p>
+              </div>
+            </div>
+
             {/* v3.626.0 */}
             <div className="mb-12" id="v3.626.0">
               <div className="flex items-center gap-3 mb-4">

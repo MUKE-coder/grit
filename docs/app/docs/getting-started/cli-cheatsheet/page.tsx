@@ -958,8 +958,12 @@ export default function CLICheatsheetPage() {
                     desc="List available plugins"
                   />
                   <TerminalCard
+                    cmd="grit plugin search billing"
+                    desc="Search name, summary and description, built in and community"
+                  />
+                  <TerminalCard
                     cmd="grit plugin info multitenant"
-                    desc="Show what a plugin does before installing it"
+                    desc="What it does, what it was tested with, and any known issues"
                   />
                   <TerminalCard
                     cmd="grit plugin add multitenant"

@@ -144,6 +144,7 @@ export default function CLICommandsPage() {
                     <div>
                       <span className="text-muted-foreground/40"># See what&apos;s available and what you have</span>
                       <div><span className="text-accent/50 select-none">$ </span><span className="text-foreground/80">grit plugin list</span></div>
+                      <div><span className="text-accent/50 select-none">$ </span><span className="text-foreground/80">grit plugin search billing</span></div>
                       <div><span className="text-accent/50 select-none">$ </span><span className="text-foreground/80">grit plugin info multitenant</span></div>
                     </div>
                     <div>

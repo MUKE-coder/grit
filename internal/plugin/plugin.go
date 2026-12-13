@@ -112,9 +112,22 @@ type Plugin struct {
 	// comes from. A key already in the file is left alone.
 	EnvVars []EnvVar
 
-	// NextSteps are printed after a successful install — migrations to run,
+	// NextSteps are printed after a successful install: migrations to run,
 	// env vars to set, and so on.
 	NextSteps []string
+
+	// KnownIssues are the things that are wrong with this plugin today, shown
+	// by `grit plugin info` before somebody installs it rather than discovered
+	// afterwards.
+	//
+	// There is no compatibility or last-tested field beside it, deliberately. A
+	// built-in plugin is compiled from this same binary and its contract test
+	// runs in this repository's suite, so the Grit version it was last tested
+	// against IS the version you are running, and a field restating that is a
+	// field that can disagree with the truth. Community plugins are the case
+	// where compatibility is genuinely unknown, and they carry their own fields
+	// in community.json.
+	KnownIssues []string
 }
 
 // registry holds the plugins built into the CLI.
