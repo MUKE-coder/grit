@@ -452,7 +452,7 @@ export const docsMetadata: Record<string, DocPage> = {
   '/docs/desktop/auto-update': {
     title: 'Desktop Auto-Update + Installers: Binary Swap, NSIS Full + Slim',
     description:
-      "Every grit new-desktop project ships with an in-app Wails-bound auto-updater (binary-swap on Windows, POSIX inode swap on Linux/macOS), two Windows installers (full ~150 MB with bundled WebView2 runtime, slim ~22 MB with online bootstrapper), and a one-shot release script that builds and publishes both to a GitHub release. Adapted from JB's production walkthrough.",
+      "Every grit new-desktop project ships with an in-app Wails-bound auto-updater (binary-swap on Windows, POSIX inode swap on Linux/macOS), two Windows installers (full ~150 MB with bundled WebView2 runtime, slim ~22 MB with online bootstrapper), and a one-shot release script that builds, signs and publishes both to a GitHub release. Every artifact carries an Ed25519 signature over a statement naming the app, the kind of file, the platform, the version and the digest, and the app refuses an update whose signature does not verify. Adapted from JB's production walkthrough.",
   },
 
   // AI Integration — wizard that generates the starter prompt for a chosen kit

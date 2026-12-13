@@ -91,6 +91,97 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.629.0 */}
+            <div className="mb-12" id="v3.629.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.629.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 13, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A desktop app that refuses an update it cannot verify</h3>
+
+                <p>
+                  The in-app updater downloaded an executable over HTTPS and ran
+                  it. There was no signature, no checksum, and no verification of
+                  any kind: whoever could answer for the update feed could hand
+                  every installed copy of the app a program of their choosing.
+                  The feed is two environment variables, so that was a
+                  configuration switch, not an attack.
+                </p>
+
+                <p>
+                  Every release artifact is now published beside an Ed25519
+                  signature, as <code>&lt;asset&gt;.sig</code>, and the app
+                  checks it before the download is moved anywhere it could be
+                  executed. A failure deletes the partial file and tells the user
+                  the update was refused.
+                </p>
+
+                <CodeBlock
+                  language="bash"
+                  code={`grit desktop keygen          # once per app: public key into the repo, private key printed once
+grit desktop sign <file> --app Ledger --kind binary --target windows-amd64 --version 1.4.0`}
+                />
+
+                <p>
+                  <strong>The signature covers a statement, not the bytes.</strong>{' '}
+                  Signing a digest alone says somebody with the key once signed
+                  this file, and stays true forever. A feed could then serve,
+                  signed with the real key, the artifact of an older version, of
+                  another platform, of another app sharing the key, or an
+                  installer where the app expects a raw binary. The signed
+                  statement names the app, the kind of file, the target, the
+                  version and the digest together, and the app rebuilds its own
+                  copy of it from what it already knows about itself rather than
+                  from anything the server said. A mismatch on any line is a
+                  different statement, so it does not verify.
+                </p>
+
+                <p>
+                  One definition in <code>internal/updatesign</code> produces
+                  both the CLI that signs and the source emitted into the
+                  project that verifies. They are compiled at different times by
+                  different people and nothing else links them, so a test on
+                  either alone passes while the pair is broken.
+                </p>
+
+                <p>
+                  <strong>Publishing the signatures broke the asset picker,</strong>{' '}
+                  which is the part worth reading. The Windows matcher is a
+                  substring test on <code>.exe</code>, and{' '}
+                  <code>Ledger-v1.4.0.exe.sig</code> contains <code>.exe</code>.
+                  Nothing but the order GitHub happens to return assets in kept
+                  the updater from downloading a 90-byte signature file and
+                  running it as the application. Sidecars are skipped in both
+                  passes now.
+                </p>
+
+                <p>
+                  Two repairs found on the way, in the shape that has the
+                  updater. The standalone desktop scaffold did not compile at
+                  all: <code>internal/api/uploads.go</code> called{' '}
+                  <code>respond.Fail</code> while neither importing nor shipping
+                  that package, five times. And <code>frontend/dist/</code> was
+                  never written, which the monorepo shape has had all along.
+                </p>
+
+                <p>
+                  <strong>
+                    <code>grit new myapp</code> no longer hangs where nobody is
+                    watching.
+                  </strong>{' '}
+                  The architecture wizard ran whenever no shape flag answered the
+                  question, without checking whether anybody was there to answer
+                  it, so a script, a Dockerfile or a CI step printed a menu into
+                  a log and waited for a keypress until the job timed out. It
+                  takes the recommended stack and says so.
+                </p>
+              </div>
+            </div>
+
             {/* v3.628.0 */}
             <div className="mb-12" id="v3.628.0">
               <div className="flex items-center gap-3 mb-4">

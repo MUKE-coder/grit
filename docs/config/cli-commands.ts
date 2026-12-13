@@ -194,6 +194,94 @@ export const CLI_COMMANDS: CliCommand[] = [
     keywords: ['wails', 'native', 'electron alternative'],
   },
   {
+    id: 'desktop-keygen',
+    name: 'grit desktop keygen',
+    category: 'Ship',
+    summary: 'Create the update signing key a desktop app verifies its updates against.',
+    example: 'grit desktop keygen',
+    output: [
+      '  Update signing key created.',
+      '',
+      '  Public key written to update_signature.go. Commit it.',
+      '',
+      '  Private key (shown once, never written to disk):',
+      '',
+      '    MC4CAQAwBQYDK2VwBCIEIG...',
+      '',
+      '  Put it somewhere only the release has:',
+      '',
+      '    gh secret set UPDATE_SIGNING_KEY',
+    ],
+    purpose:
+      'A desktop app downloads an executable and runs it, so it refuses an update whose signature does not verify against the key compiled into it. This creates that pair: the public half goes into the repository, the private half into a secret store.',
+    useCases: [
+      'Once per desktop app, before the first release.',
+      'Checking whether an app already has a key, since it refuses to overwrite one.',
+    ],
+    files: [
+      {
+        path: 'update_signature.go',
+        status: 'modified',
+        note: 'UpdatePublicKey, read by the updater before it installs anything',
+      },
+    ],
+    flags: [
+      {
+        flag: '--force',
+        desc: 'Replace a key that already exists. Every installed copy verifies against the key it shipped with, so this stops auto-update for everyone on an older build.',
+      },
+    ],
+    notes: [
+      'The private key is printed once and never written to disk. Losing it means every future release has to be signed with a new key, which older installs will not trust.',
+      'An app with no key tells the user an update is available and then refuses to install it, naming this command. That is deliberate: better than installing whatever the feed served.',
+    ],
+    docs: [
+      { label: 'Signed updates', href: '/docs/desktop/auto-update#signed-updates' },
+    ],
+    keywords: ['ed25519', 'signing', 'update key', 'sign', 'auto-update', 'desktop'],
+  },
+  {
+    id: 'desktop-sign',
+    name: 'grit desktop sign',
+    category: 'Ship',
+    summary: 'Sign a release artifact so the in-app updater will accept it.',
+    example: 'grit desktop sign build/bin/Ledger-v1.4.0.exe --app Ledger --kind binary --target windows-amd64 --version 1.4.0',
+    output: [
+      '  sha256  9f2b1c4e7a...',
+      '',
+      '  Signed as: app Ledger, kind binary, target windows-amd64, version 1.4.0',
+      '',
+      '  ✓ build/bin/Ledger-v1.4.0.exe.sig',
+      '',
+      '  Signed with public key: CQd6hr97Vr7zQgSWpV+/C9OygjdNhdTbpyUUS3NouOo=',
+      '  It must match UpdatePublicKey in update_signature.go.',
+    ],
+    purpose:
+      'Signs a statement naming the app, the kind of file, the platform, the version and the digest, rather than the digest alone. A signature over the bytes alone stays true forever, so a feed could serve an older version, another platform, or an installer where the app expects the raw binary, all signed with the real key.',
+    useCases: [
+      'Called for you by scripts/release-desktop.sh for every asset it publishes.',
+      'Signing a one-off build by hand, or re-signing an asset published before the key existed.',
+    ],
+    files: [
+      { path: '<artifact>.sig', status: 'created', note: 'uploaded beside the artifact' },
+    ],
+    flags: [
+      { flag: '--app', desc: 'Application name, as AppName in version.go.' },
+      { flag: '--kind', desc: 'binary, installer or archive. The updater asks for the shape it can actually install.' },
+      { flag: '--target', desc: 'Platform, as windows-amd64 or darwin-arm64.' },
+      { flag: '--version', desc: 'Version this artifact installs, without the leading v.' },
+    ],
+    notes: [
+      'The private key is read from UPDATE_SIGNING_KEY and there is deliberately no flag for it: a flag lands in shell history, in the process list, and in any CI log that echoes its commands.',
+      'The signature file goes up to the release beside its artifact. The updater fetches <asset>.sig from the same release and refuses the download if it is missing.',
+    ],
+    docs: [
+      { label: 'Signed updates', href: '/docs/desktop/auto-update#signed-updates' },
+      { label: 'Cutting a release', href: '/docs/desktop/auto-update#release-pipeline' },
+    ],
+    keywords: ['ed25519', 'signature', 'release', 'sig', 'auto-update', 'desktop', 'verify'],
+  },
+  {
     id: 'init',
     name: 'grit init',
     category: 'Scaffold',

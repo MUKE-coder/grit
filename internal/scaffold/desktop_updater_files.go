@@ -7,12 +7,13 @@ import (
 )
 
 // writeDesktopUpdaterFiles drops the in-app auto-updater into the desktop
-// scaffold: the Go binary-swap updater bound to Wails, the version helper
-// the release script bumps, and the frontend modal + banner + hook that
-// drive the UI.
+// scaffold: the Go binary-swap updater bound to Wails, the signature check it
+// refuses an unsigned update with, the version helper the release script
+// bumps, and the frontend modal + banner + hook that drive the UI.
 func writeDesktopUpdaterFiles(root string, opts DesktopOptions) error {
 	files := map[string]string{
 		filepath.Join(root, "updater.go"):                                         desktopUpdaterGo(opts),
+		filepath.Join(root, "update_signature.go"):                                desktopUpdateSignatureGo(opts),
 		filepath.Join(root, "version.go"):                                         desktopVersionGo(opts),
 		filepath.Join(root, "frontend", "src", "lib", "version.ts"):               desktopFrontendVersionTS(opts),
 		filepath.Join(root, "frontend", "src", "hooks", "use-update-checker.ts"):  desktopUseUpdateCheckerTS(opts),
@@ -35,6 +36,7 @@ func desktopUpdaterGo(opts DesktopOptions) string {
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -215,6 +217,10 @@ func (u *Updater) CheckForUpdates() (*UpdateRelease, error) {
 //	<AppName>-Setup-Slim-v<version>.exe          (Windows slim — online bootstrapper)
 //	<AppName>-darwin-<arch>-v<version>.tar.gz    (macOS)
 //	<AppName>-linux-<arch>-v<version>.tar.gz     (Linux)
+//
+// Every asset is published beside its signature, as <asset>.sig, so the match
+// has to exclude those: "MyApp-v1.2.3.exe.sig" contains ".exe", and picking it
+// would download a 90-byte signature and try to run it as the application.
 func pickAsset(assets []struct {
 	Name string ` + "`json:\"name\"`" + `
 	URL  string ` + "`json:\"browser_download_url\"`" + `
@@ -228,6 +234,9 @@ func pickAsset(assets []struct {
 	// Pass 1: prefer non-installer assets (raw binary the swap needs).
 	for _, a := range assets {
 		lower := strings.ToLower(a.Name)
+		if strings.HasSuffix(lower, ".sig") {
+			continue
+		}
 		if strings.Contains(lower, "setup") || strings.Contains(lower, "installer") {
 			continue
 		}
@@ -239,6 +248,9 @@ func pickAsset(assets []struct {
 	}
 	// Pass 2: any matching asset (legacy projects without naming convention).
 	for _, a := range assets {
+		if strings.HasSuffix(strings.ToLower(a.Name), ".sig") {
+			continue
+		}
 		for _, m := range matchers {
 			if strings.Contains(strings.ToLower(a.Name), strings.ToLower(m)) {
 				return a.URL
@@ -329,8 +341,10 @@ func (u *Updater) downloadWorker(ctx context.Context, url, version string) {
 	}
 
 	ext := ".exe"
+	kind := "binary"
 	if runtime.GOOS != "windows" {
 		ext = ".tar.gz"
+		kind = "archive"
 	}
 	tmpDir := os.TempDir()
 	partial := filepath.Join(tmpDir, fmt.Sprintf("%s-v%s%s.partial", AppName, version, ext))
@@ -338,6 +352,37 @@ func (u *Updater) downloadWorker(ctx context.Context, url, version string) {
 
 	_ = os.Remove(partial)
 	_ = os.Remove(final)
+
+	// What this download has to turn out to be, decided here from what the
+	// app knows about itself rather than from anything the server said. The
+	// server cannot talk the app into accepting another version, another
+	// platform or an installer in place of a binary, because none of those
+	// four values comes from the response.
+	want := UpdateFile{
+		App:     AppName,
+		Kind:    kind,
+		Target:  UpdateTarget(runtime.GOOS, runtime.GOARCH),
+		Version: strings.TrimPrefix(version, "v"),
+	}
+
+	// The key first, because it is the cheapest check and the one whose
+	// failure is a setup mistake rather than an attack. Downloading 200 MB
+	// before discovering the app cannot check it wastes the user's bandwidth
+	// to tell the developer something that was knowable at once.
+	key, err := ParseUpdatePublicKey(UpdatePublicKey)
+	if err != nil {
+		fail(err)
+		return
+	}
+
+	// Then the signature, which is a few hundred bytes beside an artifact
+	// that is not. A release published without one fails in a second here
+	// instead of after the whole download.
+	signature, err := fetchUpdateSignature(ctx, url+".sig")
+	if err != nil {
+		fail(err)
+		return
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -366,7 +411,11 @@ func (u *Updater) downloadWorker(ctx context.Context, url, version string) {
 		return
 	}
 	prog := &progressWriter{u: u}
-	if _, err := io.Copy(out, io.TeeReader(resp.Body, prog)); err != nil {
+	// Hashed as it streams, so the bytes are digested exactly once and the
+	// file is never read back to check it. Reading it back would also leave a
+	// window between the check and the swap in which the file could change.
+	sum := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(out, sum), io.TeeReader(resp.Body, prog)); err != nil {
 		out.Close()
 		_ = os.Remove(partial)
 		if ctx.Err() != nil {
@@ -382,6 +431,18 @@ func (u *Updater) downloadWorker(ctx context.Context, url, version string) {
 		fail(err)
 		return
 	}
+
+	// Verified while the file is still called .partial, and deleted rather
+	// than left behind on failure. InstallAndRestart runs whatever is at
+	// u.target, so an unverified file must never reach the name that becomes
+	// u.target, and must not be sitting in the temp directory afterwards for
+	// a later run to find.
+	if err := VerifyUpdateFile(key, want, sum.Sum(nil), signature); err != nil {
+		_ = os.Remove(partial)
+		fail(err)
+		return
+	}
+
 	if err := os.Rename(partial, final); err != nil {
 		fail(err)
 		return
@@ -394,6 +455,42 @@ func (u *Updater) downloadWorker(ctx context.Context, url, version string) {
 	if u.ctx != nil {
 		wailsRuntime.EventsEmit(u.ctx, "updater:downloaded", final)
 	}
+}
+
+// fetchUpdateSignature reads the detached signature published beside an
+// artifact, as <artifact>.sig.
+//
+// A sibling file rather than a manifest, because the updater already finds the
+// artifact by name in the release's asset list and this needs no second
+// format to publish, parse or version.
+func fetchUpdateSignature(ctx context.Context, url string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", AppName+"-updater")
+	// A real timeout, unlike the artifact download: this is a few hundred
+	// bytes, so a request still open after thirty seconds is not slow, it is
+	// not coming.
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("fetching the update signature: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", errors.New("this release has no signature published beside it, so it was not installed: the release pipeline needs UPDATE_SIGNING_KEY set")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("fetching the update signature: HTTP %d", resp.StatusCode)
+	}
+	// Capped. A signature is 88 base64 characters and the only reason this
+	// URL would answer with megabytes is that it is not a signature.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return "", fmt.Errorf("reading the update signature: %w", err)
+	}
+	return strings.TrimSpace(string(body)), nil
 }
 
 type progressWriter struct{ u *Updater }

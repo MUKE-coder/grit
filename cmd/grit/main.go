@@ -37,7 +37,7 @@ import (
 	"github.com/MUKE-coder/grit/v3/internal/ui"
 )
 
-var version = "3.628.0"
+var version = "3.629.0"
 
 // usageError marks the errors where showing usage is the helpful thing: an
 // unknown flag, a missing argument. Everything else is a runtime failure, and
@@ -106,6 +106,7 @@ func rootCommand() *cobra.Command {
 	rootCmd.AddCommand(versionsCmd())
 	rootCmd.AddCommand(skillsCmd())
 	rootCmd.AddCommand(newDesktopCmd())
+	rootCmd.AddCommand(desktopCmd())
 	rootCmd.AddCommand(ownCmd())
 	rootCmd.AddCommand(initCmd())
 	rootCmd.AddCommand(generateCmd())
@@ -341,7 +342,25 @@ func newCmd() *cobra.Command {
 				}
 			}
 
-			if !anyFlagSet {
+			// The wizard runs when no shape flag answered the question, and
+			// only when somebody is there to answer it. Without the second
+			// half, `grit new myapp` in a script, a Dockerfile or a CI step
+			// printed a menu into a log and waited for a keypress until the
+			// job timed out. The flag that gives the same shape without a
+			// question is --triple, and the default is the same one Enter
+			// takes, so saying which shape was assumed is the whole of what
+			// the reader needs (the shape of grit#316, in the command that
+			// starts every project).
+			switch {
+			case anyFlagSet:
+			case !interactiveTerminal():
+				fmt.Println(ui.Note(
+					"No terminal to ask on, so taking the recommended stack: "+
+						prompt.Recommended.Architecture+" + "+prompt.Recommended.Frontend+".",
+					"Pass --triple, --double, --single, --api or --mobile to choose.",
+				))
+				fmt.Println()
+			default:
 				printLogo()
 				// One line before the first question, because a newcomer
 				// facing six architectures has no basis for choosing and the

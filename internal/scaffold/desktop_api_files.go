@@ -286,6 +286,24 @@ var allowedMIME = map[string]bool{
 	"image/webp": true,
 }
 
+// failUpload writes Grit's error envelope.
+//
+// The desktop app has no internal/respond package: it serves one handler over
+// a loopback listener, and the API's code registry exists to keep dozens of
+// endpoints and a documentation page in step, which is not a problem this has.
+// So the envelope is written here, with the code strings and statuses the API
+// maps these four to, and the two surfaces still answer alike.
+//
+// Until v3.629.0 these five lines called respond.Fail, which is how the API
+// does it, and nothing in this project declared or imported respond. The
+// scaffold emitted a project that did not compile: five times
+// "undefined: respond" on a fresh grit new --desktop, before anybody had
+// touched a line. Keep the envelope and this file's success paths in the same
+// style, so the next person copying a handler across notices the difference.
+func failUpload(c *gin.Context, status int, code, message string) {
+	c.JSON(status, gin.H{"error": gin.H{"code": code, "message": message}})
+}
+
 // CreateUpload accepts multipart/form-data (field "file"), writes it to the
 // app-data dir and returns the FileRef to store on your model.
 //
@@ -293,13 +311,13 @@ var allowedMIME = map[string]bool{
 func (s *Server) CreateUpload(c *gin.Context) {
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
-		respond.Fail(c, respond.CodeInvalidFile, "No file provided")
+		failUpload(c, http.StatusBadRequest, "INVALID_FILE", "No file provided")
 		return
 	}
 	defer file.Close()
 
 	if header.Size > maxUploadSize {
-		respond.Fail(c, respond.CodeFileTooLarge, "File exceeds the 50MB limit")
+		failUpload(c, http.StatusBadRequest, "FILE_TOO_LARGE", "File exceeds the 50MB limit")
 		return
 	}
 
@@ -309,18 +327,18 @@ func (s *Server) CreateUpload(c *gin.Context) {
 	sniff := make([]byte, 512)
 	n, _ := io.ReadFull(file, sniff)
 	if _, serr := file.Seek(0, io.SeekStart); serr != nil {
-		respond.Fail(c, respond.CodeUploadFailed, "Could not read the uploaded file")
+		failUpload(c, http.StatusInternalServerError, "UPLOAD_FAILED", "Could not read the uploaded file")
 		return
 	}
 	mime := strings.SplitN(http.DetectContentType(sniff[:n]), ";", 2)[0]
 	if !allowedMIME[mime] {
-		respond.Fail(c, respond.CodeInvalidFileType, "Only JPEG, PNG, GIF and WebP images are allowed")
+		failUpload(c, http.StatusBadRequest, "INVALID_FILE_TYPE", "Only JPEG, PNG, GIF and WebP images are allowed")
 		return
 	}
 
 	ref, err := s.Storage.Save(file, header)
 	if err != nil {
-		respond.Fail(c, respond.CodeUploadFailed, "Failed to store the file")
+		failUpload(c, http.StatusInternalServerError, "UPLOAD_FAILED", "Failed to store the file")
 		return
 	}
 

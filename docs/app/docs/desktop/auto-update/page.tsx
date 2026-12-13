@@ -301,7 +301,120 @@ UPDATER_PROXY_URL=https://my-api.com/api/desktop`}
                 in-app auto-updater can swap the binary without UAC.
               </p>
 
-              {/* ─── Section 4: Release pipeline ───────────────── */}
+              {/* ─── Section 4: Signed updates ─────────────── */}
+              <h2 id="signed-updates">Signed updates</h2>
+              <p>
+                The updater downloads an executable and runs it. That is the
+                whole of the threat model: anybody who can answer for your
+                update feed, or for the network between it and your user, can
+                hand every installed copy of your app a program of their
+                choosing. So the app refuses an update it cannot verify.
+              </p>
+              <p>
+                Each release artifact is published beside an Ed25519 signature,
+                as <code>&lt;asset&gt;.sig</code>. Before the downloaded file is
+                moved anywhere it could be executed, the app rebuilds the signed
+                statement from what it already knows about itself and checks the
+                signature against the public key compiled into the binary. If it
+                does not verify, the partial download is deleted and the user is
+                told the update was refused.
+              </p>
+
+              <h3 id="signed-statement">What the signature covers</h3>
+              <p>
+                Not the bytes alone. A signature over just the digest says that
+                somebody with the key once signed <em>this file</em>, and stays
+                true forever: a feed could serve, signed with your own key, the
+                artifact of an older version, of another platform, of another
+                app that shares the key, or an installer where the app expects
+                the raw binary. The signature covers a statement naming all of
+                it:
+              </p>
+
+              <CodeBlock
+                language="text"
+                code={`grit-update-1
+app Ledger
+kind binary
+target windows-amd64
+version 1.4.0
+sha256 9f2b1c...`}
+              />
+
+              <p>
+                The app builds its own copy of that statement from{' '}
+                <code>AppName</code>, its running platform and the version it is
+                being offered, and never from anything the server said. A
+                mismatch in any line is a different statement, so the signature
+                does not verify and the update is refused.
+              </p>
+
+              <h3 id="update-keygen">Creating the key</h3>
+              <p>Once per app, before the first release:</p>
+
+              <CodeBlock terminal code={`grit desktop keygen`} />
+
+              <p>
+                That writes the public key into{' '}
+                <code>update_signature.go</code>, which belongs in the
+                repository, and prints the private key once. The private key is
+                never written to disk by the tool: put it straight into a secret
+                store.
+              </p>
+
+              <CodeBlock
+                terminal
+                code={`gh secret set UPDATE_SIGNING_KEY   # paste when prompted`}
+              />
+
+              <Callout tone="warning">
+                <strong>The key cannot be rotated cheaply.</strong> Every
+                installed copy verifies against the key that was compiled into
+                it, so a new key is only trusted by versions shipped after the
+                change. Users on older builds stop receiving updates and have to
+                install the next version by hand.{' '}
+                <code>grit desktop keygen</code> refuses to overwrite an
+                existing key without <code>--force</code> for that reason.
+              </Callout>
+
+              <h3 id="signing-a-release">Signing a release</h3>
+              <p>
+                <code>scripts/release-desktop.sh</code> signs every asset it
+                publishes, so there is normally nothing to do by hand. It reads
+                the key from <code>UPDATE_SIGNING_KEY</code> and checks for it
+                before the build starts, rather than after a ten-minute build
+                and a pushed tag. To sign something yourself:
+              </p>
+
+              <CodeBlock
+                terminal
+                code={`export UPDATE_SIGNING_KEY=...
+
+grit desktop sign build/bin/Ledger-v1.4.0.exe \
+    --app Ledger \
+    --kind binary \
+    --target windows-amd64 \
+    --version 1.4.0`}
+              />
+
+              <p>
+                That writes <code>Ledger-v1.4.0.exe.sig</code> beside the file
+                and prints the public key the signature belongs to, so you can
+                compare it with the one in <code>update_signature.go</code>. The
+                key is read from the environment and there is deliberately no
+                flag for it: a flag lands in shell history, in the process list,
+                and in any CI log that echoes its commands.
+              </p>
+
+              <Callout tone="info">
+                <strong>An app with no key refuses every update.</strong> That
+                is the intended default: a project that has not run{' '}
+                <code>keygen</code> yet will tell the user an update is
+                available and then refuse to install it, naming the command.
+                Better than installing whatever the feed served.
+              </Callout>
+
+              {/* ─── Section 5: Release pipeline ───────────────── */}
               <h2 id="release-pipeline">Cutting a release</h2>
               <p>
                 <code>scripts/release-desktop.sh</code> is the only command you
@@ -321,8 +434,9 @@ UPDATER_PROXY_URL=https://my-api.com/api/desktop`}
                 <li>Downloads + caches the offline WebView2 runtime (~125 MB, first time only)</li>
                 <li>Runs <code>wails build -nsis -platform windows/amd64 -trimpath -ldflags &apos;-s -w&apos;</code></li>
                 <li>Runs <code>makensis</code> on <code>project-slim.nsi</code> with the same raw binary</li>
+                <li>Signs each asset with <code>grit desktop sign</code>, writing <code>&lt;asset&gt;.sig</code> beside it</li>
                 <li>Tags <code>v1.2.3</code>, pushes the tag</li>
-                <li><code>gh release create</code> uploads three assets: raw .exe (auto-updater uses this), full installer, slim installer</li>
+                <li><code>gh release create</code> uploads three assets and their three signatures: raw .exe (auto-updater uses this), full installer, slim installer</li>
               </ol>
 
               <Callout tone="warning">
@@ -331,10 +445,16 @@ UPDATER_PROXY_URL=https://my-api.com/api/desktop`}
                 (NSIS), <code>gh</code> (GitHub CLI), and{' '}
                 <code>powershell.exe</code> on PATH (Git Bash on Windows gives
                 you all of these except NSIS — install with{' '}
-                <code>winget install NSIS.NSIS</code>).
+                <code>winget install NSIS.NSIS</code>), plus{' '}
+                <code>grit</code> itself and{' '}
+                <code>UPDATE_SIGNING_KEY</code> in the environment. See{' '}
+                <Link href="#signed-updates" className="text-accent hover:underline">
+                  signed updates
+                </Link>
+                .
               </Callout>
 
-              {/* ─── Section 5: Frontend wiring ─────────────────── */}
+              {/* ─── Section 6: Frontend wiring ─────────────────── */}
               <h2 id="frontend">Frontend wiring (auto-mounted)</h2>
               <p>
                 The scaffold mounts <code>&lt;UpdateBanner /&gt;</code> in your
@@ -371,7 +491,7 @@ export function SettingsPage() {
 }`}
               />
 
-              {/* ─── Section 6: Code signing ───────────────────── */}
+              {/* ─── Section 7: Code signing ───────────────────── */}
               <h2 id="code-signing">Code signing (optional but recommended)</h2>
               <p>
                 An unsigned .exe shows the Windows SmartScreen warning the first

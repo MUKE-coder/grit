@@ -233,11 +233,23 @@ func writeDesktopClientFiles(root string, opts Options) error {
 // somebody who ran the Go binary directly without building the frontend. It
 // says so rather than showing an empty window.
 func desktopClientDistPlaceholder(opts Options) string {
+	return distPlaceholderHTML(opts.ProjectName, "apps/desktop")
+}
+
+// distPlaceholderHTML is what frontend/dist/index.html says before anybody has
+// built the frontend.
+//
+// Shared by both desktop shapes, and parameterised by buildFrom because they
+// are built from different directories: the monorepo app from apps/desktop and
+// a standalone one from its own root. A page telling somebody to cd into a
+// directory their project does not have is the kind of wrong that costs ten
+// minutes and reads as the framework not knowing what it generated.
+func distPlaceholderHTML(projectName, buildFrom string) string {
 	return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>` + opts.ProjectName + `</title>
+    <title>` + projectName + `</title>
     <style>
       body {
         margin: 0;
@@ -259,7 +271,7 @@ func desktopClientDistPlaceholder(opts Options) string {
       <p>
         This page is a placeholder so that <code>go build</code> has something
         to embed. Run <code>wails dev</code> or <code>wails build</code> from
-        <code>apps/desktop</code> and it will be replaced by the real app.
+        <code>` + buildFrom + `</code> and it will be replaced by the real app.
       </p>
     </div>
   </body>

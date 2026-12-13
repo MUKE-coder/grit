@@ -360,11 +360,12 @@ func desktopReleaseScript(opts DesktopOptions) string {
 #     4. Downloads + caches the offline WebView2 runtime
 #     5. Runs 'wails build -nsis' (produces raw .exe + full installer)
 #     6. Runs makensis on project-slim.nsi (produces slim installer)
-#     7. Tags vX.Y.Z, pushes the tag
-#     8. 'gh release create' uploads all four assets
+#     7. Signs every asset with 'grit desktop sign'
+#     8. Tags vX.Y.Z, pushes the tag
+#     9. 'gh release create' uploads every asset and its .sig
 #
 # Expects to be run from project root.
-# Requires: bash, jq, wails, makensis, gh, powershell (Windows).
+# Requires: bash, jq, wails, makensis, gh, grit, powershell (Windows).
 
 set -euo pipefail
 
@@ -378,6 +379,24 @@ PROJECT="<PROJECT>"
 TAG="v${VERSION}"
 
 echo ">> Releasing ${PROJECT} ${TAG}"
+
+# ─── 0. The signing key, before anything expensive ───────────────────
+# The in-app updater refuses a download whose signature does not verify, so a
+# release with no signatures is a release nobody can auto-update to. Checked
+# here rather than at the signing step: learning it after a ten-minute build
+# and a pushed tag is the expensive way to learn it.
+if [ -z "${UPDATE_SIGNING_KEY:-}" ]; then
+    echo "!! UPDATE_SIGNING_KEY is not set."
+    echo "   It is the private key 'grit desktop keygen' printed once. Keep it in a"
+    echo "   secret store, never in the repo, and export it for this shell:"
+    echo "       export UPDATE_SIGNING_KEY=<the key>"
+    echo "   In CI: gh secret set UPDATE_SIGNING_KEY"
+    exit 1
+fi
+if ! command -v grit >/dev/null 2>&1; then
+    echo "!! grit is not on PATH. Every asset is signed with 'grit desktop sign'."
+    exit 1
+fi
 
 # ─── 1. Bump wails.json ──────────────────────────────────────────────
 echo ">> Bumping wails.json productVersion + outputfilename"
@@ -453,7 +472,26 @@ makensis \
     "-DARG_OUT_FILE=$(pwd)/${SLIM_TARGET}" \
     "${INSTDIR}/project-slim.nsi"
 
-# ─── 7. Tag + push ───────────────────────────────────────────────────
+# ─── 7. Sign every asset ─────────────────────────────────────────────
+# A signature covers the app, the kind of file, the target platform, the version
+# and the SHA-256 together, not the bytes alone. That is what stops a feed from
+# serving one legitimately signed asset in place of another: an older version,
+# another platform, another app sharing the key, or the installer offered as
+# the binary. The updater rebuilds the same statement from what the app already
+# knows about itself and refuses anything that does not match.
+echo ">> Signing assets"
+sign_asset() {
+    grit desktop sign "$1" \
+        --app "${PROJECT}" \
+        --kind "$2" \
+        --target windows-amd64 \
+        --version "${VERSION}"
+}
+sign_asset "${RAW_EXE}" binary
+sign_asset "${TARGET_FULL}" installer
+sign_asset "${SLIM_TARGET}" installer
+
+# ─── 8. Tag + push ───────────────────────────────────────────────────
 echo ">> git tag ${TAG}"
 git add wails.json version.go
 git commit -m "chore: release ${TAG}" || echo "nothing to commit"
@@ -461,16 +499,18 @@ git tag -a "${TAG}" -m "Release ${TAG}"
 git push origin main
 git push origin "${TAG}"
 
-# ─── 8. GitHub release ───────────────────────────────────────────────
+# ─── 9. GitHub release ───────────────────────────────────────────────
+# The .sig files go up beside their assets, under the names the updater asks
+# for: it fetches <asset>.sig from the same release.
 echo ">> gh release create ${TAG}"
 gh release create "${TAG}" \
     --title "${TAG}" \
     --generate-notes \
-    "${RAW_EXE}" \
-    "${TARGET_FULL}" \
-    "${SLIM_TARGET}"
+    "${RAW_EXE}" "${RAW_EXE}.sig" \
+    "${TARGET_FULL}" "${TARGET_FULL}.sig" \
+    "${SLIM_TARGET}" "${SLIM_TARGET}.sig"
 
-echo ">> Done — ${TAG} published with raw .exe + full installer + slim installer."
+echo ">> Done: ${TAG} published with raw .exe + full installer + slim installer, each signed."
 `
 	return strings.ReplaceAll(tpl, "<PROJECT>", opts.ProjectName)
 }

@@ -15,6 +15,15 @@ func writeDesktopFrontendConfig(root string, opts DesktopOptions) error {
 		filepath.Join(root, "frontend", "index.html"):         desktopIndexHTML(),
 		filepath.Join(root, "frontend", "src", "main.tsx"):    desktopMainTSX(),
 		filepath.Join(root, "frontend", "src", "index.css"):   desktopIndexCSS(),
+
+		// Something for //go:embed all:frontend/dist to match before anybody
+		// has built the frontend. Without these two, go build and go vet fail
+		// on a fresh scaffold with "pattern all:frontend/dist: no matching
+		// files found", which is every Go tool and every editor reporting a
+		// broken project nobody has touched yet. The monorepo shape has
+		// shipped them for releases; this shape never got them.
+		filepath.Join(root, "frontend", "dist", "index.html"): distPlaceholderHTML(opts.ProjectName, "the project root"),
+		filepath.Join(root, "frontend", "dist", ".gitkeep"):   desktopDistGitkeep(),
 	}
 
 	for path, content := range files {
@@ -44,7 +53,7 @@ func desktopPackageJSON(opts DesktopOptions) string {
     "@tanstack/react-query": "^5.62.0",
     "react-hook-form": "^7.54.0",
     "@hookform/resolvers": "^4.1.0",
-    "zod": "` + zodVersion + `",
+    "zod": "`+zodVersion+`",
     "lucide-react": "^0.468.0",
     "clsx": "^2.1.0",
     "tailwind-merge": "^2.6.0",

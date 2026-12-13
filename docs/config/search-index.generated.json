@@ -627,7 +627,7 @@
     "title": "Desktop Auto-Update + Installers: Binary Swap, NSIS Full + Slim",
     "href": "/docs/desktop/auto-update",
     "section": "Desktop (Wails)",
-    "keywords": "auto update updater self binary swap wails github releases installer nsis full slim webview2 evergreen bootstrapper standalone offline online progress modal banner version bump release script makensis signtool code signing smartscreen gatekeeper notarization download exe portable msi inconshreveable go-update every grit desktop project ships app bound windows posix inode linux macos two installers 150 mb bundled runtime 22 one shot builds publishes both adapted jb production walkthrough docs"
+    "keywords": "auto update updater self binary swap wails github releases installer nsis full slim webview2 evergreen bootstrapper standalone offline online progress modal banner version bump release script makensis signtool code signing smartscreen gatekeeper notarization download exe portable msi inconshreveable go-update every grit desktop project ships app bound windows posix inode linux macos two installers 150 mb bundled runtime 22 one shot builds signs publishes both artifact carries ed25519 signature statement naming kind file platform digest refuses whose does not verify adapted jb production walkthrough docs"
   },
   {
     "title": "Building & Distribution",
@@ -2020,6 +2020,18 @@
     "href": "/docs/cli#new-desktop",
     "section": "CLI",
     "keywords": "grit desktop create wails application shares monorepo api cli command flag flags docs"
+  },
+  {
+    "title": "grit desktop keygen",
+    "href": "/docs/cli#desktop-keygen",
+    "section": "CLI",
+    "keywords": "force grit desktop keygen create update signing key app verifies updates against cli command flag flags docs"
+  },
+  {
+    "title": "grit desktop sign",
+    "href": "/docs/cli#desktop-sign",
+    "section": "CLI",
+    "keywords": "app kind target version grit desktop sign release artifact so updater accept build bin ledger v1 exe binary windows amd64 cli command flag flags docs"
   },
   {
     "title": "grit init",

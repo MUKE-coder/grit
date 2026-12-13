@@ -23,6 +23,30 @@ Also worth knowing:
 ---
 
 
+## v3.629.0 - December 13, 2026
+
+### A desktop app that refuses an update it cannot verify
+
+The in-app updater downloaded an executable over HTTPS and ran it. There was no signature, no checksum, and no verification of any kind: whoever could answer for the update feed could hand every installed copy of the app a program of their choosing. The feed is two environment variables, so that was a configuration switch, not an attack.
+
+Every release artifact is now published beside an Ed25519 signature, as `<asset>.sig`, and the app checks it before the download is moved anywhere it could be executed. A failure deletes the partial file and tells the user the update was refused.
+
+```bash
+grit desktop keygen          # once per app: public key into the repo, private key printed once
+grit desktop sign <file> --app Ledger --kind binary --target windows-amd64 --version 1.4.0
+```
+
+**The signature covers a statement, not the bytes.** Signing a digest alone says somebody with the key once signed this file, and stays true forever. A feed could then serve, signed with the real key, the artifact of an older version, of another platform, of another app sharing the key, or an installer where the app expects a raw binary. The signed statement names the app, the kind of file, the target, the version and the digest together, and the app rebuilds its own copy of it from what it already knows about itself rather than from anything the server said. A mismatch on any line is a different statement, so it does not verify.
+
+One definition in `internal/updatesign` produces both the CLI that signs and the source emitted into the project that verifies. They are compiled at different times by different people and nothing else links them, so a test on either alone passes while the pair is broken.
+
+**Publishing the signatures broke the asset picker,** which is the part worth reading. The Windows matcher is a substring test on `.exe`, and `Ledger-v1.4.0.exe.sig` contains `.exe`. Nothing but the order GitHub happens to return assets in kept the updater from downloading a 90-byte signature file and running it as the application. Sidecars are skipped in both passes now.
+
+Two repairs found on the way, in the shape that has the updater. The standalone desktop scaffold did not compile at all: `internal/api/uploads.go` called `respond.Fail` while neither importing nor shipping that package, five times. And `frontend/dist/` was never written, which the monorepo shape has had all along.
+
+** `grit new myapp` no longer hangs where nobody is watching. ** The architecture wizard ran whenever no shape flag answered the question, without checking whether anybody was there to answer it, so a script, a Dockerfile or a CI step printed a menu into a log and waited for a keypress until the job timed out. It takes the recommended stack and says so.
+
+
 ## v3.628.0 - December 13, 2026
 
 ### A category page that is one request

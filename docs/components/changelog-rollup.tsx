@@ -14,8 +14,9 @@ export type RollupWeek = { label: string; count: number; entries: RollupEntry[] 
 export const changelogRollup: RollupWeek[] = [
   {
     label: "December 7 to 13, 2026",
-    count: 34,
+    count: 35,
     entries: [
+      { version: "3.629.0", title: "A desktop app that refuses an update it cannot verify" },
       { version: "3.628.0", title: "A category page that is one request" },
       { version: "3.627.0", title: "An index you can ask a question" },
       { version: "3.626.0", title: "Five things that are only wrong once you deploy" },
