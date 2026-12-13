@@ -122,6 +122,57 @@ export default function PublicAPIPage() {
                 rows somebody took down on purpose.
               </p>
 
+              <h2 id="slug-filters">Filtering by a parent&apos;s slug</h2>
+              <p>
+                A category page knows the slug in its URL and not the id, so filtering by{' '}
+                <code>category_id</code> costs it a request: fetch the category by its slug to learn
+                the id, then fetch the products. The first response is data the page never displays.
+                A relation whose parent has a slug column is also filterable by that slug:
+              </p>
+              <CodeBlock
+                language="bash"
+                code={`GET /api/v1/public/products?category=cameras
+GET /api/v1/public/products?category=cameras,lenses    # either one
+GET /api/v1/public/products?category_id=3              # still works`}
+              />
+              <p>
+                Both filters stay, because a client that already has the id should not have to look
+                a slug up to use it. A slug nobody has matches nothing, which is the right answer for{' '}
+                <code>/category/typo</code>: an empty page rather than the whole shop. The filter is
+                resolved as a subquery, so it composes with search, sort, ranges and pagination, and
+                the total counts the filtered rows.
+              </p>
+              <CodeBlock
+                language="go"
+                filename="internal/handlers/product_public.go"
+                code={`SlugFilterable: map[string]paginate.SlugFilter{
+    "category": {Column: "category_id", Table: "categories", Slug: "slug"},
+},`}
+              />
+              <p>
+                The generator reads what the parent calls its slug out of the parent&apos;s own
+                model rather than assuming <code>slug</code>, because a shop&apos;s{' '}
+                <code>Collection</code> usually calls it <code>handle</code>. A parent with no slug
+                column gets no entry and keeps its id filter. Every field here is written by the
+                generator from the model definitions and never from a request: the column, table and
+                slug column names reach the SQL as text, and only the values you send are bound.
+              </p>
+              <p>
+                What it lets an anonymous caller learn is whether a parent with
+                a given slug owns at least one live row, which is the same thing{' '}
+                <code>?category_id=</code> already answered, and the published
+                response carries <code>category_id</code> on every row anyway.
+                Nothing about the parent itself goes out: the relation stays
+                held back, so this does not turn an unpublished parent into a
+                readable one.
+              </p>
+              <Callout type="note" title="One parameter, one meaning">
+                A resource with a published column called <code>category</code> and a{' '}
+                <code>category</code> relation keeps the column&apos;s filter and gets no slug filter
+                for the relation. Two filters reading one parameter would be ANDed together, which is
+                a query nobody asked for.
+              </Callout>
+
               <h2 id="reading">Reading it from the web app</h2>
               <p>
                 The hooks in <code>hooks/use-products.ts</code> call the authenticated routes, which

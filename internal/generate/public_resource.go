@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/MUKE-coder/grit/v3/internal/manifest"
@@ -305,6 +306,8 @@ func (g *Generator) publicHandlerSource(names Names, included []Field) string {
 		}
 	}
 
+	slugFilterable := g.publicSlugFilters(filterable)
+
 	slugField := publicSlugColumn(included)
 
 	std, third, local := publicImports(g.Module, included)
@@ -370,7 +373,7 @@ func (h *` + names.Pascal + `Handler) ListPublic(c *gin.Context) {
 		RangeFilterable: map[string]bool{` + strings.Join(rangeFilterable, ", ") + `},
 		// Foreign keys accept a comma-separated list, so one request can ask
 		// for a whole category subtree.
-		InFilterable: map[string]bool{` + strings.Join(inFilterable, ", ") + `},
+		InFilterable: map[string]bool{` + strings.Join(inFilterable, ", ") + `},` + slugFilterable + `
 	})
 	if err != nil {
 		h.fail(c, err, "Failed to fetch ` + names.Plural + `")
@@ -579,6 +582,122 @@ func (s *` + p + `Service) publicScope(q *gorm.DB) *gorm.DB {
 
 // publicSlugColumn is the column GetPublic looks a row up by: the first
 // published slug, or the id when there is none.
+// slugFilterEntry is one parent a resource can be filtered by using the
+// parent's slug.
+//
+// Both halves of the feature are built from these: the handler's
+// SlugFilterable map, and the note in the generated web reader. They are
+// written by different functions in different files, and a reader that
+// promises ?category while the handler publishes something else sends every
+// request to a filter nothing reads, so neither one derives the parameter for
+// itself.
+type slugFilterEntry struct {
+	// Param is the query parameter, e.g. "category".
+	Param string
+	// Column is the foreign key on this resource's table.
+	Column string
+	// Table is the parent's table, and Slug the parent's slug column.
+	Table string
+	Slug  string
+	// ParentLower is the parent's name for prose, e.g. "category".
+	ParentLower string
+}
+
+// publicSlugFilterEntries is every parent this resource can be filtered by
+// using the parent's slug.
+//
+// One per belongs_to whose parent actually has a slug, so a storefront can ask
+// for ?category=cameras and get a category page in one request instead of two.
+// Without it the client fetches the category by its slug purely to learn the
+// id, and that first response is data the page never displays.
+//
+// taken is the equality filter list the handler built, because a query
+// parameter can only mean one thing. A resource with both a "category" column
+// and a "category" relation would otherwise get two filters reading one
+// parameter and AND them together, which is a query nobody asked for.
+func (g *Generator) publicSlugFilterEntries(taken []string) []slugFilterEntry {
+	var entries []slugFilterEntry
+	for _, f := range g.Definition.Fields {
+		if !f.IsBelongsTo() {
+			continue
+		}
+		// From the column rather than the field name, because a field spelled
+		// category_id and one spelled category give the same column and must
+		// give the same parameter. Taking f.Name would have published
+		// ?category_id=cameras for the first, which is the id filter's own
+		// parameter holding a slug.
+		param := strings.TrimSuffix(f.FKColumnName(), "_id")
+		if param == "" {
+			continue
+		}
+		// A relation whose name is already an equality filter: skip rather than
+		// collide. Quoted, because taken holds `"col": true` entries.
+		if slices.Contains(taken, strconvQuote(param)+": true") {
+			continue
+		}
+		// What the parent calls its slug, read from the parent's own model
+		// rather than assumed to be "slug": a shop's Product calls it "handle",
+		// and guessing produced exactly that bug once already. See modelShape.
+		parent := MakeNames(f.RelatedModelName())
+		slugGoName, _ := modelShape(filepath.Join(
+			g.APIRoot(), "internal", "models", parent.Snake+".go"))
+		if slugGoName == "" {
+			// No slug on the parent, so there is nothing to filter by. The id
+			// filter is still there, which is what this resource had before.
+			continue
+		}
+		entries = append(entries, slugFilterEntry{
+			Param:       param,
+			Column:      f.FKColumnName(),
+			Table:       parent.PluralSnake,
+			Slug:        toSnakeCase(slugGoName),
+			ParentLower: parent.Lower,
+		})
+	}
+	return entries
+}
+
+// publicSlugFilters emits the handler's SlugFilterable map, or nothing at all.
+func (g *Generator) publicSlugFilters(taken []string) string {
+	entries := g.publicSlugFilterEntries(taken)
+	if len(entries) == 0 {
+		return ""
+	}
+	var lines []string
+	for _, e := range entries {
+		lines = append(lines, fmt.Sprintf(
+			"\n\t\t\t%s: {Column: %s, Table: %s, Slug: %s},",
+			strconvQuote(e.Param), strconvQuote(e.Column),
+			strconvQuote(e.Table), strconvQuote(e.Slug)))
+	}
+	return "\n\t\t// Parent slugs, so a category page is one request and not two." +
+		"\n\t\t// Read from each parent's own model: a slug is not always called slug." +
+		"\n\t\tSlugFilterable: map[string]paginate.SlugFilter{" +
+		strings.Join(lines, "") + "\n\t\t},"
+}
+
+// publicEqualityFilters is the handler's own Filterable list, which the slug
+// filters have to be checked against.
+//
+// Exported to the web-reads half for one reason: the collision rule. A
+// relation whose parameter a published column already owns gets no slug
+// filter, and a reader computing its note without that rule promises a
+// parameter the handler deliberately did not publish.
+func (g *Generator) publicEqualityFilters() []string {
+	included, _ := PublicFields(g.Definition.Fields)
+	var filterable []string
+	for _, f := range included {
+		col := strconvQuote(toSnakeCase(f.Name)) + ": true"
+		switch FieldType(f.Type) {
+		case FieldString, FieldSlug, FieldBool, FieldToggle, FieldSelect, FieldRadio, FieldCountry, FieldColor:
+			filterable = append(filterable, col)
+		case FieldInt, FieldUint, FieldFloat, FieldPercent, FieldRating:
+			filterable = append(filterable, col)
+		}
+	}
+	return filterable
+}
+
 func publicSlugColumn(included []Field) string {
 	for _, f := range included {
 		if FieldType(f.Type) == FieldSlug {

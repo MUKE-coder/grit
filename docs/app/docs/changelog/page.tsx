@@ -91,6 +91,95 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.628.0 */}
+            <div className="mb-12" id="v3.628.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.628.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 13, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A category page that is one request</h3>
+
+                <p>
+                  A public list endpoint could be filtered by{' '}
+                  <code>?category_id=3</code>, and a category page knows the slug
+                  in its URL and not the id. So every such page made two
+                  requests: fetch the category by its slug purely to learn the
+                  id, then fetch the products. The first response is data the
+                  page never displays. A relation whose parent has a slug column
+                  is now filterable by that slug.
+                </p>
+
+                <CodeBlock
+                  language="bash"
+                  code={`GET /api/v1/public/products?category=cameras
+GET /api/v1/public/products?category=cameras,lenses    # either one
+GET /api/v1/public/products?category_id=3              # still works`}
+                />
+
+                <p>
+                  Both filters stay. A client that already holds the id should
+                  not have to look a slug up to use it. A slug nobody has matches
+                  nothing, which is the right answer for{' '}
+                  <code>/category/typo</code>: an empty page rather than the
+                  whole shop.
+                </p>
+
+                <p>
+                  <strong>The slug column is read out of the parent.</strong>{' '}
+                  Not assumed to be <code>slug</code>, because a shop&apos;s{' '}
+                  <code>Collection</code> calls it <code>handle</code>, and that
+                  exact guess produced that exact bug in the variants endpoint
+                  once already: the generator now reads the{' '}
+                  <code>slugify</code> call out of the parent model&apos;s{' '}
+                  <code>BeforeCreate</code> and emits whatever it finds. A parent
+                  with no slug at all gets no entry and keeps its id filter.
+                </p>
+
+                <p>
+                  A subquery and not a join, deliberately. A join needs an alias
+                  to keep <code>id</code> unambiguous, and it duplicates the row
+                  once per match the day somebody points this at a to-many
+                  relation. The subquery is the same SQL on Postgres, MySQL and
+                  SQLite, which is the same reason the category tree is a
+                  materialised path rather than a recursive CTE. Every name in it
+                  is written by the generator from the model definitions and
+                  never from a request; only the values you send are bound.
+                </p>
+
+                <p>
+                  Two details that are only obvious once you look for them. The
+                  query parameter comes from the <strong>column</strong> and not
+                  the field name, so a field spelled <code>category</code> and
+                  one spelled <code>category_id</code> declare the same
+                  parameter; taking the field name would have published{' '}
+                  <code>?category_id=cameras</code> for the second, which is the
+                  id filter&apos;s own parameter holding a slug. And a relation
+                  whose name a published column already owns is skipped, because
+                  two filters reading one parameter are ANDed together, which is
+                  a query nobody asked for.
+                </p>
+
+                <p>
+                  The generated reader in <code>apps/web</code> names the
+                  parameter in a comment above itself. It takes a map of strings,
+                  so it needed no change to work, and without the line the one
+                  file somebody reads before writing a category page never
+                  mentions that the shortcut exists. See{' '}
+                  <Link
+                    href="/docs/backend/public-api#slug-filters"
+                    className="text-primary hover:underline"
+                  >
+                    the public surface
+                  </Link>
+                  .
+                </p>
+              </div>
+            </div>
+
             {/* v3.627.0 */}
             <div className="mb-12" id="v3.627.0">
               <div className="flex items-center gap-3 mb-4">

@@ -205,8 +205,20 @@ $ curl -H "X-API-Key: $KEY" "localhost:8080/api/v1/public/products?page_size=2"
             </tbody>
           </table>
         </div>
-        <p>Three things it does that are worth knowing before you use it:</p>
+        <p>Four things it does that are worth knowing before you use it:</p>
         <ul>
+          <li>
+            <strong>A parent can be named by its slug.</strong>{' '}
+            <code>getPublicProducts({'{ category: "cameras" }'})</code> is one request. A
+            category page knows the slug in its URL and not the id, so filtering by{' '}
+            <code>category_id</code> means fetching the category first purely to learn it,
+            and that response is data the page never shows. The generated reader names the
+            parameter in a comment above itself. See{' '}
+            <Link href="/docs/backend/public-api#slug-filters" className="text-primary hover:underline">
+              the public surface
+            </Link>
+            .
+          </li>
           <li>
             <strong>It sends the key</strong> on every request, and resolves the
             API address from <code>API_INTERNAL_URL</code> first, so a container

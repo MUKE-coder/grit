@@ -19,7 +19,7 @@ import (
 // paginate package cannot compile, which is exactly how the first version of
 // this check failed: it looked only for RangeFilterable, so a project that had
 // that but not InFilterable was declared up to date and then would not build.
-var paginateRequirements = []string{"RangeFilterable", "InFilterable"}
+var paginateRequirements = []string{"RangeFilterable", "InFilterable", "SlugFilterable"}
 
 // ensurePaginateSupport brings an older project's paginate package forward
 // before a handler that depends on it is written.
@@ -73,6 +73,7 @@ func (g *Generator) ensurePaginateSupport() error {
 	fmt.Println("    Add these to paginate.Config and apply them in List():")
 	fmt.Println("      RangeFilterable map[string]bool  // >= / <= on ?<col>_min and ?<col>_max")
 	fmt.Println("      InFilterable    map[string]bool  // IN on a comma-separated ?<col>")
+	fmt.Println("      SlugFilterable  map[string]SlugFilter  // ?<relation>=<parent slug>")
 	fmt.Println()
 	return nil
 }

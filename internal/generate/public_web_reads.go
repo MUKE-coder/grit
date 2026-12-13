@@ -130,6 +130,32 @@ func publicNeedsFileRef(included []Field) bool {
 	return false
 }
 
+// publicSlugParamNote documents the parent-slug parameters in the generated
+// reader, or says nothing.
+//
+// The server side is discoverable: a developer reading the handler sees
+// SlugFilterable and the parameter it publishes. The client side is a map of
+// strings taking anything, so without this line the one place somebody reads
+// before writing a category page never mentions that ?category=cameras works,
+// and they write the two-request version this feature exists to remove.
+//
+// Built from publicSlugFilterEntries and not worked out again here, because a
+// note promising a parameter the handler did not publish is worse than no note:
+// it sends somebody to debug a filter the server ignores.
+func (g *Generator) publicSlugParamNote() string {
+	entries := g.publicSlugFilterEntries(g.publicEqualityFilters())
+	if len(entries) == 0 {
+		return ""
+	}
+	params := make([]string, 0, len(entries))
+	for _, e := range entries {
+		params = append(params, "?"+e.Param+"=<"+e.ParentLower+" slug>")
+	}
+	return "\n//\n// A parent can be named by its slug rather than its id: " +
+		strings.Join(params, ", ") +
+		".\n// That is one request for a category page where looking the id up first is two."
+}
+
 func (g *Generator) publicWebReadsSource(names Names, next bool) string {
 	included, _ := PublicFields(g.Definition.Fields)
 	view := "Public" + names.Pascal
@@ -222,7 +248,7 @@ async function publicGet<T>(path: string): Promise<{ status: number; body: T | n
 
 // One page of ` + names.Plural + `. Every search, sort, filter and range the
 // public handler allows is a query parameter; anything it does not allow is
-// ignored rather than rejected.
+// ignored rather than rejected.` + g.publicSlugParamNote() + `
 export const getPublic` + names.PluralPascal + ` = ` + cacheOpen + `async (
   params: Record<string, string | number | undefined> = {}
 ): Promise<` + view + `Page> => {

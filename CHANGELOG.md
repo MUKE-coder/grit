@@ -23,6 +23,29 @@ Also worth knowing:
 ---
 
 
+## v3.628.0 - December 13, 2026
+
+### A category page that is one request
+
+A public list endpoint could be filtered by `?category_id=3`, and a category page knows the slug in its URL and not the id. So every such page made two requests: fetch the category by its slug purely to learn the id, then fetch the products. The first response is data the page never displays. A relation whose parent has a slug column is now filterable by that slug.
+
+```bash
+GET /api/v1/public/products?category=cameras
+GET /api/v1/public/products?category=cameras,lenses    # either one
+GET /api/v1/public/products?category_id=3              # still works
+```
+
+Both filters stay. A client that already holds the id should not have to look a slug up to use it. A slug nobody has matches nothing, which is the right answer for `/category/typo`: an empty page rather than the whole shop.
+
+**The slug column is read out of the parent.** Not assumed to be `slug`, because a shop's `Collection` calls it `handle`, and that exact guess produced that exact bug in the variants endpoint once already: the generator now reads the `slugify` call out of the parent model's `BeforeCreate` and emits whatever it finds. A parent with no slug at all gets no entry and keeps its id filter.
+
+A subquery and not a join, deliberately. A join needs an alias to keep `id` unambiguous, and it duplicates the row once per match the day somebody points this at a to-many relation. The subquery is the same SQL on Postgres, MySQL and SQLite, which is the same reason the category tree is a materialised path rather than a recursive CTE. Every name in it is written by the generator from the model definitions and never from a request; only the values you send are bound.
+
+Two details that are only obvious once you look for them. The query parameter comes from the **column** and not the field name, so a field spelled `category` and one spelled `category_id` declare the same parameter; taking the field name would have published `?category_id=cameras` for the second, which is the id filter's own parameter holding a slug. And a relation whose name a published column already owns is skipped, because two filters reading one parameter are ANDed together, which is a query nobody asked for.
+
+The generated reader in `apps/web` names the parameter in a comment above itself. It takes a map of strings, so it needed no change to work, and without the line the one file somebody reads before writing a category page never mentions that the shortcut exists. See [the public surface](https://gritframework.com/docs/backend/public-api#slug-filters) .
+
+
 ## v3.627.0 - December 13, 2026
 
 ### An index you can ask a question

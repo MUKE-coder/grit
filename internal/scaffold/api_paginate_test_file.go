@@ -13,6 +13,7 @@ func apiPaginateTestGo() string {
 import (
 	"fmt"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -727,6 +728,183 @@ func TestBindClampsPageAndPageSizeAtTheBoundaries(t *testing.T) {
 				t.Errorf("?%s gave page_size %d, want %d", tc.query, got.PageSize, tc.wantSize)
 			}
 		})
+	}
+}
+
+// Parent slugs, run against a real database rather than asserted on the SQL.
+//
+// Every other filter list here is a map lookup and a Where, and this one is a
+// subquery, which is the only one that can be the wrong SQL rather than the
+// wrong column. The generator writes the table and column names, so a test on
+// the emitted handler can only check the names it chose: whether the query it
+// builds from them selects the right rows is a question only a database
+// answers.
+type slugParent struct {
+	ID   string ` + "`" + `gorm:"primarykey;size:36"` + "`" + `
+	Slug string
+}
+
+type slugChild struct {
+	ID        string ` + "`" + `gorm:"primarykey;size:36"` + "`" + `
+	Name      string
+	ParentID  string ` + "`" + `gorm:"size:36"` + "`" + `
+	CreatedAt time.Time
+}
+
+func slugFilterDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("db handle: %v", err)
+	}
+	// One connection, for the reason newDB gives: a second connection to
+	// ":memory:" is a second empty database.
+	sqlDB.SetMaxOpenConns(1)
+	if err := db.AutoMigrate(&slugParent{}, &slugChild{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	parents := []slugParent{
+		{ID: "p1", Slug: "cameras"},
+		{ID: "p2", Slug: "lenses"},
+		{ID: "p3", Slug: "tripods"},
+	}
+	if err := db.Create(&parents).Error; err != nil {
+		t.Fatalf("parents: %v", err)
+	}
+	children := []slugChild{
+		{ID: "c1", Name: "Alpha Body", ParentID: "p1", CreatedAt: time.Now()},
+		{ID: "c2", Name: "Beta Body", ParentID: "p1", CreatedAt: time.Now()},
+		{ID: "c3", Name: "50mm Prime", ParentID: "p2", CreatedAt: time.Now()},
+		// A row with no parent at all, which must never be swept into a
+		// filtered page: "" matches nothing, not everything.
+		{ID: "c4", Name: "Loose Cap", CreatedAt: time.Now()},
+	}
+	if err := db.Create(&children).Error; err != nil {
+		t.Fatalf("children: %v", err)
+	}
+	return db
+}
+
+func slugFilterConfig() Config {
+	return Config{
+		Sortable:    map[string]bool{"id": true},
+		DefaultSort: "id",
+		SlugFilterable: map[string]SlugFilter{
+			"parent": {Column: "parent_id", Table: "slug_parents", Slug: "slug"},
+		},
+	}
+}
+
+func slugFilterNames(t *testing.T, db *gorm.DB, value string) []string {
+	t.Helper()
+	p := Params{Page: 1, PageSize: 50, QueryFilters: map[string]string{"parent": value}}
+	res, err := List[slugChild](db.Model(&slugChild{}), p, slugFilterConfig())
+	if err != nil {
+		t.Fatalf("list ?parent=%q: %v", value, err)
+	}
+	if res.Meta.Total != int64(len(res.Data)) {
+		t.Errorf("?parent=%q returned %d rows and a total of %d; the count query did not get the filter, so every page number is wrong",
+			value, len(res.Data), res.Meta.Total)
+	}
+	out := make([]string, 0, len(res.Data))
+	for _, row := range res.Data {
+		out = append(out, row.Name)
+	}
+	// Sorted, because this test is about which rows the subquery selects and
+	// not the order they come back in: the default sort here is id descending,
+	// and ordering has its own tests above.
+	sort.Strings(out)
+	return out
+}
+
+func TestAParentSlugSelectsThatParentsRows(t *testing.T) {
+	db := slugFilterDB(t)
+
+	cases := []struct {
+		value string
+		want  []string
+	}{
+		{"cameras", []string{"Alpha Body", "Beta Body"}},
+		{"lenses", []string{"50mm Prime"}},
+		// A comma-separated list, the same as the id filter accepts.
+		{"cameras,lenses", []string{"50mm Prime", "Alpha Body", "Beta Body"}},
+		// A parent that exists and owns nothing.
+		{"tripods", nil},
+		// A slug nobody has. The empty page is the right answer for
+		// /category/typo: not the whole table, and not an error.
+		{"no-such-slug", nil},
+		// Whitespace and empty entries are dropped, not sent as values.
+		{" cameras , , lenses ", []string{"50mm Prime", "Alpha Body", "Beta Body"}},
+		// Values reach the SQL bound, so a quote is a slug nobody has rather
+		// than a syntax error or a filter that matches everything.
+		{"cameras' OR '1'='1", nil},
+		{"') OR 1=1--", nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.value, func(t *testing.T) {
+			got := slugFilterNames(t, db, tc.value)
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("?parent=%q gave %v, want %v", tc.value, got, tc.want)
+			}
+		})
+	}
+}
+
+// An empty value means the parameter was not supplied, which is the convention
+// every other filter here follows. Treating it as a value would turn a cleared
+// filter in a sidebar into an empty page.
+func TestAnEmptyParentSlugFiltersNothing(t *testing.T) {
+	db := slugFilterDB(t)
+	got := slugFilterNames(t, db, "")
+	if len(got) != 4 {
+		t.Errorf("?parent= gave %v, want every row", got)
+	}
+}
+
+// An entry the generator did not finish would build
+// "parent_id IN (SELECT id FROM  WHERE  IN ?)", which is a syntax error on
+// every request rather than a wrong answer. The filter does nothing instead.
+func TestAnIncompleteSlugFilterIsSkippedRatherThanRun(t *testing.T) {
+	db := slugFilterDB(t)
+	for name, f := range map[string]SlugFilter{
+		"no column": {Table: "slug_parents", Slug: "slug"},
+		"no table":  {Column: "parent_id", Slug: "slug"},
+		"no slug":   {Column: "parent_id", Table: "slug_parents"},
+		"empty":     {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := slugFilterConfig()
+			cfg.SlugFilterable = map[string]SlugFilter{"parent": f}
+			p := Params{Page: 1, PageSize: 50, QueryFilters: map[string]string{"parent": "cameras"}}
+			res, err := List[slugChild](db.Model(&slugChild{}), p, cfg)
+			if err != nil {
+				t.Fatalf("an incomplete filter should be skipped, not run: %v", err)
+			}
+			if len(res.Data) != 4 {
+				t.Errorf("got %d rows, want every row: a skipped filter filters nothing", len(res.Data))
+			}
+		})
+	}
+}
+
+// A parameter not in the map is ignored rather than rejected, which is what
+// lets a client send one query string to several endpoints.
+func TestAnUndeclaredParameterIsNotASlugFilter(t *testing.T) {
+	db := slugFilterDB(t)
+	p := Params{Page: 1, PageSize: 50, QueryFilters: map[string]string{"grandparent": "cameras"}}
+	res, err := List[slugChild](db.Model(&slugChild{}), p, slugFilterConfig())
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(res.Data) != 4 {
+		t.Errorf("an undeclared parameter changed the result: got %d rows, want 4", len(res.Data))
 	}
 }
 `

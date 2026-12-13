@@ -3353,6 +3353,27 @@ type Config struct {
 	// already has from the category it fetched.
 	InFilterable map[string]bool
 
+	// SlugFilterable whitelists relations a caller may filter by the parent's
+	// slug instead of its id: ?category=cameras rather than
+	// ?category_id=8f14e45f-ceea-467a-9f6c-9d2a1b3c4d5e.
+	//
+	// It exists because a category page could not be rendered in one request.
+	// The client had to fetch the category by slug to learn its id, then ask
+	// for the products, and the first of those two round trips returns data
+	// the page has no other use for.
+	//
+	// Keyed by the query parameter, which is the relation's name. The value
+	// says where to look: the foreign key on this table, the parent's table,
+	// and the parent's slug column, all three decided by the generator and
+	// never by the request. That matters because all three are interpolated
+	// into SQL; only the slug values themselves are parameterised.
+	//
+	// Comma-separated, like InFilterable. Splitting on a comma is safe here
+	// for the same reason it is safe there: a slug cannot contain one, so no
+	// value is ever cut in half. ?category=cameras,lenses is how a storefront
+	// asks for a subtree it has already resolved to slugs.
+	SlugFilterable map[string]SlugFilter
+
 	// Expandable whitelists the relations ?expand= may name.
 	//
 	// Empty means every relation the model declares, which is right for an
@@ -3383,6 +3404,21 @@ type Config struct {
 	// IncludeTotal asks cursor mode to also run COUNT(*). Slow on big
 	// tables — leave off unless your UI shows a "X of Y" indicator.
 	IncludeTotal bool
+}
+
+// SlugFilter says how to turn a parent's slug into a filter on this table.
+//
+// Every field is written by the generator from the model definitions, never
+// from a request, because Column, Table and Slug all reach the SQL as text.
+type SlugFilter struct {
+	// Column is the foreign key on the table being listed, e.g. "category_id".
+	Column string
+	// Table is the parent's table, e.g. "categories".
+	Table string
+	// Slug is the parent's slug column. Usually "slug", but a shop's Product
+	// calls it "handle", so this is read from the parent model rather than
+	// assumed.
+	Slug string
 }
 
 // Meta is the pagination envelope, matching Grit's existing response shape.
@@ -3885,6 +3921,42 @@ func List[T any](query *gorm.DB, p Params, cfg Config) (Result[T], error) {
 				continue
 			}
 			query = query.Where(col+" IN ?", values)
+		}
+
+		// Parent slugs. ?category=cameras, resolved in the database rather than
+		// in the client.
+		//
+		// A subquery and not a join, deliberately. A join would need an alias
+		// to keep "id" unambiguous, and it duplicates the row once per match
+		// the day somebody points this at a to-many relation. The subquery is
+		// the same SQL on Postgres, MySQL and SQLite, which is the same reason
+		// the category tree is a materialised path rather than a recursive CTE.
+		for param, f := range cfg.SlugFilterable {
+			raw, ok := p.QueryFilters[param]
+			if !ok || raw == "" {
+				continue
+			}
+			// An incompletely declared entry would build SQL like
+			// "IN (SELECT id FROM  WHERE  IN ?)", which is a syntax error on
+			// every request rather than a wrong answer. Skipping is the
+			// conservative half: the filter does nothing instead of 500ing.
+			if f.Column == "" || f.Table == "" || f.Slug == "" {
+				continue
+			}
+			parts := strings.Split(raw, ",")
+			values := make([]string, 0, len(parts))
+			for _, part := range parts {
+				if trimmed := strings.TrimSpace(part); trimmed != "" {
+					values = append(values, trimmed)
+				}
+			}
+			if len(values) == 0 {
+				continue
+			}
+			// A slug nobody has matches nothing, which is the right answer: an
+			// empty page for /category/typo, not every product in the shop.
+			query = query.Where(
+				f.Column+" IN (SELECT id FROM "+f.Table+" WHERE "+f.Slug+" IN ?)", values)
 		}
 
 		// Range windows. Read from the same untrusted QueryFilters map, so a
