@@ -67,6 +67,72 @@ Then the file for the directory you are editing:
    invisible. Keep that up: a comment saying what a line does is noise, one
    saying which bug it prevents is the only record of that bug.
 
+## Red lines for a template you write or change
+
+An independent review of a scaffolded project found 109 issues, 3 of them
+Critical and 26 High (Phase 8 in PHASES.md, all fixed). Every line below is one
+of those findings, with its id, so none of it is invented: it is the list of
+mistakes this framework has actually shipped. A template that crosses one of
+these does not get merged, because the template is multiplied by every project.
+
+**Authorization is per row, not per route.**
+
+- Never `First(&x, id)` with an id straight off the request. It is both SQL
+  injection and IDOR in one line (C2). Bind the id and scope the query by its
+  owner.
+- A second way into a table needs the same scope as the first. A comment
+  claiming it has one is not the same as having one (C1, M4).
+- A route guarded only in the browser is not guarded (M10). The edge gate and
+  the API check are two different answers to two different questions, and both
+  are required.
+- A resource in the sync registry is a write path. It needs a field allowlist
+  and an owner gate, or `/sync/push` promotes people (C1).
+
+**Auth tokens and secrets.**
+
+- A refresh token is not an access token, and a token with a valid signature is
+  not a live session: check the session row (H5).
+- Rate limits key on the path as mounted, version prefix included (H7).
+- Never a real secret in `.env.example`, and never a writable SQL browser
+  reachable in production (H8, H9).
+
+**Every error is handled, and the caller is checked, not asserted.**
+
+- A DB write whose error is dropped is a silent data loss, and auth, TOTP and
+  session paths had three of them (H13).
+- `userID.(string)` on a context value panics on the request where it matters
+  (L29). Use the `authz` helper.
+- A 500 is logged, and the raw error never reaches the client. Write through
+  `respond`, never a hand-built envelope (H26, M28).
+
+**Anything unbounded will be handed something large.**
+
+- Decode images under a pixel cap, or the thumbnail worker OOM-loops on one
+  file (H12).
+- Export and import stream. Building the whole table in memory is a limit
+  somebody will find (H17), and a query per row in an import is a bug, not a
+  slow path (H19).
+- Never `KEYS` in a health check (H15). Never `%x%` as a search (H18).
+- A list query needs the index it implies, and a `COUNT` on every page is a
+  choice to defend, not a default (H18).
+
+**The request context is not optional.** A DB call without it cannot be
+cancelled, so a client that hung up is still being served (M11).
+
+**The frontend ships what the first paint needs, and nothing else.**
+
+- Gzip middleware breaks SSE (H16). Public pages that render only in the
+  browser are invisible to a crawler (H22).
+- `xlsx` and `recharts` do not belong in a first-load chunk (H24).
+- A label must be attached to its control, and every interactive element has to
+  be reachable by keyboard. Twelve of thirteen form fields shipped with a label
+  attached to nothing, and nobody noticed for months, because the people it
+  fails are not in the room when it is demonstrated.
+
+The standing consolidated version of this is the `grit-reviewer` skill, which
+also knows the failures that do not show up in a diff at all. Run it on the
+diff before you say a change is finished.
+
 ## Before you say you are done
 
 ```bash
