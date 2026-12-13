@@ -23,6 +23,29 @@ Also worth knowing:
 ---
 
 
+## v3.625.1 - December 13, 2026
+
+### One interrupted test run, and every run after it fails
+
+The Postgres testkit gives each test its own schema and drops it in `tb.Cleanup`. But `tb.Cleanup` does not run when the process is killed, and a `go test` deadline panic, a Ctrl-C and a CI step timeout all kill it. So the schema survives.
+
+The counter that names it restarts at zero on the next run, so the next run builds the same name, `CREATE SCHEMA` hits the survivor, and `tb.Fatalf` reports it as that test's failure:
+
+`{`--- FAIL: TestSomething creating schema test_40_testsomething: ERROR: schema "test_40_testsomething" already exists (SQLSTATE 42P06)`}` The test named is whichever happened to hold that counter value and has nothing to do with the problem. Deterministic naming makes this worse rather than better: it reproduces every run, on the same test, until somebody drops the schema by hand. The project that reported it spent a nineteen minute re-run reading a failure as a regression in code it had just changed, when the answer was one orphaned schema.
+
+Both creation paths drop before creating now. The reporter also named the fix that looks equivalent and is not: `CREATE SCHEMA IF NOT EXISTS` leaves the previous run's tables and rows in place, and the test then passes or fails against data it did not create, which is worse than the error it replaces. There is a test that fails if anybody reaches for it.
+
+#### The sweep that was deliberately not added
+
+Dropping every `test_` schema at startup would also clear the orphans of tests that have since been renamed, which this fix leaves behind. It is unsafe: `go test ./...` runs packages in parallel against one database, so a sweep in one package would drop the live schemas of another package's run, mid-test. That is a worse failure than the one being fixed and it would be intermittent. The guard drops only the name the run is about to use, and a test asserts the testkit never enumerates schemas, so the sweep cannot be added later without reading why.
+
+#### Reproduced on a real database
+
+Planting the orphan the way an interrupted run leaves it, with a table inside it, against Postgres 16: with the guards removed, the reported `SQLSTATE 42P06` verbatim; with the fix, green twice in a row and the stale table gone rather than reused. That last check is the difference between this fix and the one that was rejected.
+
+Two verifications owed since v3.624.0 cleared in the same pass, both of which had been blocked on a Docker daemon that would not start. The importer's double-import probe passes against real Postgres and not only SQLite, with the counter held and the series intact. And `grit test --postgres` ran against a live container for the first time: 58 packages, no failures, on a kernel-assigned port, with the throwaway container cleaned up behind it.
+
+
 ## v3.625.0 - December 13, 2026
 
 ### A fix that reached the wrong projects, and an amount that rendered two ways

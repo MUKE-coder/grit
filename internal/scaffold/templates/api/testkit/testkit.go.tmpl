@@ -183,6 +183,7 @@ func postgresHandles(tb testing.TB, url string, n int) []*gorm.DB {
 	admin := openHandle(tb, postgres.Open(url), DatabaseURLEnv)
 	// sanitize leaves only letters, digits and underscores, so there is
 	// nothing to quote.
+	dropOrphanedSchema(tb, admin, schema)
 	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		tb.Fatalf("creating schema %s: %v", schema, err)
 	}
@@ -256,6 +257,7 @@ func postgresDB(tb testing.TB, url string) *gorm.DB {
 	}
 
 	// sanitize leaves only letters, digits and underscores, so there is nothing to quote.
+	dropOrphanedSchema(tb, db, schema)
 	if err := db.Exec("CREATE SCHEMA " + schema).Error; err != nil {
 		tb.Fatalf("creating schema %s: %v", schema, err)
 	}
@@ -323,6 +325,37 @@ func RequireSQLMigrations(tb testing.TB) {
 }
 
 // sanitize reduces a test name to something usable as an SQL identifier.
+// dropOrphanedSchema removes a schema this run is about to create.
+//
+// tb.Cleanup does not run when the process is killed, and a go test deadline
+// panic, a Ctrl-C and a CI step timeout all kill it. So an interrupted run
+// leaves its schema behind. schemaCounter restarts at zero on the next run, so
+// the next run builds the SAME name, CREATE SCHEMA hits the survivor, and
+// tb.Fatalf reports it as that test's failure:
+//
+//	--- FAIL: TestSomething
+//	    creating schema test_40_testsomething: ERROR: schema "test_40_..."
+//	    already exists (SQLSTATE 42P06)
+//
+// The test named is whichever happened to hold that counter value, and it has
+// nothing to do with the problem. Deterministic naming makes this worse rather
+// than better: it reproduces every run, on the same test, until somebody drops
+// the schema by hand (grit#329).
+//
+// CREATE SCHEMA IF NOT EXISTS would be the wrong fix. It leaves the previous
+// run's tables and rows in place, and the test then passes or fails against
+// data it did not create, which is worse than an error.
+//
+// And it drops only THIS name, never every test_% schema it can see. go test
+// runs packages in parallel against one database, so a sweep at startup would
+// drop the live schemas of another package's run.
+func dropOrphanedSchema(tb testing.TB, db *gorm.DB, schema string) {
+	tb.Helper()
+	if err := db.Exec("DROP SCHEMA IF EXISTS " + schema + " CASCADE").Error; err != nil {
+		tb.Fatalf("clearing schema %s: %v", schema, err)
+	}
+}
+
 func sanitize(name string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(name) {

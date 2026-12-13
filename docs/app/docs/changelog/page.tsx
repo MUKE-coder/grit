@@ -91,6 +91,98 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.625.1 */}
+            <div className="mb-12" id="v3.625.1">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.625.1
+                </span>
+                <span className="text-sm text-muted-foreground">December 13, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>One interrupted test run, and every run after it fails</h3>
+
+                <p>
+                  The Postgres testkit gives each test its own schema and drops
+                  it in <code>tb.Cleanup</code>. But <code>tb.Cleanup</code>{' '}
+                  does not run when the process is killed, and a{' '}
+                  <code>go test</code> deadline panic, a Ctrl-C and a CI step
+                  timeout all kill it. So the schema survives.
+                </p>
+
+                <p>
+                  The counter that names it restarts at zero on the next run, so
+                  the next run builds the same name,{' '}
+                  <code>CREATE SCHEMA</code> hits the survivor, and{' '}
+                  <code>tb.Fatalf</code> reports it as that test's failure:
+                </p>
+
+                <pre><code>{`--- FAIL: TestSomething
+    creating schema test_40_testsomething: ERROR: schema
+    "test_40_testsomething" already exists (SQLSTATE 42P06)`}</code></pre>
+
+                <p>
+                  The test named is whichever happened to hold that counter
+                  value and has nothing to do with the problem. Deterministic
+                  naming makes this worse rather than better: it reproduces
+                  every run, on the same test, until somebody drops the schema
+                  by hand. The project that reported it spent a nineteen minute
+                  re-run reading a failure as a regression in code it had just
+                  changed, when the answer was one orphaned schema.
+                </p>
+
+                <p>
+                  Both creation paths drop before creating now. The reporter
+                  also named the fix that looks equivalent and is not:{' '}
+                  <code>CREATE SCHEMA IF NOT EXISTS</code> leaves the previous
+                  run's tables and rows in place, and the test then passes or
+                  fails against data it did not create, which is worse than the
+                  error it replaces. There is a test that fails if anybody
+                  reaches for it.
+                </p>
+
+                <h4>The sweep that was deliberately not added</h4>
+
+                <p>
+                  Dropping every <code>test_</code> schema at startup would also
+                  clear the orphans of tests that have since been renamed, which
+                  this fix leaves behind. It is unsafe:{' '}
+                  <code>go test ./...</code> runs packages in parallel against
+                  one database, so a sweep in one package would drop the live
+                  schemas of another package's run, mid-test. That is a worse
+                  failure than the one being fixed and it would be
+                  intermittent. The guard drops only the name the run is about
+                  to use, and a test asserts the testkit never enumerates
+                  schemas, so the sweep cannot be added later without reading
+                  why.
+                </p>
+
+                <h4>Reproduced on a real database</h4>
+
+                <p>
+                  Planting the orphan the way an interrupted run leaves it, with
+                  a table inside it, against Postgres 16: with the guards
+                  removed, the reported <code>SQLSTATE 42P06</code> verbatim;
+                  with the fix, green twice in a row and the stale table gone
+                  rather than reused. That last check is the difference between
+                  this fix and the one that was rejected.
+                </p>
+
+                <p>
+                  Two verifications owed since v3.624.0 cleared in the same
+                  pass, both of which had been blocked on a Docker daemon that
+                  would not start. The importer's double-import probe passes
+                  against real Postgres and not only SQLite, with the counter
+                  held and the series intact. And{' '}
+                  <code>grit test --postgres</code> ran against a live
+                  container for the first time: 58 packages, no failures, on a
+                  kernel-assigned port, with the throwaway container cleaned up
+                  behind it.
+                </p>
+              </div>
+            </div>
+
             {/* v3.625.0 */}
             <div className="mb-12" id="v3.625.0">
               <div className="flex items-center gap-3 mb-4">

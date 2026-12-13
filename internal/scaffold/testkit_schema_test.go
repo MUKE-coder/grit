@@ -160,3 +160,86 @@ func TestRequireSQLMigrationsIsOrderIndependent(t *testing.T) {
 		t.Errorf("RequireSQLMigrations does not fail:\n%s", body)
 	}
 }
+
+// Every schema the Postgres testkit creates is dropped first.
+//
+// tb.Cleanup does not run when the process is killed, and a go test deadline
+// panic, a Ctrl-C and a CI step timeout all kill it, so an interrupted run
+// leaves its schema behind. schemaCounter restarts at zero, so the next run
+// builds the same name, CREATE SCHEMA hits the survivor, and tb.Fatalf reports
+// it as a failure of whichever test happened to hold that counter value. It
+// reproduces every run, on the same test, until somebody drops the schema by
+// hand, and it cost the project that reported it a nineteen-minute re-run to
+// find that the answer was one orphaned schema (grit#329).
+//
+// A test per site would not have caught it: there are two creation paths, the
+// multi-handle one and the single-handle one, and the bug was in both. So this
+// counts them and insists every one is guarded.
+func TestEverySchemaCreationDropsFirst(t *testing.T) {
+	src := apiTestKitGo()
+
+	creates := strings.Count(src, `Exec("CREATE SCHEMA `)
+	if creates < 2 {
+		t.Fatalf("found %d CREATE SCHEMA call(s), want at least 2: the paths have been "+
+			"renamed and this guard is no longer reading them", creates)
+	}
+	guards := strings.Count(src, "dropOrphanedSchema(tb, ")
+	if guards != creates {
+		t.Errorf("%d CREATE SCHEMA call(s) but %d drop guard(s): an unguarded path leaves "+
+			"an interrupted run poisoning every run after it", creates, guards)
+	}
+
+	if !strings.Contains(src, `DROP SCHEMA IF EXISTS " + schema + " CASCADE`) {
+		t.Error("dropOrphanedSchema does not drop with IF EXISTS and CASCADE, so the " +
+			"first clean run fails on the drop instead")
+	}
+
+	// The fix that looks equivalent and is not. CREATE SCHEMA IF NOT EXISTS
+	// leaves the previous run's tables and rows in place, and the test then
+	// passes or fails against data it did not create, which is worse than the
+	// error it replaces.
+	// The call, not the words: the comment above dropOrphanedSchema explains
+	// why IF NOT EXISTS is wrong, and a guard matching that prose can never go
+	// green. Third time today, so: guard on the Exec, not the sentence.
+	if strings.Contains(src, `Exec("CREATE SCHEMA IF NOT EXISTS`) {
+		t.Error("a schema is created with IF NOT EXISTS, which leaves the previous run's " +
+			"rows in place and lets a test pass against data it did not create")
+	}
+
+	// And it must drop only the name this run is about to use. go test runs
+	// packages in parallel against one database, so a sweep at startup would
+	// drop the live schemas of another package's run.
+	for _, forbidden := range []string{"LIKE 'test\\_%'", `information_schema.schemata`} {
+		if strings.Contains(src, forbidden) {
+			t.Errorf("the testkit enumerates schemas (%s). go test runs packages in "+
+				"parallel against one database, so dropping every test_%% schema it can "+
+				"see would destroy another package's live run", forbidden)
+		}
+	}
+}
+
+// The drop runs on the same connection that then creates, and before it.
+// A guard placed after the create would compile and do nothing.
+func TestTheDropComesBeforeTheCreate(t *testing.T) {
+	src := apiTestKitGo()
+
+	for _, handle := range []string{"admin", "db"} {
+		drop := strings.Index(src, "dropOrphanedSchema(tb, "+handle+", schema)")
+		if drop < 0 {
+			t.Errorf("no drop guard on the %s handle", handle)
+			continue
+		}
+		create := strings.Index(src[drop:], `Exec("CREATE SCHEMA `)
+		if create < 0 {
+			t.Errorf("the %s handle's drop guard is not followed by a CREATE SCHEMA, so "+
+				"it is guarding nothing", handle)
+			continue
+		}
+		// Nothing but whitespace, a comment and the error check between them.
+		between := src[drop : drop+create]
+		if strings.Count(between, "\n") > 6 {
+			t.Errorf("the %s handle's drop and create are %d lines apart; the guard should "+
+				"sit immediately above the create it protects", handle, strings.Count(between, "\n"))
+		}
+	}
+}
