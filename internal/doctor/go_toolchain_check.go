@@ -76,7 +76,13 @@ func checkGoToolchain(p *project) []Finding {
 }
 
 // localGoVersion is what `go version` prints, or false when there is no Go.
-func localGoVersion() (string, bool) {
+//
+// A variable, so a test can pin it. Every other check in this package reads
+// the project; this one reads the machine, which made every test that asserts
+// "a correct project reports nothing" depend on the Go the developer happened
+// to have installed. Raising the 1.27 floor to 1.27.5 turned that latent
+// machine-dependence into two red tests on a correct project.
+var localGoVersion = func() (string, bool) {
 	path, err := exec.LookPath("go")
 	if err != nil {
 		return "", false

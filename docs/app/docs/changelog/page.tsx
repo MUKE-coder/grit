@@ -91,6 +91,93 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.624.1 */}
+            <div className="mb-12" id="v3.624.1">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.624.1
+                </span>
+                <span className="text-sm text-muted-foreground">December 13, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>One version, seven copies of it</h3>
+
+                <p>
+                  The Go toolchain pin moves to <code>1.26.12</code> for{' '}
+                  <code>GO-2026-7049</code>, <code>-7051</code> and{' '}
+                  <code>-7052</code>: three advisories in <code>net/http</code>{' '}
+                  that an internet-facing API reaches on every request. One
+                  pools an HTTPS-proxied HTTP/2 connection under the target
+                  authority, and the other two burn CPU, on IDNA processing and
+                  on forwarding trailers through{' '}
+                  <code>httputil.ReverseProxy</code>.
+                </p>
+
+                <p>
+                  <code>golang.org/x/net</code> moves with it, to{' '}
+                  <code>v0.64.0</code>. Two of the three are standard library
+                  advisories, and that module carries its own copy of{' '}
+                  <code>x/net/idna</code> and <code>x/net/http2</code>, so
+                  raising the toolchain does not raise them there. Both halves
+                  move or only half the fix lands. It is a{' '}
+                  <code>grit upgrade</code> floor now and not only a scaffold
+                  pin, which is the difference between reaching new projects and
+                  reaching every project.
+                </p>
+
+                <h4>Why this took four releases</h4>
+
+                <p>
+                  The <code>Vulnerability scan</code> job had been red since 10
+                  December, through three releases, and the thing that was wrong
+                  was never a decision. It was a literal. The Go version lived
+                  in one constant and six copies, and only two of the six were
+                  coupled to a test: the API <code>go.mod</code> and the two
+                  compose Dockerfiles. The desktop app&apos;s two{' '}
+                  <code>go.mod</code> templates, the generated lint
+                  workflow&apos;s <code>setup-go</code> step, and sixteen{' '}
+                  <code>setup-go</code> steps in Grit&apos;s own workflows were
+                  each a copy nothing compared to anything.
+                </p>
+
+                <p>
+                  So the four uncoupled copies are gone. They read{' '}
+                  <code>GoToolchainPin</code> directly, which is a constant, so
+                  the concatenation is still a constant expression and nothing
+                  can disagree with it by construction. What cannot read a Go
+                  constant, which is Grit&apos;s own sixteen workflow steps, is
+                  swept by a test that reads the workflow files off disk.
+                </p>
+
+                <p>
+                  Three guards, all mutation-checked by moving the pin and
+                  watching them fail. One sweeps every template that emits a Go
+                  version in any of its three spellings, a <code>go.mod</code>{' '}
+                  directive, a <code>setup-go</code> input or a{' '}
+                  <code>golang:</code> image tag, and fails if it finds fewer
+                  than six, so a regexp that stops matching cannot look like a
+                  pass. One reads the repository&apos;s own workflows. The third
+                  catches something that was already wrong:{' '}
+                  <code>GoPatchFloors</code>, which is what{' '}
+                  <code>grit doctor</code> warns a reader&apos;s own Go against,
+                  said <code>1.26</code> was safe from patch 10 while the pin
+                  said 11. A project on the exact patch the scaffold had already
+                  decided against got no warning. The floor for the pin&apos;s
+                  own minor is now the pin, and the <code>1.27</code> floor
+                  moves to <code>1.27.5</code>, which is where the same three
+                  advisories are fixed on that minor.
+                </p>
+
+                <p className="text-sm text-muted-foreground">
+                  The scan job builds and scans a freshly generated project, so
+                  the fix is only real once CI is green on it; the runner&apos;s
+                  own Go decides what govulncheck reports about the standard
+                  library, which is why the sixteen workflow steps count.
+                </p>
+              </div>
+            </div>
+
             {/* v3.624.0 */}
             <div className="mb-12" id="v3.624.0">
               <div className="flex items-center gap-3 mb-4">

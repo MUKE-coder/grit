@@ -17,8 +17,9 @@ import (
 // eight of them (H11 in the contact-app review), including the encoding/xml
 // behind SAML sign-in; Go 1.26.8 and below, GO-2026-6617, an HPACK encoder race
 // that crashes an HTTP/2 server; Go 1.26.9 and below, GO-2026-6809 in
-// crypto/x509, which govulncheck reaches through ordinary formatting.
-const goToolchainFloor = "1.26.11"
+// crypto/x509, which govulncheck reaches through ordinary formatting; Go
+// 1.26.11 and below, GO-2026-7049, -7051 and -7052 in net/http.
+const goToolchainFloor = "1.26.12"
 
 // goModEdit runs go mod edit in dir. A variable, so a test can see the call
 // without a Go toolchain.

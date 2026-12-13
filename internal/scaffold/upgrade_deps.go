@@ -46,6 +46,14 @@ var frameworkDeps = []FrameworkDep{
 	{"github.com/xuri/excelize/v2", "v2.11.1-0.20261003002531-6258dcebc4e2",
 		"GO-2026-6684, 6685, 6688, 6689 and 6695: a crafted workbook panics the request or exhausts memory through unbounded CFB stream allocation, and every one of them is reachable from the spreadsheet import"},
 	{"golang.org/x/crypto", "v0.57.0", "govulncheck flags releases before v0.56.0"},
+	// The toolchain half of GO-2026-7051 and -7052 is go1.26.12, which
+	// repairGoToolchain raises. This is the other half: x/net vendors its own
+	// x/net/idna and x/net/http2, so the standard library fix does not reach
+	// them. The scaffold pin alone would have left every existing project on
+	// v0.62.0, which is the gap that made this a floor rather than a template
+	// edit.
+	{"golang.org/x/net", XNetVersion,
+		"GO-2026-7051 and GO-2026-7052: excessive CPU in IDNA processing and in ReverseProxy trailer forwarding, both reachable from a generated API's own server, and both carried by this module independently of the Go release"},
 	{"filippo.io/edwards25519", "v1.2.0", "govulncheck flags releases before v1.1.1"},
 	{"github.com/gorilla/mux", "v1.8.1", "goth's gothic links it in and still asks for v1.6.2, from 2018"},
 	// Published on 2026-11-24, all four reachable from a generated project, and

@@ -194,8 +194,18 @@ func write(t *testing.T, files map[string]string) string {
 
 // run audits a project built from the clean one with changes applied. A change
 // with an empty body deletes the file.
+//
+// It pins the Go on PATH, because go-toolchain-vulnerable is the one check that
+// reads the machine rather than the project. Without this, every test here that
+// asserts a correct project reports nothing passes or fails on whichever Go the
+// developer installed, and says "a correct project produced 1 finding" when it
+// means "your own Go is behind". A test for the check itself pins the version
+// deliberately instead: see TestTheToolchainCheckReadsThePinnedFloors.
 func run(t *testing.T, changes map[string]string) *Report {
 	t.Helper()
+	if !goPinned {
+		pinGo(t, "go version go"+scaffold.GoToolchainPin+" windows/amd64")
+	}
 	files := cleanProject()
 	for name, body := range changes {
 		if body == "" {
@@ -220,6 +230,68 @@ func fired(r *Report, check string) []Finding {
 		}
 	}
 	return out
+}
+
+// goPinned says a test has pinned the Go version deliberately, so run() leaves
+// it alone. Without it run()'s own safe default would overwrite the pin a
+// subtest had just set, and every "below the floor" case would silently assert
+// nothing.
+var goPinned bool
+
+// pinGo replaces what the toolchain check sees on PATH for one test.
+func pinGo(t *testing.T, version string) {
+	t.Helper()
+	orig, wasPinned := localGoVersion, goPinned
+	localGoVersion = func() (string, bool) { return version, true }
+	goPinned = true
+	t.Cleanup(func() { localGoVersion, goPinned = orig, wasPinned })
+}
+
+// The toolchain check had no test of its own, which is why nobody noticed that
+// GoPatchFloors["1.26"] said 10 while GoToolchainPin said 11: a reader on the
+// exact patch the scaffold had decided against got no warning.
+func TestTheToolchainCheckReadsThePinnedFloors(t *testing.T) {
+	pin := scaffold.GoToolchainPin
+
+	t.Run("the pin itself is clean", func(t *testing.T) {
+		pinGo(t, "go version go"+pin+" linux/amd64")
+		if got := fired(run(t, nil), "go-toolchain-vulnerable"); len(got) != 0 {
+			t.Errorf("go%s is the version a generated project asks for, and the check "+
+				"warns about it: %+v", pin, got)
+		}
+	})
+
+	t.Run("a patch below a known floor warns", func(t *testing.T) {
+		for minor, floor := range scaffold.GoPatchFloors {
+			if floor == 0 {
+				continue
+			}
+			below := fmt.Sprintf("go version go%s.%d linux/amd64", minor, floor-1)
+			pinGo(t, below)
+			if got := fired(run(t, nil), "go-toolchain-vulnerable"); len(got) != 1 {
+				t.Errorf("%s is below the %s floor of %d and produced %d finding(s)",
+					below, minor, floor, len(got))
+			}
+		}
+	})
+
+	t.Run("a minor this release never heard of is left alone", func(t *testing.T) {
+		// Warning here would be inventing a vulnerability in a Go that did not
+		// exist when this shipped, and a check that guesses gets switched off.
+		pinGo(t, "go version go1.99.0 linux/amd64")
+		if got := fired(run(t, nil), "go-toolchain-vulnerable"); len(got) != 0 {
+			t.Errorf("an unknown minor produced %+v", got)
+		}
+	})
+
+	t.Run("no Go on PATH is not a finding", func(t *testing.T) {
+		orig := localGoVersion
+		localGoVersion = func() (string, bool) { return "", false }
+		t.Cleanup(func() { localGoVersion = orig })
+		if got := fired(run(t, nil), "go-toolchain-vulnerable"); len(got) != 0 {
+			t.Errorf("somebody working on the frontend was asked about a toolchain: %+v", got)
+		}
+	})
 }
 
 func TestACorrectProjectHasNothingToReport(t *testing.T) {

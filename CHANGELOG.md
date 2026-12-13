@@ -23,6 +23,25 @@ Also worth knowing:
 ---
 
 
+## v3.624.1 - December 13, 2026
+
+### One version, seven copies of it
+
+The Go toolchain pin moves to `1.26.12` for `GO-2026-7049`, `-7051` and `-7052`: three advisories in `net/http` that an internet-facing API reaches on every request. One pools an HTTPS-proxied HTTP/2 connection under the target authority, and the other two burn CPU, on IDNA processing and on forwarding trailers through `httputil.ReverseProxy`.
+
+`golang.org/x/net` moves with it, to `v0.64.0`. Two of the three are standard library advisories, and that module carries its own copy of `x/net/idna` and `x/net/http2`, so raising the toolchain does not raise them there. Both halves move or only half the fix lands. It is a `grit upgrade` floor now and not only a scaffold pin, which is the difference between reaching new projects and reaching every project.
+
+#### Why this took four releases
+
+The `Vulnerability scan` job had been red since 10 December, through three releases, and the thing that was wrong was never a decision. It was a literal. The Go version lived in one constant and six copies, and only two of the six were coupled to a test: the API `go.mod` and the two compose Dockerfiles. The desktop app's two `go.mod` templates, the generated lint workflow's `setup-go` step, and sixteen `setup-go` steps in Grit's own workflows were each a copy nothing compared to anything.
+
+So the four uncoupled copies are gone. They read `GoToolchainPin` directly, which is a constant, so the concatenation is still a constant expression and nothing can disagree with it by construction. What cannot read a Go constant, which is Grit's own sixteen workflow steps, is swept by a test that reads the workflow files off disk.
+
+Three guards, all mutation-checked by moving the pin and watching them fail. One sweeps every template that emits a Go version in any of its three spellings, a `go.mod` directive, a `setup-go` input or a `golang:` image tag, and fails if it finds fewer than six, so a regexp that stops matching cannot look like a pass. One reads the repository's own workflows. The third catches something that was already wrong: `GoPatchFloors`, which is what `grit doctor` warns a reader's own Go against, said `1.26` was safe from patch 10 while the pin said 11. A project on the exact patch the scaffold had already decided against got no warning. The floor for the pin's own minor is now the pin, and the `1.27` floor moves to `1.27.5`, which is where the same three advisories are fixed on that minor.
+
+The scan job builds and scans a freshly generated project, so the fix is only real once CI is green on it; the runner's own Go decides what govulncheck reports about the standard library, which is why the sixteen workflow steps count.
+
+
 ## v3.624.0 - December 13, 2026
 
 ### A number spent on a row that was never written

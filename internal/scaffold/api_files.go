@@ -262,7 +262,12 @@ func importJobHandlerGo() string { return tmpl("api/handlers/import_job.go") }
 // by Trivy on the generated API: govulncheck does not report it because
 // nothing generated calls that package, which is the whole reason that job
 // exists.
-const XNetVersion = "v0.62.0"
+//
+// v0.64.0 for GO-2026-7051 and GO-2026-7052. Those two are standard library
+// advisories fixed in go1.26.12, and this module ships its own copy of
+// x/net/idna and x/net/http2, so raising the toolchain does not raise them
+// here. Both halves move together or only half the fix lands.
+const XNetVersion = "v0.64.0"
 
 func apiGoMod(opts Options) string {
 	return fmt.Sprintf(`module %s
@@ -394,7 +399,7 @@ require (
 	// HTTP/2 again, and reached from the API's own server: GO-2026-6617 is the
 	// HPACK encoder race that go1.26.10 fixes in the standard library's copy,
 	// and this module carries its own. Raising the toolchain does not raise it.
-	golang.org/x/net `+XNetVersion+` // GO-2026-6617, -6612, -6611, -6603, CVE-2026-78661
+	golang.org/x/net `+XNetVersion+` // GO-2026-7052, -7051, -6617, -6612, -6611, -6603, CVE-2026-78661
 	golang.org/x/oauth2 v0.27.0 // CVE-2025-22868
 	golang.org/x/text v0.39.0 // GO-2026-5970
 	// Pulled in by the MySQL driver; govulncheck flags releases before v1.1.1.
