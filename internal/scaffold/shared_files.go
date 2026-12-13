@@ -361,6 +361,7 @@ export {
   fromMajor,
   formatMoney,
   zeroMoney,
+  DISPLAY_LOCALE,
 } from "./money";
 ` + sharedModelTypeExports() + `// grit:types
 `
@@ -544,7 +545,9 @@ export type Money = z.infer<typeof MoneySchema>;
 }
 
 func sharedMoneyTypes() string {
-	return `/** An amount in minor units, and the currency it is denominated in.
+	return `import { brand } from "../brand.config";
+
+/** An amount in minor units, and the currency it is denominated in.
  *
  * Mirrors internal/money in the Go API. The amount is always an integer count
  * of the currency's smallest unit: 1999 USD is $19.99, and 50000 UGX is
@@ -593,16 +596,36 @@ export function fromMajor(major: number, currency = "USD"): Money {
   return { amount: Math.round(major * scale), currency };
 }
 
-/** Formats for display, using the browser's own currency rules.
+/** The locale money is formatted in when a call site does not name one.
  *
- * Intl knows the symbol, its position and the grouping separator for the
- * user's locale, all of which vary and none of which are worth reimplementing.
+ * Read from brand.config.ts, which is the project's own file, so pinning it
+ * takes no drift warning from grit doctor the way editing a generated cell
+ * renderer would.
+ *
+ * The cast and the fallback are deliberate: a project upgraded from before
+ * this existed has a brand.config.ts with no locale in it, and a missing
+ * field has to degrade to a fixed locale rather than fail the typecheck of
+ * every app that renders an amount.
+ *
+ * Never undefined. Undefined is what Intl reads as "ask the device", which
+ * is how one stored amount came to render two ways (grit#328).
+ */
+export const DISPLAY_LOCALE: string =
+  (brand as { locale?: string }).locale || "en-US";
+
+/** Formats for display, using the project's currency rules.
+ *
+ * Intl knows the symbol, its position and the grouping separator for a
+ * locale, all of which vary and none of which are worth reimplementing. The
+ * locale is the project's, not the reader's: see DISPLAY_LOCALE. Pass one
+ * explicitly for the cases that genuinely want the reader's own formatting.
+ *
  * Falls back to a plain code-and-number when a currency is not one Intl
  * recognises, which is better than throwing inside a table cell.
  */
 export function formatMoney(
   m: Money | null | undefined,
-  locale?: string,
+  locale: string = DISPLAY_LOCALE,
 ): string {
   if (!m) return "";
   const currency = (m.currency || "USD").toUpperCase();

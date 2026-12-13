@@ -76,11 +76,48 @@ func ensureSharedMoneyModule(sharedRoot string) error {
 	); err != nil {
 		return err
 	}
-	return appendExport(
-		filepath.Join(sharedRoot, "types", "index.ts"),
-		"export {\n  type Money,\n  currencyExponent,\n  toMajor,\n  fromMajor,\n  formatMoney,\n  zeroMoney,\n} from \"./money\";",
-		"formatMoney",
-	)
+	typesBarrel := filepath.Join(sharedRoot, "types", "index.ts")
+	if err := appendExport(typesBarrel, moneyBarrelExportLine(), "formatMoney"); err != nil {
+		return err
+	}
+	return ensureLocaleExport(typesBarrel)
+}
+
+// ensureLocaleExport adds DISPLAY_LOCALE to a types barrel that already
+// re-exports the money module.
+//
+// Its own pass because appendExport is gated on the marker already being
+// absent, and the marker is formatMoney. Every project that has ever had a
+// money field already has that line, so appendExport correctly does nothing
+// and the new symbol never arrives: a fresh project exported DISPLAY_LOCALE
+// and an upgraded one did not, from the same module (grit#328).
+//
+// types/index.ts cannot be delivered whole the way brand.config.ts is,
+// because it carries a // grit:types anchor and one export line per resource.
+// So this edits in place, and says so rather than guessing when the block is
+// not the one the generator wrote.
+func ensureLocaleExport(path string) error {
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	content := string(body)
+	if strings.Contains(content, "DISPLAY_LOCALE") {
+		return nil
+	}
+	const anchor = "  zeroMoney,\n} from \"./money\";"
+	if !strings.Contains(content, anchor) {
+		// Not an error. A barrel somebody has reformatted still works; it
+		// simply does not re-export the one new name, and nothing in the
+		// framework imports it from here.
+		fmt.Println("  ⚠ packages/shared/types/index.ts does not carry the generated money " +
+			"export block; add DISPLAY_LOCALE to it by hand if you want it re-exported")
+		return nil
+	}
+	content = strings.Replace(content, anchor, "  zeroMoney,\n  DISPLAY_LOCALE,\n} from \"./money\";", 1)
+	fmt.Println("  \u2713 packages/shared/types/index.ts: re-exports DISPLAY_LOCALE, the locale " +
+		"money is formatted in when a call site does not name one (grit#328)")
+	return os.WriteFile(path, []byte(content), 0o644)
 }
 
 // appendExport adds a line to a barrel file unless the marker is already there.
@@ -239,4 +276,23 @@ func ensureMoneyResourceTypes(path string) error {
 		return nil
 	}
 	return os.WriteFile(path, []byte(content), 0o644)
+}
+
+// moneyBarrelExportLine is the types-barrel export the money upgrade appends
+// to an existing project.
+//
+// Its own function because two things have to name the same symbols: this, and
+// the barrel the scaffold writes for a new project. A test per side passes
+// while the pair is broken, so TestBothBarrelWritersExportTheLocale reads both
+// from here.
+func moneyBarrelExportLine() string {
+	return "export {\n" +
+		"  type Money,\n" +
+		"  currencyExponent,\n" +
+		"  toMajor,\n" +
+		"  fromMajor,\n" +
+		"  formatMoney,\n" +
+		"  zeroMoney,\n" +
+		"  DISPLAY_LOCALE,\n" +
+		"} from \"./money\";"
 }

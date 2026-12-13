@@ -103,6 +103,12 @@ var checks = []struct {
 	// project that has not upgraded has no other way to find out, and the
 	// symptom is a duplicate key on the busiest day of the month (grit#324).
 	{"sequence-first-use-race", checkSequenceRace},
+	// A CSV importer inserting in batches under ON CONFLICT DO NOTHING while
+	// the model numbers a column, so every row the database declines still
+	// spends a number. Here as well as in the upgrade because a hand-written
+	// importer gets no repair, and because the repair's gate missed every
+	// project reaching its counters through a wrapper (grit#326, grit#327).
+	{"sequence-import-gap", checkSequenceImportGap},
 	// A checked-in SQL pair that cannot be loaded, or cannot be rolled back.
 	// Both are readable from the files, so they are found before a deploy
 	// rather than after AutoMigrate has already run (grit#162).

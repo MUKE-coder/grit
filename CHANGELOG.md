@@ -23,6 +23,39 @@ Also worth knowing:
 ---
 
 
+## v3.625.0 - December 13, 2026
+
+### A fix that reached the wrong projects, and an amount that rendered two ways
+
+Two reports, both filed the same day against v3.624.0, and both of them about the half of a fix that nobody checks: who it actually reaches.
+
+#### The gate that matched a literal
+
+v3.624.0 stopped the CSV importer spending a sequence number on a row that `ON CONFLICT DO NOTHING` then declined to write. The repair that carries it to an existing project is gated on the model really numbering a column, read off disk, because the hook is the thing that spends the number and a flag in a definition is not.
+
+That gate matched `sequence.Next(tx,` literally, and it missed every project that reaches its counters through a wrapper. Which is not an exotic shape: a multi-tenant product wants a counter per organisation, so the choice of bucket has to live somewhere, and `models` must not import `services`. What is left is the model itself or a small package beside it, which is how `internal/refs` gets written. The project that filed this upgraded 746 files, had none of its four importers rewritten, and could not tell that from being already correct, because a pass that rewrites nothing prints nothing.
+
+The gate follows one level now, resolving the calls in `BeforeCreate` to project-local packages and asking whether any of them imports `internal/sequence`. One level and deliberately not more: a wrapper exists only to pick a bucket, and a project hiding its numbering behind a chain has decided no tool reading its source should find it.
+
+And a 39th `grit doctor` check, `sequence-import-gap`, which is the better half of the report. Doctor is where a project goes to ask what is wrong with it today, it needs no upgrade to be useful, and it finds the importers no repair ever looks at, because somebody wrote them by hand. It names the file rather than leaving anybody to re-read a 746-file diff.
+
+Measured on the wrapper shape, two rows imported twice. With the repaired importer: the second import creates nothing, skips 2, and the counter holds at 2. With the batched flush put back: the counter moves 2 to 4, and two references belong to rows that do not exist.
+
+#### Whose locale is the money in
+
+`formatMoney` passed its locale straight to `Intl.NumberFormat`, and every call site in a generated project passed nothing. Intl reads nothing as "ask the device", so one stored amount rendered differently depending on the machine the page was open on: `50000 UGX` is `USh 50,000` under `en-UG` and `UGX 50,000` under `en-US`.
+
+Both are correct, which is the whole problem. In a rental product a landlord on a laptop and a tenant on a phone read the same receipt two ways, and nobody notices until somebody holds the printed copy next to the screen.
+
+The locale is a project decision now, and it lives in `packages/shared/brand.config.ts` beside the name and the logo. That is the point of putting it there: it is your own file, so pinning it takes no drift warning from `grit doctor`, which is what editing the generated cell renderer would have cost. The default is `en-US` rather than the device, so a fresh project renders the same figure for everybody; a call site that genuinely wants the reader's own formatting still passes a locale explicitly.
+
+Nothing on the Go side needed it: `money.String()` has always been locale-independent, so there was exactly one surface with this bug rather than two to keep in step.
+
+#### The export that did not travel
+
+Worth recording, because it is the same mistake as the first half of this release in miniature. The new `DISPLAY_LOCALE` was added to the types barrel the scaffold writes, and the upgrade's own barrel line, and a test read both and passed. On a real upgrade it did not arrive: `appendExport` is gated on its marker being absent, the marker is `formatMoney`, and every project that has ever had a money field already has that line. So a fresh project exported it and an upgraded one did not, from the same module. Its own pass now, with its own gate, and the test compares the outcome rather than the two writers.
+
+
 ## v3.624.2 - December 13, 2026
 
 ### A rate limit a permission can raise, and a comment pointing at a page that is not there

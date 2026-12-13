@@ -122,6 +122,11 @@ var importModelRe = regexp.MustCompile(`item := models\.(\w+)\{\}`)
 // Read from the model on disk rather than from a flag, because that is the
 // thing that decides it: the hook is what spends the number. A project whose
 // model has been hand-edited to drop the hook correctly gets the batch path.
+//
+// ModelNumbersAColumn follows one level into a project-local wrapper, because
+// a counter per organisation is written as a wrapper and the first version of
+// this gate matched sequence.Next( literally and missed every one of them
+// (grit#327).
 func importerIsAutoNumbered(src, apiRoot string) bool {
 	if apiRoot == "" {
 		return false
@@ -131,9 +136,7 @@ func importerIsAutoNumbered(src, apiRoot string) bool {
 		return false
 	}
 	path := filepath.Join(apiRoot, "internal", "models", toSnake(m[1])+".go")
-	// The call, not the word: a comment mentioning sequence.Next must not
-	// count. See the guard-matches-its-own-prose lesson.
-	return fileContains(path, "sequence.Next(tx,")
+	return ModelNumbersAColumn(apiRoot, path)
 }
 
 // repairImportSequenceGap swaps the batched flush for the per-row one on an

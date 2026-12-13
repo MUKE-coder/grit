@@ -124,6 +124,11 @@ const checks: { name: string; level: string; what: string }[] = [
     what: 'A sequence counter that is created only when a row-level lock finds nothing. SELECT ... FOR UPDATE locks rows, so the first caller of a new counter wins and every other concurrent caller fails on the primary key: for a monthly counter that is the first number of every month. internal/sequence/sequence.go is written once and never refreshed, so grit upgrade is the only thing that fixes it.',
   },
   {
+    name: 'sequence-import-gap',
+    level: 'warning',
+    what: 'A CSV importer inserting in batches under ON CONFLICT DO NOTHING while the model numbers a column in BeforeCreate. The hook runs before the insert reaches the database, so every row the database declines has already taken its number, and the series ends up with references belonging to rows that do not exist. grit upgrade carries the fix; this finds the hand-written importers it never looks at, and the projects whose numbering goes through a wrapper.',
+  },
+  {
     name: 'sql-migration-unpaired',
     level: 'error / warning',
     what: 'A checked-in SQL migration with only one half, which stops grit migrate loading the directory at all. A warning when the up file changes the schema and the down file is empty, because that rolls back silently.',
@@ -224,7 +229,7 @@ export default function DoctorPage() {
 
               <CodeBlock terminal code={`$ grit doctor
 
-  38 checks over 0 resource(s)
+  39 checks over 0 resource(s)
 
   ✓ Nothing to report.`} />
 
@@ -243,7 +248,7 @@ export default function DoctorPage() {
 
               <CodeBlock terminal code={`$ grit doctor
 
-  38 checks over 10 resource(s)
+  39 checks over 10 resource(s)
 
   ✗ Product has encrypted fields, and FIELD_ENCRYPTION_KEY is not set in .env, so they are stored in the clear
       set FIELD_ENCRYPTION_KEY to 32 random bytes (openssl rand -base64 32), or set it in the deployment's environment

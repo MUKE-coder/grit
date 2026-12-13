@@ -25,6 +25,24 @@ export const brand = {
   /** Display name shown on auth pages, the sidebar header, and emails. */
   name: %q,
 
+  /** The locale every money figure is formatted in. A BCP 47 tag.
+   *
+   *  This is a project decision and it has to be made here, because the
+   *  alternative is the reader's own device and that is not a decision at
+   *  all. Intl picks the symbol, its position and the grouping separator
+   *  from the locale, so the SAME stored amount renders differently on
+   *  different machines: 50000 UGX is "USh 50,000" under en-UG and
+   *  "UGX 50,000" under en-US. A landlord on a laptop set to en-US and a
+   *  tenant on a phone set to en-UG then read one receipt two ways, and
+   *  nobody notices until somebody holds the printed copy next to the
+   *  screen (grit#328).
+   *
+   *  Set it to where your customers are, not to where your servers are.
+   *  A call site that genuinely wants the reader's own formatting passes a
+   *  locale to formatMoney explicitly, which still works.
+   */
+  locale: "en-US",
+
   /** One-line hero headline on the auth split panel. Keep it under 50 chars. */
   tagline: "Manage everything\nin one place.",
 

@@ -155,12 +155,58 @@ GROUP BY price_currency;`}
 
 const price: Money = { amount: 1999, currency: "USD" };
 
-formatMoney(price)            // "$19.99"  -- via Intl, in the viewer's locale
+formatMoney(price)            // "$19.99"  -- via Intl, in the project's locale
 toMajor(price)                // 19.99     -- display only, never arithmetic
 fromMajor(19.99, "USD")       // { amount: 1999, currency: "USD" }
 
 formatMoney({ amount: 50000, currency: "UGX" })  // "UGX 50,000", not 500`}
                 />
+              </div>
+
+              {/* Locale */}
+              <div className="mb-12">
+                <h2 className="text-2xl font-semibold tracking-tight mb-4">
+                  Which locale it formats in
+                </h2>
+                <p className="text-muted-foreground leading-relaxed mb-4">
+                  The project&rsquo;s, not the reader&rsquo;s. It is set in{' '}
+                  <code>packages/shared/brand.config.ts</code>, which is your own
+                  file, so pinning it takes no drift warning from{' '}
+                  <code>grit doctor</code> the way editing a generated cell
+                  renderer would.
+                </p>
+                <CodeBlock
+                  language="typescript"
+                  code={`// packages/shared/brand.config.ts
+export const brand = {
+  name: "Acme",
+  locale: "en-UG",   // every amount formats the same way for everybody
+  ...
+};`}
+                />
+                <p className="text-muted-foreground leading-relaxed mt-4 mb-4">
+                  This matters more than it looks. Intl takes the symbol, its
+                  position and the grouping separator from the locale, so one
+                  stored amount renders several ways:
+                </p>
+                <CodeBlock
+                  language="typescript"
+                  code={`const rent = { amount: 50000, currency: "UGX" };
+
+formatMoney(rent, "en-UG")   // "USh 50,000"
+formatMoney(rent, "en-US")   // "UGX 50,000"
+formatMoney(rent, "de-DE")   // "50.000 UGX"`}
+                />
+                <p className="text-muted-foreground leading-relaxed mt-4">
+                  All three are correct, which is exactly the problem. Before
+                  v3.625.0 the default was the <em>runtime&rsquo;s</em> locale, so a
+                  landlord on a laptop set to <code>en-US</code> and a tenant on a
+                  phone set to <code>en-UG</code> read the same receipt two ways,
+                  and nobody noticed until somebody held the printed copy next to
+                  the screen. Pass a locale explicitly for the cases that
+                  genuinely want the reader&rsquo;s own formatting; the default is
+                  a decision the project makes once.
+                </p>
               </div>
 
               {/* Exponents */}
