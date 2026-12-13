@@ -37,6 +37,11 @@ type Suite struct {
 	Cmd   string
 	Args  []string
 
+	// Env is added to the inherited environment for this suite only, as
+	// KEY=VALUE. It is how --postgres points the Go suite at a throwaway
+	// database without putting it in the developer's shell.
+	Env []string
+
 	// SkipReason, when set, means the suite cannot run here. It is always
 	// reported, never hidden.
 	SkipReason string
@@ -59,6 +64,17 @@ type Options struct {
 	// the API and the frontends already running; failing against a server that
 	// was never started tells you nothing about your code.
 	E2E bool
+
+	// PostgresDSN runs the Go suite against a real Postgres instead of
+	// SQLite. The command starts a throwaway container and puts its DSN here;
+	// an empty string means SQLite, which stays the default because it needs
+	// nothing installed.
+	//
+	// It exists because SQLite hides a whole class of fault: a transaction
+	// Postgres marks aborted after a failed statement, a locking read that
+	// means something, a type it will not coerce. Those turn up in CI or in
+	// production, which are the two worst places to find them.
+	PostgresDSN string
 }
 
 // Discover works out which suites apply to the project rooted at root.
@@ -88,6 +104,14 @@ func discoverGo(root string, opts Options) Suite {
 	}
 	if opts.Cover {
 		s.Args = append(s.Args, "-cover")
+	}
+	if opts.PostgresDSN != "" {
+		s.Label = "Go (Postgres)"
+		s.Env = append(s.Env, DatabaseURLEnv+"="+opts.PostgresDSN)
+		// -count=1 because the point of this run is the engine, and a result
+		// cached from a SQLite run would satisfy the cache while testing
+		// nothing. See the test-cache-hides-a-break lesson.
+		s.Args = append(s.Args, "-count=1")
 	}
 	return s
 }
@@ -186,6 +210,9 @@ func Run(suites []Suite, out io.Writer, errOut io.Writer) []Result {
 		c.Dir = s.Dir
 		c.Stdout = out
 		c.Stderr = errOut
+		if len(s.Env) > 0 {
+			c.Env = append(os.Environ(), s.Env...)
+		}
 		err := c.Run()
 		elapsed := time.Since(start)
 

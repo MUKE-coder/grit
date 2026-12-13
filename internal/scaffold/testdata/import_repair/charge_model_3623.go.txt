@@ -1,0 +1,55 @@
+package models
+
+import (
+	"time"
+
+	"gorm.io/gorm"
+
+	"fixcap/apps/api/internal/ids"
+	"fixcap/apps/api/internal/money"
+	"fixcap/apps/api/internal/sequence"
+)
+
+// Charge represents a charge in the system.
+type Charge struct {
+	ID        string         `gorm:"primarykey;size:36" json:"id"`
+	Code      string         `gorm:"size:255;uniqueIndex" json:"code" binding:"required" search:"trigram"`
+	Reference string         `gorm:"size:255" json:"reference" search:"trigram"`
+	Amount    money.Money    `gorm:"embedded;embeddedPrefix:amount_" json:"amount"`
+	Version   int            `gorm:"not null;default:1" json:"version"`
+	CreatedAt time.Time      `gorm:"index" json:"created_at"`
+	UpdatedAt time.Time      `gorm:"index" json:"updated_at"`
+	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+	// ArchivedAt is the "put this away without destroying it" state, and it is
+	// deliberately not DeletedAt. A soft delete is invisible to every query and
+	// means the row is gone as far as the app is concerned; an archived row is
+	// still listable, still exportable and still restorable in one click. The
+	// list endpoint hides archived rows unless ?archived=true asks for them.
+	ArchivedAt *time.Time `gorm:"index" json:"archived_at,omitempty"`
+}
+
+// BeforeCreate generates a UUID before inserting.
+func (m *Charge) BeforeCreate(tx *gorm.DB) error {
+	if m.ID == "" {
+		m.ID = ids.New()
+	}
+	if m.Reference == "" {
+		n, err := sequence.Next(tx, sequence.Config{
+			Name:   "charge_reference",
+			Prefix: "CHG",
+			Reset:  sequence.ResetMonthly,
+			Width:  4,
+		}, time.Now())
+		if err != nil {
+			return err
+		}
+		m.Reference = n
+	}
+	return nil
+}
+
+// BeforeUpdate increments Version so offline clients can detect server-side updates.
+func (m *Charge) BeforeUpdate(tx *gorm.DB) error {
+	tx.Statement.SetColumn("version", gorm.Expr("version + 1"))
+	return nil
+}

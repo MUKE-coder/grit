@@ -81,11 +81,6 @@ grit swap --list
 grit swap --revert
 grit swap --skip-check
 grit sync --check
-grit test --cover
-grit test --e2e
-grit test --go
-grit test --node
-grit test --race
 grit update --allow-downgrade
 grit update --channel
 grit update --from-release

@@ -23,6 +23,45 @@ Also worth knowing:
 ---
 
 
+## v3.624.0 - December 13, 2026
+
+### A number spent on a row that was never written
+
+One new report, three fixes from the pile of old ones, and a finding that is more useful than any of them: nine items across two long-running issues had already shipped and nobody had closed them.
+
+#### Importing the same file twice put holes in the series
+
+The CSV importer inserts in batches under `ON CONFLICT DO NOTHING`, so re-importing a file skips the rows the table already has. That is the right behaviour and it stays. What it did to an auto-numbered column was not: `BeforeCreate` calls `sequence.Next` before the insert reaches the database, so a row the database then declines to write has already taken its number. The number is gone, and the series it came from has a hole in it.
+
+Measured on a two-row file imported twice: the second import created nothing, reported `skipped: 2`, and moved the counter from 2 to 4. `CHG-202612-0003` and `CHG-202612-0004` belong to rows that do not exist. On an invoice or a receipt series that is the kind of gap an auditor asks about, and the answer is a shrug.
+
+A resource whose model numbers a column for itself now gets a different flush: one transaction per row, and a sentinel error when the insert reports `RowsAffected == 0`, so the rollback gives the number back. Everything else keeps its batch insert, because per-row transactions cost real throughput and only an auto-numbered table needs them.
+
+The report proposed catching the driver `duplicate key` error inside a savepoint. That cannot work, and measuring it is the only way to see why: under `DO NOTHING` the insert does not fail, so there is no error for a savepoint to roll back on and `err` comes back nil with the number already spent. Returning an error for `RowsAffected == 0` gets the same rollback with nothing to match per driver, and the insert never fails, so Postgres never has an aborted transaction to recover from.
+
+`grit upgrade` rewrites an importer written before this release. It is gated on the model actually calling `sequence.Next`, read off disk rather than guessed, and it matches the batched flush whole, comment included: an importer somebody has edited is reported and left alone rather than half-rewritten, and no file ends up with a comment describing code that is no longer under it.
+
+#### A public route with no rate limit of its own
+
+The organisation invitation preview is mounted outside auth, because somebody holding an invitation link has no account yet. It had no rule in the rate-limit table, so it fell through to the catch-all, which allows 300 requests per ten seconds: enough to walk the token space of a public endpoint that answers with an organisation name. It is 10 per ten seconds now. The test reads the rule out of the rate-limit template *and* the route out of the multitenant plugin in one assertion, because a test per side passes while the pair is broken.
+
+#### grit test --postgres
+
+The generated test suite runs against in-memory SQLite, which is fast and is not the database anybody deploys. A constraint, a partial index or a `FOR UPDATE` can behave differently, and green tests are no evidence either way. `grit test --postgres` starts a throwaway `postgres:16-alpine` container on a kernel-assigned port, waits until it answers queries rather than until the port opens, runs the Go suite against it with `-count=1`, and removes the container on the way out. The `-count=1` matters: without it a result cached from a SQLite run satisfies the cache and the Postgres run tests nothing.
+
+With no Docker daemon it says so and exits 1 rather than failing somewhere confusing. All six of `grit test`'s flags are documented now, not just the new one.
+
+#### testkit.AssertNoSecrets
+
+A handler test asserts the status code and the fields it cares about. Nothing asserts the absence of the fields it does not, which is how a password hash or a TOTP secret leaves in a response nobody read closely. `testkit.AssertNoSecrets(t, status, body, location)` catches both shapes: a value you hand it appearing anywhere in the body or in a `Location` header, and any of nineteen secret-shaped key names appearing unmasked. It scans the text rather than unmarshalling, so nesting does not matter, and it reports every leak rather than the first.
+
+#### Nine things that were already fixed
+
+Reading all 31 open issues turned up more closed work than open: the invitation-page two-factor sign-in, orphaned logo objects, the slug and tax-id race, and the split-domain environment variables all have tests and shipped some time ago. So did four of the ten hardening proposals and half of a fifth. An issue that stays open after its fix ships is worse than no issue, because the next person reads it as a live defect and goes looking for a bug that is not there.
+
+Fixes grit#326 and grit#199. Advances grit#179.
+
+
 ## v3.623.0 - December 12, 2026
 
 ### A counter row that was locked before it existed

@@ -110,6 +110,18 @@ func (g *Generator) writeGoImportHandler(names Names) error {
 	// reads the lockfile, so it answers "installed now" and not "ever was";
 	// this is its first caller since it was written.
 	multitenant := PluginInstalled(g.Root, "multitenant")
+
+	// Whether the model numbers a column for itself in BeforeCreate. It decides
+	// which of the two flush bodies below this importer gets, because a batch
+	// insert under OnConflict DoNothing spends a sequence number on every row
+	// it then skips (grit#326).
+	autoNumbered := false
+	for _, f := range g.Definition.Fields {
+		if f.IsAuto() {
+			autoNumbered = true
+			break
+		}
+	}
 	needTenant := false
 	for _, f := range g.Definition.Fields {
 		t := FieldType(f.Type)
@@ -304,10 +316,50 @@ func (g *Generator) writeGoImportHandler(names Names) error {
 	}
 	templateHeaders := strings.Join(headers, ",")
 	errorsImport, gormImport := "", ""
-	if needLookupErrors {
+	// An auto-numbered resource needs both regardless of whether any column
+	// resolves a lookup: the flush below returns a sentinel error from inside a
+	// transaction, which needs errors.Is and a *gorm.DB callback.
+	if needLookupErrors || autoNumbered {
 		errorsImport = "\n\t\"errors\""
 		gormImport = "\"gorm.io/gorm\"\n\t"
 	}
+
+	// Two flush bodies, chosen by whether the model numbers itself.
+	//
+	// Without an auto field a skipped row costs nothing, so the batch insert
+	// stands: CreateInBatches under OnConflict DoNothing amortises the per-row
+	// fsync that makes a large SQLite import crawl.
+	//
+	// With one, that same batch is wrong. BeforeCreate calls sequence.Next
+	// before the insert is attempted, so a row DoNothing then skips has
+	// already taken a number off the counter and never written it anywhere.
+	// Re-importing a spreadsheet, which is the thing DoNothing exists to make
+	// safe, puts a hole in the series for every duplicate row. Gap-free
+	// numbering per business is a legal requirement in a good many places,
+	// Uganda's EFRIS among them, so a hole is not cosmetic (grit#326).
+	//
+	// The fix keeps DoNothing and turns its RowsAffected == 0 into an error ON
+	// PURPOSE, so the transaction rolls back and takes the spent number with
+	// it. Catching the driver's duplicate-key error would work too, and is
+	// what the reporter proposed, but it means matching on a message that
+	// Postgres, MySQL and SQLite each spell differently, and it leaves
+	// Postgres holding a transaction it has marked aborted. Here the INSERT
+	// never fails, so neither problem arises.
+	//
+	// The cost is per-row inserts. For this resource that is a smaller loss
+	// than it looks: sequence.Next already runs three statements per row
+	// (insert-if-missing, locking read, update), so batching was only ever
+	// saving the row INSERT itself.
+	flushBody := scaffold.ImportFlushBatched
+	skipSentinel := ""
+	if autoNumbered {
+		flushBody = scaffold.ImportFlushPerRow
+		skipSentinel = scaffold.ImportSkipSentinel
+	}
+	// strings.NewReplacer makes ONE pass, so a {{Pascal}} inside text the
+	// replacer inserts is never seen again. Substitute it here instead.
+	flushBody = strings.ReplaceAll(flushBody, "{{Pascal}}", names.Pascal)
+	skipSentinel = strings.ReplaceAll(skipSentinel, "{{Pascal}}", names.Pascal)
 
 	tenantImport := ""
 	if needTenant {
@@ -336,6 +388,8 @@ func (g *Generator) writeGoImportHandler(names Names) error {
 		"{{RESOLVERS}}", resolvers.String(),
 		"{{ERRORS_IMPORT}}", errorsImport,
 		"{{GORM_IMPORT}}", gormImport,
+		"{{FLUSH}}", flushBody,
+		"{{SKIP_SENTINEL}}", skipSentinel,
 		"{{HEADERS}}", templateHeaders,
 		"{{OWNER_SETUP}}", ownerSetup,
 		"{{MONEY_SETUP}}", moneySetup,
@@ -477,7 +531,7 @@ import (
 
 	{{AUTHZ_IMPORT}}"{{MODULE}}/internal/imports"
 	"{{MODULE}}/internal/models"
-{{SETTINGS_IMPORT}}{{TENANT_IMPORT}})
+{{SETTINGS_IMPORT}}{{TENANT_IMPORT}}){{SKIP_SENTINEL}}
 
 // StartImport records a CSV import of {{Plural}} about to run: the job a client
 // polls for progress.
@@ -577,42 +631,7 @@ func (s *{{Pascal}}Service) ImportCSV(ctx context.Context, jobID, path string) {
 	}
 	batch := make([]pendingRow, 0, batchSize)
 
-	// flush inserts the accumulated batch. CreateInBatches (with OnConflict
-	// DoNothing) amortises the per-row fsync that makes large SQLite imports
-	// crawl. If the whole batch errors (a bad row can poison it), we fall back
-	// to per-row inserts so created/skipped/failed stay accurate and only the
-	// offending row is dropped.
-	flush := func() {
-		if len(batch) == 0 {
-			return
-		}
-		items := make([]models.{{Pascal}}, len(batch))
-		for i := range batch {
-			items[i] = batch[i].item
-		}
-		res := db.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(items, len(items))
-		if res.Error == nil {
-			created += int(res.RowsAffected)
-			skipped += len(items) - int(res.RowsAffected)
-		} else {
-			for i := range batch {
-				one := batch[i].item
-				r := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&one)
-				switch {
-				case r.Error != nil:
-					failed++
-					if len(rowErrors) < 50 {
-						rowErrors = append(rowErrors, map[string]interface{}{"row": batch[i].rowNum, "message": r.Error.Error()})
-					}
-				case r.RowsAffected == 0:
-					skipped++
-				default:
-					created++
-				}
-			}
-		}
-		batch = batch[:0]
-	}
+{{FLUSH}}
 
 	rowNum := 1 // header was row 1
 	for {

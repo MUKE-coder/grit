@@ -91,6 +91,153 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.624.0 */}
+            <div className="mb-12" id="v3.624.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.624.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 13, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A number spent on a row that was never written</h3>
+
+                <p>
+                  One new report, three fixes from the pile of old ones, and a
+                  finding that is more useful than any of them: nine items
+                  across two long-running issues had already shipped and nobody
+                  had closed them.
+                </p>
+
+                <h4>Importing the same file twice put holes in the series</h4>
+
+                <p>
+                  The CSV importer inserts in batches under{' '}
+                  <code>ON CONFLICT DO NOTHING</code>, so re-importing a file
+                  skips the rows the table already has. That is the right
+                  behaviour and it stays. What it did to an auto-numbered column
+                  was not: <code>BeforeCreate</code> calls{' '}
+                  <code>sequence.Next</code> before the insert reaches the
+                  database, so a row the database then declines to write has
+                  already taken its number. The number is gone, and the series
+                  it came from has a hole in it.
+                </p>
+
+                <p>
+                  Measured on a two-row file imported twice: the second import
+                  created nothing, reported <code>skipped: 2</code>, and moved
+                  the counter from 2 to 4. <code>CHG-202612-0003</code> and{' '}
+                  <code>CHG-202612-0004</code> belong to rows that do not exist.
+                  On an invoice or a receipt series that is the kind of gap an
+                  auditor asks about, and the answer is a shrug.
+                </p>
+
+                <p>
+                  A resource whose model numbers a column for itself now gets a
+                  different flush: one transaction per row, and a sentinel error
+                  when the insert reports <code>RowsAffected == 0</code>, so the
+                  rollback gives the number back. Everything else keeps its batch
+                  insert, because per-row transactions cost real throughput and
+                  only an auto-numbered table needs them.
+                </p>
+
+                <p>
+                  The report proposed catching the driver{' '}
+                  <code>duplicate key</code> error inside a savepoint. That
+                  cannot work, and measuring it is the only way to see why:
+                  under <code>DO NOTHING</code> the insert does not fail, so
+                  there is no error for a savepoint to roll back on and{' '}
+                  <code>err</code> comes back nil with the number already spent.
+                  Returning an error for <code>RowsAffected == 0</code> gets the
+                  same rollback with nothing to match per driver, and the insert
+                  never fails, so Postgres never has an aborted transaction to
+                  recover from.
+                </p>
+
+                <p>
+                  <code>grit upgrade</code> rewrites an importer written before
+                  this release. It is gated on the model actually calling{' '}
+                  <code>sequence.Next</code>, read off disk rather than guessed,
+                  and it matches the batched flush whole, comment included: an
+                  importer somebody has edited is reported and left alone rather
+                  than half-rewritten, and no file ends up with a comment
+                  describing code that is no longer under it.
+                </p>
+
+                <h4>A public route with no rate limit of its own</h4>
+
+                <p>
+                  The organisation invitation preview is mounted outside auth,
+                  because somebody holding an invitation link has no account
+                  yet. It had no rule in the rate-limit table, so it fell
+                  through to the catch-all, which allows 300 requests per ten
+                  seconds: enough to walk the token space of a public endpoint
+                  that answers with an organisation name. It is 10 per ten
+                  seconds now. The test reads the rule out of the rate-limit
+                  template <em>and</em> the route out of the multitenant plugin
+                  in one assertion, because a test per side passes while the
+                  pair is broken.
+                </p>
+
+                <h4>grit test --postgres</h4>
+
+                <p>
+                  The generated test suite runs against in-memory SQLite, which
+                  is fast and is not the database anybody deploys. A constraint,
+                  a partial index or a <code>FOR UPDATE</code> can behave
+                  differently, and green tests are no evidence either way.{' '}
+                  <code>grit test --postgres</code> starts a throwaway{' '}
+                  <code>postgres:16-alpine</code> container on a
+                  kernel-assigned port, waits until it answers queries rather
+                  than until the port opens, runs the Go suite against it with{' '}
+                  <code>-count=1</code>, and removes the container on the way
+                  out. The <code>-count=1</code> matters: without it a result
+                  cached from a SQLite run satisfies the cache and the Postgres
+                  run tests nothing.
+                </p>
+
+                <p>
+                  With no Docker daemon it says so and exits 1 rather than
+                  failing somewhere confusing. All six of{' '}
+                  <code>grit test</code>&apos;s flags are documented now, not
+                  just the new one.
+                </p>
+
+                <h4>testkit.AssertNoSecrets</h4>
+
+                <p>
+                  A handler test asserts the status code and the fields it cares
+                  about. Nothing asserts the absence of the fields it does not,
+                  which is how a password hash or a TOTP secret leaves in a
+                  response nobody read closely.{' '}
+                  <code>testkit.AssertNoSecrets(t, status, body, location)</code>{' '}
+                  catches both shapes: a value you hand it appearing anywhere in
+                  the body or in a <code>Location</code> header, and any of
+                  nineteen secret-shaped key names appearing unmasked. It scans
+                  the text rather than unmarshalling, so nesting does not matter,
+                  and it reports every leak rather than the first.
+                </p>
+
+                <h4>Nine things that were already fixed</h4>
+
+                <p>
+                  Reading all 31 open issues turned up more closed work than
+                  open: the invitation-page two-factor sign-in, orphaned logo
+                  objects, the slug and tax-id race, and the split-domain
+                  environment variables all have tests and shipped some time
+                  ago. So did four of the ten hardening proposals and half of a
+                  fifth. An issue that stays open after its fix ships is worse
+                  than no issue, because the next person reads it as a live
+                  defect and goes looking for a bug that is not there.
+                </p>
+
+                <p className="text-sm text-muted-foreground">
+                  Fixes grit#326 and grit#199. Advances grit#179.
+                </p>
+              </div>
+            </div>
+
             {/* v3.623.0 */}
             <div className="mb-12" id="v3.623.0">
               <div className="flex items-center gap-3 mb-4">

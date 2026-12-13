@@ -414,3 +414,134 @@ func Granted(tb testing.TB, db *gorm.DB, email string, grants ...string) *models
 	authz.Invalidate()
 	return user
 }
+
+// ── no secret leaves the API ──────────────────────────────────────────────────
+
+// secretKeyNames are JSON keys whose value is a credential, never a label.
+//
+// Checked by name because the value cannot be recognised on sight: a signing
+// secret and a display name are both strings, and a test that guessed from the
+// shape would either miss the short ones or fail on every id. The name is the
+// thing the developer chose, so it is the thing that carries the intent.
+var secretKeyNames = []string{
+	"access_token", "refresh_token", "id_token",
+	"api_key", "apikey", "secret", "client_secret", "signing_secret",
+	"password", "password_hash", "private_key", "totp_secret",
+	"recovery_code", "recovery_codes", "session_token", "reset_token",
+	"verification_token", "invitation_token", "data_key",
+}
+
+// maskedValues are the stand-ins a correctly written handler returns in place
+// of a secret. A key present with one of these is not a leak; it is the fix.
+var maskedValues = []string{"", "[REDACTED]", "REDACTED", "***", "********", "null"}
+
+// AssertNoSecrets fails the test if a response carries a credential.
+//
+// Two checks, because the two ways this goes wrong are different:
+//
+//   - Every value in known must be absent from the body and from the Location
+//     header. This is the exact case that shipped twice here: a handler
+//     returned the API key it had just created, and a redirect carried a reset
+//     token in the query string. Pass the real secret the test created.
+//   - Any JSON key in secretKeyNames must be absent, or masked. This is the
+//     one that catches the NEXT field somebody adds, which is the whole point:
+//     a test naming only today's secrets passes forever while the surface
+//     grows underneath it.
+//
+// The body is scanned as text rather than unmarshalled, so a secret nested in
+// an envelope, an array or a map is found without the test knowing the shape.
+//
+// It reports every leak it finds rather than the first, because a handler that
+// returns one credential usually returns the whole row.
+func AssertNoSecrets(tb testing.TB, status int, body string, location string, known ...string) {
+	tb.Helper()
+
+	var leaks []string
+
+	for _, secret := range known {
+		// A short or empty "secret" would match everything; a test that passes
+		// one is not testing what it thinks, so say so rather than pass.
+		if len(secret) < 8 {
+			tb.Fatalf("AssertNoSecrets was given %q as a secret, which is too short to search for: pass the real value", secret)
+		}
+		if strings.Contains(body, secret) {
+			leaks = append(leaks, fmt.Sprintf("the response body contains a secret the test created (%s…)", secret[:4]))
+		}
+		if location != "" && strings.Contains(location, secret) {
+			leaks = append(leaks, fmt.Sprintf("the Location header contains a secret the test created (%s…): a redirect URL is logged by every proxy between here and the browser", secret[:4]))
+		}
+	}
+
+	for _, key := range secretKeyNames {
+		value, present := jsonValueFor(body, key)
+		if !present {
+			continue
+		}
+		if isMasked(value) {
+			continue
+		}
+		leaks = append(leaks, fmt.Sprintf("the response body has %q set to a real value; return it masked, or leave it out of the response struct", key))
+	}
+
+	if len(leaks) > 0 {
+		tb.Errorf("a secret left the API (status %d):\n  %s", status, strings.Join(leaks, "\n  "))
+	}
+}
+
+// isMasked reports whether a value is one of the stand-ins a handler returns
+// instead of the real thing. A hint such as the last four characters is also
+// fine: it is deliberately not the credential.
+func isMasked(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	for _, m := range maskedValues {
+		if trimmed == m {
+			return true
+		}
+	}
+	// A hint, not a credential: "••••1234", "...abcd", "sk_live_…9f2a".
+	if strings.ContainsAny(trimmed, "•*…") {
+		return true
+	}
+	return false
+}
+
+// jsonValueFor finds "key": <value> in raw JSON text and returns the value as
+// written, without unmarshalling.
+//
+// Text rather than a struct, because the whole value of this helper is working
+// on a response whose shape the test does not declare. It is deliberately
+// simple: it finds the key, skips to the value, and reads to the end of a
+// string or to the next delimiter. A false positive here fails a test with a
+// message naming the key, which a developer can read in a second; a false
+// negative is a credential in a response nobody notices for months.
+func jsonValueFor(body, key string) (string, bool) {
+	needle := `"` + key + `"`
+	from := 0
+	for {
+		i := strings.Index(body[from:], needle)
+		if i < 0 {
+			return "", false
+		}
+		i += from
+		rest := strings.TrimLeft(body[i+len(needle):], " \t\r\n")
+		if !strings.HasPrefix(rest, ":") {
+			// The name appeared as a VALUE, not a key: {"field":"password"}.
+			// Not a leak, so keep looking for a real occurrence.
+			from = i + len(needle)
+			continue
+		}
+		rest = strings.TrimLeft(rest[1:], " \t\r\n")
+		if strings.HasPrefix(rest, `"`) {
+			end := strings.Index(rest[1:], `"`)
+			if end < 0 {
+				return "", false
+			}
+			return rest[1 : 1+end], true
+		}
+		end := strings.IndexAny(rest, ",}]")
+		if end < 0 {
+			end = len(rest)
+		}
+		return strings.TrimSpace(rest[:end]), true
+	}
+}

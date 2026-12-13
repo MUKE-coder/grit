@@ -227,6 +227,20 @@ func (m *Invoice) BeforeCreate(tx *gorm.DB) error {
               a test in <code>internal/sequence/sequence_test.go</code> that runs eight callers
               at the first number and fails without the fix.
             </p>
+
+                <p>
+                  The same hook is why a CSV import of an auto-numbered resource
+                  inserts one row per transaction rather than in a batch.{' '}
+                  <code>BeforeCreate</code> runs before the insert, so a row the
+                  importer skips because the table already had it would otherwise
+                  spend a number that is never written down, and the series would
+                  acquire a hole for every duplicate row in the file. Gap-free
+                  numbering is a legal requirement in a good many places, so that is
+                  not a cosmetic difference. You do not have to do anything: the
+                  generator chooses the right insert for the resource, and{' '}
+                  <code>grit upgrade</code> rewrites an importer written before
+                  v3.624.0.
+                </p>
             <p className="text-muted-foreground leading-relaxed mb-4 mt-6">
               Want a different shape entirely (say <code>2026/Q3/0001</code>)? The helper is plain
               Go you can edit; the sequence package just hands you the next integer.

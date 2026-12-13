@@ -1211,9 +1211,25 @@ export const CLI_COMMANDS: CliCommand[] = [
     ],
     purpose:
       'Go tests, Vitest on both frontends and Playwright end-to-end, behind one command, so CI and your terminal run the same thing.',
-    useCases: ['Before a commit.', 'After an upgrade.', 'In CI.'],
+    flags: [
+      { flag: '--go', desc: 'Run only the Go tests' },
+      { flag: '--node', desc: 'Run only the frontend tests' },
+      { flag: '--e2e', desc: 'Include the Playwright suite (needs the app running)' },
+      { flag: '--race', desc: 'Run the Go tests with the race detector' },
+      { flag: '--cover', desc: 'Report Go coverage' },
+      {
+        flag: '--postgres',
+        desc: 'Run the Go tests against a throwaway Postgres container instead of SQLite',
+      },
+    ],
+    useCases: [
+      'Before a commit.',
+      'After an upgrade.',
+      'In CI.',
+      'Before a release, with --postgres, to catch what SQLite hides.',
+    ],
     files: [],
-    keywords: ['vitest', 'playwright', 'go test', 'ci', 'check'],
+    keywords: ['vitest', 'playwright', 'go test', 'ci', 'check', 'postgres'],
   },
   {
     id: 'ui',

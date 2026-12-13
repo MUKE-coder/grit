@@ -178,6 +178,20 @@ Bulk(ctx, action string, ids []string, patch map[string]interface{}) (PostBulkRe
                   <code>Imported 0, skipped 2</code> instead of writing two of everything.
                   Without it, <code>skipped</code> is always 0, and that 0 is structural.
                   <br />
+                  One exception, and it is the reason the importer for an auto-numbered
+                  resource looks different from the rest. A model that numbers a column
+                  for itself does that in <code>BeforeCreate</code>, which runs{' '}
+                  <strong>before</strong> the insert is attempted, so a row{' '}
+                  <code>DoNothing</code> then skips has already taken a number off the
+                  counter and never written it anywhere. Re-importing a file, which is
+                  the thing <code>DoNothing</code> exists to make safe, would put a hole
+                  in the series for every duplicate row, silently. So that importer
+                  inserts one row per transaction and returns an error for a row the
+                  table already had, which rolls the number back. It keeps{' '}
+                  <code>DoNothing</code>: the insert succeeding with no rows is what
+                  makes the skip detectable without matching a driver message, and it is
+                  why Postgres never ends up holding a transaction it has marked aborted.
+                  <br />
                   A <code>User</code> column is resolved by email, and in a project with the
                   multitenant plugin only among the active organisation&apos;s members. Unnarrowed
                   that was a cross-tenant read through an importer: a spreadsheet could file rows

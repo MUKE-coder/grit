@@ -410,6 +410,17 @@ func repairImportServiceSource(src, module, apiRoot string, multitenant bool) (s
 		}
 	}
 
+	// grit#326, last of the source edits so the anchors above still match the
+	// text the generator wrote. It needs errors and gorm, which the loop below
+	// adds along with everything else.
+	if gapped, gapFixed, gapWarn := repairImportSequenceGap(out, apiRoot); len(gapFixed) > 0 {
+		out = gapped
+		fixed = append(fixed, gapFixed...)
+		imports = append(imports, "errors", "gorm.io/gorm")
+	} else {
+		warn = append(warn, gapWarn...)
+	}
+
 	for _, path := range imports {
 		var ok bool
 		if out, ok = addImportLikeGenerate(out, path, module); !ok {

@@ -37,7 +37,7 @@ import (
 	"github.com/MUKE-coder/grit/v3/internal/ui"
 )
 
-var version = "3.623.0"
+var version = "3.624.0"
 
 // usageError marks the errors where showing usage is the helpful thing: an
 // unknown flag, a missing argument. Everything else is a runtime failure, and
@@ -52,7 +52,13 @@ func (e usageError) Unwrap() error { return e.err }
 
 func main() {
 	if err := rootCommand().Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		// An empty message is a command that has already said everything it
+		// has to say and only needs the exit code: `grit test` prints its own
+		// report and then returns one of these rather than calling os.Exit,
+		// which would skip the deferred cleanup of anything it started.
+		if err.Error() != "" {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		var ue usageError
 		if errors.As(err, &ue) {
 			fmt.Fprintf(os.Stderr, "\nRun '%s --help' for usage.\n", ue.cmd)

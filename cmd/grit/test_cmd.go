@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -20,6 +21,7 @@ func testCmd() *cobra.Command {
 		e2e      bool
 		race     bool
 		cover    bool
+		postgres bool
 	)
 
 	cmd := &cobra.Command{
@@ -34,7 +36,9 @@ func testCmd() *cobra.Command {
 			"  grit test                 # Go + frontend\n" +
 			"  grit test --go --race     # Go only, with the race detector\n" +
 			"  grit test --e2e           # include Playwright (needs the app running)\n" +
-			"  grit test --cover         # Go coverage",
+			"  grit test --cover         # Go coverage\n" +
+			"  grit test --postgres      # Go tests against a throwaway Postgres",
+
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := scaffold.FindProjectRoot()
@@ -42,10 +46,28 @@ func testCmd() *cobra.Command {
 				return err
 			}
 
+			// The database has to exist before Discover, which is what puts
+			// the DSN into the Go suite's environment.
+			//
+			// Started here rather than inside the runner so the container's
+			// lifetime is the command's: a deferred Stop runs on a failing
+			// suite, on a Ctrl-C that Go turns into a normal exit, and on the
+			// error paths below.
+			var dsn string
+			if postgres {
+				pg, err := testrunner.StartPostgres(os.Stdout)
+				defer pg.Stop()
+				if err != nil {
+					return fmt.Errorf("--postgres: %w", err)
+				}
+				dsn = pg.DSN
+			}
+
 			suites := testrunner.Discover(root, testrunner.Options{
-				Race:  race,
-				Cover: cover,
-				E2E:   e2e,
+				Race:        race,
+				Cover:       cover,
+				E2E:         e2e,
+				PostgresDSN: dsn,
 			})
 
 			// Selection flags narrow the set. --e2e both opts the suite in and,
@@ -68,14 +90,22 @@ func testCmd() *cobra.Command {
 			printReport(results)
 
 			if testrunner.Failed(results) {
-				// The report above already named what failed; returning a bare
-				// error here would print a redundant second line.
-				os.Exit(1)
+				// The report above already named what failed, so this error is
+				// silenced rather than printed: a bare second line would say
+				// nothing new.
+				//
+				// It used to be os.Exit(1), which skipped every deferred call.
+				// With --postgres that leaked the container on exactly the runs
+				// a developer repeats most, so the exit code is carried out
+				// through the command instead.
+				return errSuiteFailed
 			}
 			return nil
 		},
 	}
 
+	cmd.Flags().BoolVar(&postgres, "postgres", false,
+		"Run the Go tests against a throwaway Postgres container instead of SQLite")
 	cmd.Flags().BoolVar(&onlyGo, "go", false, "Run only the Go tests")
 	cmd.Flags().BoolVar(&onlyNode, "node", false, "Run only the frontend tests")
 	cmd.Flags().BoolVar(&e2e, "e2e", false, "Include the Playwright end-to-end suite")
@@ -149,3 +179,7 @@ func formatDuration(d time.Duration) string {
 	}
 	return fmt.Sprintf("%.1fs", d.Seconds())
 }
+
+// errSuiteFailed ends `grit test` with a non-zero status and no extra output.
+// The report has already said which suite failed and why.
+var errSuiteFailed = errors.New("")

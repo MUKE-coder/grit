@@ -2193,7 +2193,7 @@
     "title": "grit test",
     "href": "/docs/cli#test",
     "section": "CLI",
-    "keywords": "grit test run every suite project cli command flag flags docs"
+    "keywords": "go node e2e race cover postgres grit test run every suite project cli command flag flags docs"
   },
   {
     "title": "grit ui",

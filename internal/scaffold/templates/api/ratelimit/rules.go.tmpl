@@ -108,6 +108,18 @@ func Default() Rules {
 		// as the many it is rather than the one it looks like.
 		{Label: "/api/" + APIVersion + "/batch", MaxRequests: 3, Window: time.Second},
 
+		// The invitation preview, which the multitenant plugin mounts OUTSIDE
+		// the authenticated group: an invited person has to be able to ask
+		// what a link is before they have an account. The token is a 256-bit
+		// credential, so guessing one is not realistic, but the catch-all
+		// below would let one address ask 300 times every 10 seconds, and an
+		// unauthenticated endpoint that reads a row by a secret deserves to be
+		// treated like a sign-in rather than like a page view (grit#199).
+		//
+		// Harmless on a project without the plugin: a rule for a route that is
+		// not mounted is never matched.
+		{Label: "/api/" + APIVersion + "/organization-invitations/preview", MaxRequests: 10, Window: 10 * time.Second},
+
 		// Everything else. The catch-all exists so that a route nobody
 		// thought about is still bounded, which is the whole argument for a
 		// table over a limit per handler.
