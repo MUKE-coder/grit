@@ -109,6 +109,14 @@ var checks = []struct {
 	// importer gets no repair, and because the repair's gate missed every
 	// project reaching its counters through a wrapper (grit#326, grit#327).
 	{"sequence-import-gap", checkSequenceImportGap},
+	// The deployment's own configuration, which no test can see: the five
+	// PHASES.md 7.1 asked for. Each one builds, starts, serves traffic and is
+	// wrong. See deployment_config_check.go.
+	{"cors-origin-wildcard", checkCORSWildcard},
+	{"redis-off-in-deployment", checkRedisForDeployment},
+	{"storage-not-configured", checkStorageConfigured},
+	{"mail-not-configured", checkMailConfigured},
+	{"plugin-file-missing", checkPluginFilesPresent},
 	// A checked-in SQL pair that cannot be loaded, or cannot be rolled back.
 	// Both are readable from the files, so they are found before a deploy
 	// rather than after AutoMigrate has already run (grit#162).
@@ -706,8 +714,10 @@ func checkDatabaseProvider(p *project) []Finding {
 	if provider == "" {
 		return nil
 	}
-	production := strings.EqualFold(strings.TrimSpace(p.env["APP_ENV"]), "production")
-	if !production {
+	// isDeployed rather than APP_ENV == "production", because an absent APP_ENV
+	// is read as production by the generated config.Load, and staging losing
+	// every row at a restart is the same defect as production losing them.
+	if !isDeployed(p) {
 		return nil
 	}
 
@@ -717,8 +727,8 @@ func checkDatabaseProvider(p *project) []Finding {
 			Level:    "error",
 			Check:    "database-not-durable",
 			Resource: "DB_PROVIDER",
-			Message: "is memory while APP_ENV is production: the whole database is in RAM and every row " +
-				"is gone at the next restart, with nothing to recover from",
+			Message: "is memory while APP_ENV is " + envLabel(p) + ": the whole database is in RAM and " +
+				"every row is gone at the next restart, with nothing to recover from",
 			Fix: "set DB_PROVIDER to postgres, mysql or sqlite, with the matching settings in .env",
 		}}
 	case "sqlite", "sqlite3", "file":
@@ -726,8 +736,8 @@ func checkDatabaseProvider(p *project) []Finding {
 			Level:    "warning",
 			Check:    "database-not-durable",
 			Resource: "DB_PROVIDER",
-			Message: "is sqlite in production: one file on one machine, so no second replica can read it, " +
-				"and a container without a mounted volume loses it on redeploy",
+			Message: "is sqlite while APP_ENV is " + envLabel(p) + ": one file on one machine, so no " +
+				"second replica can read it, and a container without a mounted volume loses it on redeploy",
 			Fix: "keep it only if the file is on a persistent volume and one process writes it; otherwise " +
 				"use postgres or mysql",
 		}}
@@ -903,7 +913,7 @@ func checkStudio(p *project) []Finding {
 	if strings.EqualFold(p.env["GORM_STUDIO_ENABLED"], "false") {
 		return nil
 	}
-	production := strings.HasPrefix(strings.ToLower(p.env["APP_ENV"]), "prod")
+	production := isDeployed(p)
 	user, password := strings.TrimSpace(p.env["GORM_STUDIO_USERNAME"]), strings.TrimSpace(p.env["GORM_STUDIO_PASSWORD"])
 	if user == "" || password == "" {
 		return []Finding{{
@@ -932,7 +942,7 @@ func checkStudio(p *project) []Finding {
 // session. Sentinel and Pulse refuse to mount in production on their defaults,
 // which is a floor, not a setting anyone should rely on.
 func checkCredentials(p *project) []Finding {
-	production := strings.HasPrefix(strings.ToLower(p.env["APP_ENV"]), "prod")
+	production := isDeployed(p)
 	level := "warning"
 	if production {
 		level = "error"

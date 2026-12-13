@@ -129,6 +129,31 @@ const checks: { name: string; level: string; what: string }[] = [
     what: 'A CSV importer inserting in batches under ON CONFLICT DO NOTHING while the model numbers a column in BeforeCreate. The hook runs before the insert reaches the database, so every row the database declines has already taken its number, and the series ends up with references belonging to rows that do not exist. grit upgrade carries the fix; this finds the hand-written importers it never looks at, and the projects whose numbering goes through a wrapper.',
   },
   {
+    name: 'cors-origin-wildcard',
+    level: 'error',
+    what: 'A * in CORS_ORIGINS. It does not mean "allow everyone" here: origins are compared exactly and no browser sends an Origin of *, so the entry matches nothing and every cross-origin request is refused, including from your own frontend. Reported in every environment, because it is a broken policy rather than a weak one.',
+  },
+  {
+    name: 'redis-off-in-deployment',
+    level: 'warning',
+    what: 'A deployed project with REDIS_URL empty while it has background jobs, cron, the realtime backplane or the response cache. An empty REDIS_URL is a deliberate setting and the right one on a laptop; in a deployment it means a queued email or a scheduled job is accepted and silently dropped, because the queue was never started.',
+  },
+  {
+    name: 'storage-not-configured',
+    level: 'error / warning',
+    what: 'A STORAGE_DRIVER naming a backend with no bucket, or a driver this project does not have. Nothing fails at boot: the first upload is what discovers it, so it ships green and 500s on a user picking a file. A warning instead when a deployed project uses the local driver, where a redeploy replaces the container and takes every file with it while the rows still point at them.',
+  },
+  {
+    name: 'mail-not-configured',
+    level: 'warning',
+    what: 'A deployed project whose RESEND_API_KEY is still the placeholder and whose SMTP_HOST is empty or Mailhog. Password reset and email verification are built in, so each one is accepted, queued, and fails in the worker where nobody is watching. The person sees "check your email" and waits.',
+  },
+  {
+    name: 'plugin-file-missing',
+    level: 'error',
+    what: 'A file the plugin lockfile records as installed that is no longer on disk, which leaves the project between installed and removed: a mounted route can reference a handler that is gone. An edited file is not reported, because editing a plugin\'s file is allowed and the hashes exist so grit plugin update can tell the two apart.',
+  },
+  {
     name: 'sql-migration-unpaired',
     level: 'error / warning',
     what: 'A checked-in SQL migration with only one half, which stops grit migrate loading the directory at all. A warning when the up file changes the schema and the down file is empty, because that rolls back silently.',
@@ -229,7 +254,7 @@ export default function DoctorPage() {
 
               <CodeBlock terminal code={`$ grit doctor
 
-  39 checks over 0 resource(s)
+  44 checks over 0 resource(s)
 
   ✓ Nothing to report.`} />
 
@@ -248,7 +273,7 @@ export default function DoctorPage() {
 
               <CodeBlock terminal code={`$ grit doctor
 
-  39 checks over 10 resource(s)
+  44 checks over 10 resource(s)
 
   ✗ Product has encrypted fields, and FIELD_ENCRYPTION_KEY is not set in .env, so they are stored in the clear
       set FIELD_ENCRYPTION_KEY to 32 random bytes (openssl rand -base64 32), or set it in the deployment's environment

@@ -91,6 +91,90 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.626.0 */}
+            <div className="mb-12" id="v3.626.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent">
+                  v3.626.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 13, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Five things that are only wrong once you deploy</h3>
+
+                <p>
+                  Every check <code>grit doctor</code> had read the project&apos;s
+                  code. These five read what the deployment was told, because the
+                  most expensive mistakes in a Grit project are not in the Go:
+                  they are a bucket name nobody filled in, a mail key that is
+                  still the placeholder from <code>.env.example</code>, and a
+                  Redis that is off so every queued email is accepted and
+                  dropped. Each one builds, starts, serves traffic and is wrong.
+                </p>
+
+                <p>
+                  <code>redis-off-in-deployment</code>,{' '}
+                  <code>storage-not-configured</code>,{' '}
+                  <code>mail-not-configured</code>,{' '}
+                  <code>plugin-file-missing</code> and{' '}
+                  <code>cors-origin-wildcard</code>. Offline like the rest: they
+                  read <code>.env</code> and the plugin lockfile rather than
+                  dialling anything, so they still run on a build machine. 44
+                  checks now.
+                </p>
+
+                <p>
+                  The last of those does not do what the request for it assumed.
+                  A <code>*</code> in <code>CORS_ORIGINS</code> was asked for as
+                  a production-only warning, on the reasoning that a wildcard is
+                  permissive. In a generated project it is not:{' '}
+                  <code>CORSDynamic</code> compares each candidate to the Origin
+                  header with <code>candidate == origin</code>, and no browser
+                  ever sends an Origin of <code>*</code>. The entry matches
+                  nothing, so every cross-origin request is refused, including
+                  the ones from your own frontend. That is a broken policy rather
+                  than a weak one, which makes it an error, in every environment.
+                </p>
+
+                <p>
+                  Writing the predicate for &quot;is this a deployment&quot;
+                  turned up a bug in the three checks that already had one. They
+                  asked whether <code>APP_ENV</code> was <code>production</code>,
+                  and the generated <code>config.Load</code> reads{' '}
+                  <code>getEnv(&quot;APP_ENV&quot;, &quot;production&quot;)</code>,
+                  so a project that never sets it <em>is</em> production at
+                  runtime. Reading the gap as development meant{' '}
+                  <code>database-not-durable</code> stayed silent on exactly the
+                  deployment most likely to have nothing configured:{' '}
+                  <code>DB_PROVIDER=memory</code> with no <code>APP_ENV</code>,
+                  the whole database in RAM, and no finding. Staging was in the
+                  same hole. GORM Studio&apos;s default password and the default
+                  dashboard credentials graded themselves a warning there instead
+                  of an error.
+                </p>
+
+                <p>
+                  A missing <code>.env</code> is still not a deployment, and that
+                  distinction is load bearing: the file is gitignored, so a CI
+                  checkout has none, and without it all five would fire on every
+                  CI run with nothing to say.
+                </p>
+
+                <p>
+                  Verified on a generated project rather than on fixtures. A
+                  fresh one reports nothing, and the same project with{' '}
+                  <code>APP_ENV=production</code> reports three true things:
+                  SQLite, Redis off, and the placeholder mail key. Storage stays
+                  quiet, because the scaffold does fill the MinIO bucket in.
+                  Deleting one file of an installed plugin produces the finding
+                  and <code>undefined: handlers.InitWebhooks</code> from{' '}
+                  <code>go build</code>, which is the failure the check is for,
+                  and the fix it names repairs both.
+                </p>
+              </div>
+            </div>
+
             {/* v3.625.1 */}
             <div className="mb-12" id="v3.625.1">
               <div className="flex items-center gap-3 mb-4">

@@ -23,6 +23,23 @@ Also worth knowing:
 ---
 
 
+## v3.626.0 - December 13, 2026
+
+### Five things that are only wrong once you deploy
+
+Every check `grit doctor` had read the project's code. These five read what the deployment was told, because the most expensive mistakes in a Grit project are not in the Go: they are a bucket name nobody filled in, a mail key that is still the placeholder from `.env.example`, and a Redis that is off so every queued email is accepted and dropped. Each one builds, starts, serves traffic and is wrong.
+
+`redis-off-in-deployment`, `storage-not-configured`, `mail-not-configured`, `plugin-file-missing` and `cors-origin-wildcard`. Offline like the rest: they read `.env` and the plugin lockfile rather than dialling anything, so they still run on a build machine. 44 checks now.
+
+The last of those does not do what the request for it assumed. A `*` in `CORS_ORIGINS` was asked for as a production-only warning, on the reasoning that a wildcard is permissive. In a generated project it is not: `CORSDynamic` compares each candidate to the Origin header with `candidate == origin`, and no browser ever sends an Origin of `*`. The entry matches nothing, so every cross-origin request is refused, including the ones from your own frontend. That is a broken policy rather than a weak one, which makes it an error, in every environment.
+
+Writing the predicate for "is this a deployment" turned up a bug in the three checks that already had one. They asked whether `APP_ENV` was `production`, and the generated `config.Load` reads `getEnv("APP_ENV", "production")`, so a project that never sets it *is* production at runtime. Reading the gap as development meant `database-not-durable` stayed silent on exactly the deployment most likely to have nothing configured: `DB_PROVIDER=memory` with no `APP_ENV`, the whole database in RAM, and no finding. Staging was in the same hole. GORM Studio's default password and the default dashboard credentials graded themselves a warning there instead of an error.
+
+A missing `.env` is still not a deployment, and that distinction is load bearing: the file is gitignored, so a CI checkout has none, and without it all five would fire on every CI run with nothing to say.
+
+Verified on a generated project rather than on fixtures. A fresh one reports nothing, and the same project with `APP_ENV=production` reports three true things: SQLite, Redis off, and the placeholder mail key. Storage stays quiet, because the scaffold does fill the MinIO bucket in. Deleting one file of an installed plugin produces the finding and `undefined: handlers.InitWebhooks` from `go build`, which is the failure the check is for, and the fix it names repairs both.
+
+
 ## v3.625.1 - December 13, 2026
 
 ### One interrupted test run, and every run after it fails
