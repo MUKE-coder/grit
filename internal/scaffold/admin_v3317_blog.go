@@ -346,7 +346,7 @@ function ToolbarBtn({ children, onClick, active, disabled, ...rest }: ToolbarBtn
       aria-pressed={active}
       className={
         "inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors disabled:opacity-30 disabled:hover:bg-transparent " +
-        (active ? "bg-accent/10 text-accent" : "text-text-secondary hover:bg-bg-hover hover:text-foreground")
+        (active ? "bg-accent/10 text-accent-text" : "text-text-secondary hover:bg-bg-hover hover:text-foreground")
       }
       {...rest}
     >

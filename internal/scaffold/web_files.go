@@ -1225,7 +1225,7 @@ const LINKS: DevLink[] = [
 ];
 
 const groupAccent: Record<DevLink["group"], string> = {
-  app:  "text-accent bg-accent/10",
+  app:  "text-accent-text bg-accent/10",
   api:  "text-info bg-info/10",
   data: "text-success bg-success/10",
   ops:  "text-warning bg-warning/10",

@@ -286,7 +286,7 @@ const ACCESS_TONE: Record<AccessKind, string> = {
   unknown: "border-dashed border-border text-text-muted",
   public: "border-border text-text-secondary",
   session: "border-info/30 bg-info/10 text-info",
-  guarded: "border-accent/30 bg-accent/10 text-accent",
+  guarded: "border-accent/30 bg-accent/10 text-accent-text",
 };
 
 const ACCESS_LABEL: Record<AccessKind, string> = {
@@ -693,7 +693,7 @@ export default function SagasPage() {
           onClick={() => setStatus("")}
           className={
             "rounded-full border px-2.5 py-1 text-xs font-semibold " +
-            (status === "" ? "border-accent/40 bg-accent/10 text-accent" : "border-border text-text-secondary hover:bg-bg-hover")
+            (status === "" ? "border-accent/40 bg-accent/10 text-accent-text" : "border-border text-text-secondary hover:bg-bg-hover")
           }
         >
           all {data?.meta?.total ?? 0}
@@ -914,7 +914,7 @@ export default function JobsPage() {
                 <tr key={job.id} className="border-b border-border last:border-0 hover:bg-bg-hover transition-colors">
                   <td className="px-4 py-3 text-sm font-mono text-text-secondary">{job.id.slice(0, 8)}...</td>
                   <td className="px-4 py-3">
-                    <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+                    <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text">
                       {job.type}
                     </span>
                   </td>
@@ -925,7 +925,7 @@ export default function JobsPage() {
                     {(activeTab === "failed" || activeTab === "retry") && (
                       <button
                         onClick={() => retryJob.mutate({ id: job.id, queue: job.queue })}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/10 rounded-md transition-colors"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-accent-text hover:bg-accent/10 rounded-md transition-colors"
                       >
                         <RefreshCw className="h-3 w-3" />
                         Retry
@@ -1303,7 +1303,7 @@ export default function CronPage() {
                     </code>
                   </td>
                   <td className="px-4 py-3">
-                    <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+                    <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text">
                       {task.type}
                     </span>
                   </td>
@@ -1453,7 +1453,7 @@ export default function MailPage() {
                       aria-pressed={shownPart === p}
                       className={
                         "rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-40 " +
-                        (shownPart === p ? "bg-accent/10 text-accent" : "text-text-secondary hover:text-foreground")
+                        (shownPart === p ? "bg-accent/10 text-accent-text" : "text-text-secondary hover:text-foreground")
                       }
                     >
                       {p === "html" ? "HTML" : "Text"}

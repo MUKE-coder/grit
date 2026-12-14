@@ -683,7 +683,7 @@ function TicketThread() {
                 <p className="text-sm font-semibold text-foreground">
                   {r.user ? r.user.first_name + " " + r.user.last_name : "Unknown"}
                   {r.is_admin_reply && (
-                    <span className="ml-2 rounded bg-accent/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-accent">
+                    <span className="ml-2 rounded bg-accent/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-accent-text">
                       Staff
                     </span>
                   )}

@@ -187,7 +187,7 @@ export default function ProfilePage() {
             </h2>
             <p className="text-sm text-text-secondary">{user.email}</p>
             <div className="mt-1 flex items-center gap-2">
-              <span className="inline-flex items-center rounded-full bg-accent/10 px-2.5 py-0.5 text-xs font-medium text-accent">
+              <span className="inline-flex items-center rounded-full bg-accent/10 px-2.5 py-0.5 text-xs font-medium text-accent-text">
                 {user.role}
               </span>
               {user.job_title && (

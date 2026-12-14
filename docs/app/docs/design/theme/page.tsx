@@ -136,8 +136,10 @@ export default function ThemePage() {
                 </p>
                 <div className="space-y-2 mb-6">
                   {[
-                    { token: '--accent', hex: '#6c5ce7', desc: 'Primary accent — buttons, links, active states' },
+                    { token: '--accent', hex: '#6c5ce7', desc: 'The accent as a FILL: buttons, active backgrounds, focus rings' },
                     { token: '--accent-hover', hex: '#7c6cf7', desc: 'Hover state for accent elements' },
+                    { token: '--accent-fg', hex: '#ffffff', desc: 'The label printed ON an accent fill' },
+                    { token: '--accent-text', hex: '#4a37c9', desc: 'The accent as TEXT, on a page or an accent wash' },
                   ].map((color) => (
                     <div key={color.token} className="flex items-center gap-4 p-3 rounded-lg border border-border/30 bg-card/30">
                       <div
@@ -154,6 +156,36 @@ export default function ThemePage() {
                     </div>
                   ))}
                 </div>
+
+                {/* Fill versus text */}
+                <h3 className="text-lg font-semibold tracking-tight mb-3 mt-8">
+                  Why there are two accents
+                </h3>
+                <p className="text-muted-foreground leading-relaxed mb-4">
+                  A fill and a text colour are judged against different things. A
+                  fill is measured against the label printed on top of it, so it
+                  has to be dark enough for that label to read. The same value
+                  used as text is measured against the surface underneath it, so
+                  it has to be dark enough to read on the page. On a light theme
+                  those pull the same way; on a dark one they pull in opposite
+                  directions, and for a mid-tone hue no single value satisfies
+                  both.
+                </p>
+                <p className="text-muted-foreground leading-relaxed mb-4">
+                  So <code>--accent</code> is the fill, <code>--accent-fg</code>{' '}
+                  is its label, and <code>--accent-text</code> is the accent used
+                  as a text colour. Reach for <code>text-accent-text</code> when
+                  accent-coloured text sits on a page, a card or a{' '}
+                  <code>bg-accent/10</code> wash, which is what an active nav
+                  item and a badge are.
+                </p>
+                <p className="text-muted-foreground leading-relaxed mb-6">
+                  <code>--accent-text</code> falls back to <code>--accent</code>,
+                  so a theme whose accent already reads as text declares nothing.
+                  Three of the ten do: aurora, pulse and mono. The other seven
+                  override it, and midnight is the one that overrides it{' '}
+                  <em>lighter</em>, because its surfaces are dark.
+                </p>
 
                 {/* Semantic Colors */}
                 <h3 className="text-lg font-semibold tracking-tight mb-3 mt-6">

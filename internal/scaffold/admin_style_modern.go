@@ -46,7 +46,7 @@ export default function LoginPage() {
           <div className="mb-8 text-center">
             <div className="inline-flex items-center gap-2">
               <span className="text-3xl font-bold text-accent">Grit</span>
-              <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+              <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text">
                 Admin
               </span>
             </div>
@@ -196,7 +196,7 @@ export default function SignUpPage() {
           <div className="mb-8 text-center">
             <div className="inline-flex items-center gap-2">
               <span className="text-3xl font-bold text-accent">Grit</span>
-              <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+              <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text">
                 Admin
               </span>
             </div>
@@ -392,7 +392,7 @@ export default function ForgotPasswordPage() {
           <div className="mb-8 text-center">
             <div className="inline-flex items-center gap-2">
               <span className="text-3xl font-bold text-accent">Grit</span>
-              <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+              <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text">
                 Admin
               </span>
             </div>

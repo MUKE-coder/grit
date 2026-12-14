@@ -23,6 +23,31 @@ Also worth knowing:
 ---
 
 
+## v3.630.0 - December 14, 2026
+
+### One accent cannot be both a fill and a text colour
+
+Reported against the emerald theme: axe flagged the active sidebar item and the avatar initials on every signed-in page. Both are accent-coloured text on a `bg-accent/10` wash, and emerald's `#059669` measured 3.33:1 there, under the 4.5:1 that AA asks for normal text.
+
+**The report was right and understated.** Measuring every theme rather than the one that was filed: five of the ten failed as text, and two failed something worse. The white label on emerald's own primary button measured 3.77:1 and sky's measured 4.10:1, so the main call to action in two themes failed AA, which nobody had reported.
+
+A fill and a text colour are judged against different things. A fill is measured against the label on top of it; the same value as text is measured against the surface underneath. On a light theme those pull the same way and on a dark one they pull apart, so sky needed darkening for exactly the reason midnight needed lightening. No single value satisfies both.
+
+```css
+--accent: #047857;        /* the fill, and the label on it now reads */
+--accent-fg: #ffffff;
+--accent-text: #065f46;   /* the accent as TEXT, on a page or an accent wash */
+```
+
+`--accent-text` falls back to `--accent`, so a theme whose accent already reads as text declares nothing and a project with a hand-written theme keeps working. Three of the ten need no override. Sky and emerald had their fills darkened one step, which fixes the button label and the text role together.
+
+**The guard was the real defect.** A test called "every accent needs a label colour that reads on it" checked two hex values by hand, and neither was one of the ten shipped themes. It passed for as long as the bug existed. The arithmetic is in the test now, over every accent in the palette and every one in the admin's stylesheet, so a theme added tomorrow is measured without anybody remembering to.
+
+Two more found while fixing it. The desktop app carries its own Tailwind colour map, and an undeclared Tailwind colour renders no colour at all and reports no error, so 34 pieces of accent text would have shipped invisible rather than low contrast. And the standalone desktop shape still had `--text-muted: #606078` at 3.24:1, the exact value the admin replaced for the exact same reason, in a file the test that guards it never read.
+
+**Still open, deliberately.** A bare `text-accent` on a plain surface is unchanged, and in amber it measures 2.15:1. Whether a given one of those three hundred sites sits on a light surface or a dark one cannot be read from the class list, and repainting them blind would break the dark panels in light themes. The sites fixed here are the ones that say which surface they are on.
+
+
 ## v3.629.0 - December 13, 2026
 
 ### A desktop app that refuses an update it cannot verify

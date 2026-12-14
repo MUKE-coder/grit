@@ -1333,7 +1333,7 @@ function OptionCard({ option, onRemove }: { option: AdminOption; onRemove: () =>
             {KINDS.find((each) => each.value === option.kind)?.label ?? option.kind}
           </span>
           {option.affects_price && (
-            <span className="rounded bg-accent/10 px-2 py-0.5 text-[11px] text-accent">
+            <span className="rounded bg-accent/10 px-2 py-0.5 text-[11px] text-accent-text">
               changes the price
             </span>
           )}

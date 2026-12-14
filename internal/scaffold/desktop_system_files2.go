@@ -302,7 +302,7 @@ function SystemSupportPage() {
           <button
             key={s}
             onClick={() => setStatus(s)}
-            className={"rounded-lg px-3 py-1.5 text-[13px] font-medium capitalize transition-colors " + (status === s ? "bg-accent/10 text-accent" : "text-foreground-secondary hover:bg-surface-hover")}
+            className={"rounded-lg px-3 py-1.5 text-[13px] font-medium capitalize transition-colors " + (status === s ? "bg-accent/10 text-accent-text" : "text-foreground-secondary hover:bg-surface-hover")}
           >
             {s}
           </button>

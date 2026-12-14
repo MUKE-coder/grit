@@ -70,23 +70,19 @@ func TestAdminTextMeetsAAContrast(t *testing.T) {
 		t.Error("the muted token is back to the value that measured 3.1:1 on dark and 2.5:1 on light")
 	}
 
-	// Every accent needs a label colour that reads on it.
+	// Every accent needs a label colour that reads on it. This used to be the
+	// place that checked it, by naming two hex values and asserting each had a
+	// dark label beneath it. It passed for years while five of the ten shipped
+	// themes failed, because neither of those two values is one of them
+	// (grit#330). The measurement lives in theme_contrast_test.go now, over
+	// every accent in the palette and every one in this stylesheet, so a theme
+	// added tomorrow is covered without anybody remembering to measure it.
 	accents := regexp.MustCompile(`--accent: (#[0-9a-fA-F]{6});`).FindAllStringSubmatch(css, -1)
 	if len(accents) < 4 {
 		t.Fatalf("found %d accent definitions, expected the themes to still be there", len(accents))
 	}
 	if !strings.Contains(css, "--accent-fg:") {
 		t.Fatal("no --accent-fg token: the button label is hard-coded white again")
-	}
-	for _, theme := range []string{"#60a5fa", "#3b82f6"} {
-		block := css[strings.Index(css, "--accent: "+theme):]
-		cut := strings.Index(block, "}")
-		if cut > 0 {
-			block = block[:cut]
-		}
-		if !strings.Contains(block, "--accent-fg: #0a0a0f") {
-			t.Errorf("a white label on %s measures under 4.5:1, so that theme needs a dark --accent-fg", theme)
-		}
 	}
 }
 

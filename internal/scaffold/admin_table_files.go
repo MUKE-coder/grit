@@ -789,7 +789,7 @@ function BadgeCell({
   }
 
   const colorMap: Record<string, string> = {
-    accent: "bg-accent/10 text-accent",
+    accent: "bg-accent/10 text-accent-text",
     success: "bg-success/10 text-success",
     danger: "bg-danger/10 text-danger",
     warning: "bg-warning/10 text-warning",
@@ -1066,7 +1066,7 @@ export function TableFilters({ filters, values, onChange }: TableFiltersProps) {
                 key={"chip-" + filter.key}
                 type="button"
                 onClick={() => onChange(filter.key, "")}
-                className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 py-1 pl-2.5 pr-2 text-xs text-accent transition-colors hover:bg-accent/20"
+                className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 py-1 pl-2.5 pr-2 text-xs text-accent-text transition-colors hover:bg-accent/20"
               >
                 <span>
                   {filter.label}: {activeLabel(filter, values[filter.key] ?? "")}

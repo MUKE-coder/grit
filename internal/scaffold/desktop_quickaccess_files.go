@@ -184,7 +184,7 @@ export function QuickAccess() {
                       onClick={() => run(a.to)}
                       className="group flex flex-col rounded-xl border border-border bg-surface-2 p-4 text-left transition-colors hover:border-accent/40 hover:bg-surface-hover"
                     >
-                      <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10 text-accent">
+                      <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
                         <a.icon className="h-5 w-5" />
                       </span>
                       <span className="text-[14px] font-semibold text-foreground group-hover:text-accent">{a.label}</span>
@@ -233,7 +233,7 @@ export function QuickAccessSettings() {
   return (
     <div>
       <div className="mb-4 flex items-center gap-3">
-        <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent">
+        <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
           <LayoutGrid className="h-5 w-5" />
         </span>
         <div>
@@ -254,7 +254,7 @@ export function QuickAccessSettings() {
               onClick={() => setConfig({ ...config, position: c.key })}
               className={cn(
                 "flex flex-col items-center gap-1 rounded-xl border px-3 py-4 text-center transition-colors",
-                active ? "border-accent bg-accent/5 text-accent" : "border-border text-foreground-secondary hover:bg-surface-hover",
+                active ? "border-accent bg-accent/5 text-accent-text" : "border-border text-foreground-secondary hover:bg-surface-hover",
               )}
             >
               <Icon className="h-4 w-4" />

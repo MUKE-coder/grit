@@ -87,7 +87,7 @@ export function AuthShell({
         href="/"
         className="mb-8 flex items-center gap-2.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
       >
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-accent/20 bg-accent/15 font-mono text-sm font-bold text-accent">
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-accent/20 bg-accent/15 font-mono text-sm font-bold text-accent-text">
           ` + initial + `
         </span>
         <span className="text-lg font-bold tracking-tight text-foreground">

@@ -1456,7 +1456,7 @@ function ResourceListView({ resource }: ResourcePageProps) {
               className={
                 "min-h-9 rounded-md px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent " +
                 (c.showArchived === tab.archived
-                  ? "bg-accent/15 font-medium text-accent"
+                  ? "bg-accent/15 font-medium text-accent-text"
                   : "text-text-secondary hover:bg-bg-hover hover:text-foreground")
               }
             >
@@ -3253,7 +3253,7 @@ export function TableTabs({ tabs, active, onChange, endpoint, baseFilters }: Tab
               <span
                 className={
                   "rounded-full px-1.5 py-0.5 text-xs tabular-nums " +
-                  (selected ? "bg-accent/15 text-accent" : "bg-bg-tertiary text-text-secondary")
+                  (selected ? "bg-accent/15 text-accent-text" : "bg-bg-tertiary text-text-secondary")
                 }
               >
                 {count}

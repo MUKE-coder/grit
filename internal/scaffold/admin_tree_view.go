@@ -674,7 +674,7 @@ function TreeRow({
               type="button"
               onClick={() => onAddChild(node.id)}
               title={"Add a child under " + labelOf(node)}
-              className="rounded-md p-1.5 text-text-muted transition-colors hover:bg-accent/15 hover:text-accent"
+              className="rounded-md p-1.5 text-text-muted transition-colors hover:bg-accent/15 hover:text-accent-text"
             >
               <Plus className="h-4 w-4" />
             </button>

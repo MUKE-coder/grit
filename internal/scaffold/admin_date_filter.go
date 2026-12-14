@@ -90,7 +90,7 @@ export function DateFilter({ value, onChange, label = "Date" }: DateFilterProps)
         className={
           "flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors " +
           (isActive
-            ? "border-accent bg-accent/10 text-accent"
+            ? "border-accent bg-accent/10 text-accent-text"
             : "border-border bg-bg-tertiary text-text-secondary hover:text-foreground")
         }
       >
@@ -138,7 +138,7 @@ export function DateFilter({ value, onChange, label = "Date" }: DateFilterProps)
                 className={
                   "flex w-full items-center justify-between rounded px-2 py-1.5 text-sm transition-colors " +
                   (value.preset === p.key
-                    ? "bg-accent/10 text-accent"
+                    ? "bg-accent/10 text-accent-text"
                     : "text-foreground hover:bg-bg-hover")
                 }
               >

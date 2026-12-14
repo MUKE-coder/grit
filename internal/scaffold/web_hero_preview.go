@@ -85,7 +85,7 @@ export function HeroPreview() {
             screenshot away. */}
         <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-accent/20 bg-accent/15 font-mono text-xs font-bold text-accent">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-accent/20 bg-accent/15 font-mono text-xs font-bold text-accent-text">
               ` + initial + `
             </span>
             <span className="text-sm font-semibold tracking-tight text-foreground">

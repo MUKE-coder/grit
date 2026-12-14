@@ -687,7 +687,7 @@ export function DateRangeFilter({ value, onChange }: DateRangeFilterProps) {
             className={cn(
               "h-7 px-2.5 rounded-full text-[12px] font-medium border transition-colors",
               isActive
-                ? "bg-accent/15 border-accent/30 text-accent"
+                ? "bg-accent/15 border-accent/30 text-accent-text"
                 : "bg-surface border-border text-foreground-secondary hover:bg-surface-hover hover:text-foreground",
             )}
           >
@@ -870,7 +870,7 @@ const VARIANT_CLASSES: Record<StatusVariant, string> = {
   danger:  "bg-danger/15 text-danger",
   info:    "bg-info/15 text-info",
   muted:   "bg-surface-2 text-foreground-muted",
-  accent:  "bg-accent/15 text-accent",
+  accent:  "bg-accent/15 text-accent-text",
 };
 
 interface StatusBadgeProps {
@@ -1072,7 +1072,7 @@ export function Sidebar() {
                       "flex items-center gap-3 rounded-lg text-[13px] font-medium transition-colors",
                       collapsed ? "justify-center px-0 py-2" : "justify-between px-3 py-2",
                       active
-                        ? "bg-accent/10 text-accent"
+                        ? "bg-accent/10 text-accent-text"
                         : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground",
                     )}
                   >
@@ -1081,7 +1081,7 @@ export function Sidebar() {
                       {!collapsed && <span className="truncate">{item.label}</span>}
                     </span>
                     {!collapsed && item.badge && (
-                      <span className="shrink-0 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold text-accent">
+                      <span className="shrink-0 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold text-accent-text">
                         {item.badge}
                       </span>
                     )}
@@ -1140,7 +1140,7 @@ function SidebarUserMenu({ collapsed }: { collapsed: boolean }) {
           collapsed && "justify-center px-0",
         )}
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/20 text-[13px] font-semibold text-accent">{initial}</span>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/20 text-[13px] font-semibold text-accent-text">{initial}</span>
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1 text-left">

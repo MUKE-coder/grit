@@ -124,7 +124,7 @@ export function UserMenu() {
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-2 rounded-lg border border-border bg-bg-elevated/60 px-2 py-1.5 text-sm text-foreground hover:bg-bg-hover transition-colors"
       >
-        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-accent/15 text-accent text-xs font-semibold">
+        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-accent/15 text-accent-text text-xs font-semibold">
           {initials}
         </span>
         <span className="hidden sm:inline max-w-[100px] truncate">{fullName}</span>

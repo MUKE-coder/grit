@@ -678,12 +678,12 @@ function actionChip(action: string): { label: string; icon: React.ReactNode; ton
   if (action.startsWith("ticket"))
     return { label: "Ticket", icon: <FileText className="h-3.5 w-3.5" />, tone: "bg-warning/10 text-warning" };
   if (action.startsWith("sale") || action.startsWith("order"))
-    return { label: "Sale", icon: <ShoppingCart className="h-3.5 w-3.5" />, tone: "bg-accent/10 text-accent" };
+    return { label: "Sale", icon: <ShoppingCart className="h-3.5 w-3.5" />, tone: "bg-accent/10 text-accent-text" };
   if (action.startsWith("user"))
     return { label: "User", icon: <UsersIcon className="h-3.5 w-3.5" />, tone: "bg-info/10 text-info" };
   if (action.startsWith("settings"))
     return { label: "Settings", icon: <SettingsIcon className="h-3.5 w-3.5" />, tone: "bg-text-muted/10 text-text-secondary" };
-  return { label: "Event", icon: <ActivityIcon className="h-3.5 w-3.5" />, tone: "bg-accent/10 text-accent" };
+  return { label: "Event", icon: <ActivityIcon className="h-3.5 w-3.5" />, tone: "bg-accent/10 text-accent-text" };
 }
 
 export default function ActivityPage() {

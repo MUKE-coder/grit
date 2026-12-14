@@ -13,6 +13,13 @@ export type RollupWeek = { label: string; count: number; entries: RollupEntry[] 
 
 export const changelogRollup: RollupWeek[] = [
   {
+    label: "December 14 to 20, 2026",
+    count: 1,
+    entries: [
+      { version: "3.630.0", title: "One accent cannot be both a fill and a text colour" },
+    ],
+  },
+  {
     label: "December 7 to 13, 2026",
     count: 35,
     entries: [

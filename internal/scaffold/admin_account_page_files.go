@@ -169,7 +169,7 @@ export function PasswordForm() {
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-bg-elevated">
       <div className="flex items-start gap-3 border-b border-border px-6 py-4">
-        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
+        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
           <Lock className="h-4 w-4" aria-hidden="true" />
         </span>
         <div className="min-w-0">

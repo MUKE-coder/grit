@@ -125,6 +125,11 @@ const config: Config = {
         "text-muted": "color-mix(in srgb, var(--text-muted) calc(<alpha-value> * 100%), transparent)",
         accent: "color-mix(in srgb, var(--accent) calc(<alpha-value> * 100%), transparent)",
         "accent-fg": "var(--accent-fg)",
+        // Accent as a text colour. The standalone shape carries its own copy
+        // of this map, so the token had to be added here as well as in
+        // apps/desktop's: a Tailwind colour that is not declared renders
+        // nothing at all (grit#330).
+        "accent-text": "var(--accent-text)",
         success: "color-mix(in srgb, var(--success) calc(<alpha-value> * 100%), transparent)",
         danger: "color-mix(in srgb, var(--danger) calc(<alpha-value> * 100%), transparent)",
       },
@@ -238,10 +243,15 @@ func desktopIndexCSS() string {
   --border: #2a2a3a;
   --foreground: #e8e8f0;
   --text-secondary: #9090a8;
-  --text-muted: #606078;
+  /* Was #606078: 3.24:1 on the page and 2.31:1 on --bg-hover. The admin
+     replaced this exact value for this exact reason; this file was never
+     read by the test that guards it. */
+  --text-muted: #9898b0;
   --accent: #6c5ce7;
   --accent-hover: #7d6ff0;
   --accent-fg: #ffffff;
+  /* #6c5ce7 as text is 2.40:1 on an accent wash over --bg-hover. */
+  --accent-text: #b4a7f9;
   --success: #00b894;
   --danger: #ff6b6b;
   --warning: #fdcb6e;
@@ -254,10 +264,13 @@ func desktopIndexCSS() string {
   --border: #e2e2ea;
   --foreground: #1a1a2e;
   --text-secondary: #64648c;
-  --text-muted: #9090a8;
+  /* Was #9090a8, which is a dark-mode muted used on a light page: 2.74:1. */
+  --text-muted: #64647d;
   --accent: #6c5ce7;
   --accent-hover: #5a4bd6;
   --accent-fg: #ffffff;
+  /* #6c5ce7 as text is 3.32:1 on an accent wash over --bg-hover. */
+  --accent-text: #4a3bc4;
   --success: #00b894;
   --danger: #ff6b6b;
   --warning: #fdcb6e;

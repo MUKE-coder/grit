@@ -265,7 +265,7 @@ export function PasskeysCard() {
     <section className="rounded-xl border border-border bg-bg-elevated p-6">
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
+          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
             <KeyRound className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">

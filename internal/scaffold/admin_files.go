@@ -2022,7 +2022,7 @@ export default function LoginPage() {
         <div>
           <span className="text-2xl font-bold text-accent">G</span>
           <span className="text-2xl font-bold text-accent">rit</span>
-          <span className="ml-2 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+          <span className="ml-2 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text">
             Admin
           </span>
         </div>
@@ -2042,7 +2042,7 @@ export default function LoginPage() {
         <div className="w-full max-w-md space-y-8">
           <div className="lg:hidden text-center mb-8">
             <span className="text-2xl font-bold text-accent">Grit</span>
-            <span className="ml-2 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+            <span className="ml-2 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text">
               Admin
             </span>
           </div>
@@ -2175,7 +2175,7 @@ export default function SignUpPage() {
         <div>
           <span className="text-2xl font-bold text-accent">G</span>
           <span className="text-2xl font-bold text-accent">rit</span>
-          <span className="ml-2 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+          <span className="ml-2 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text">
             Admin
           </span>
         </div>
@@ -2195,7 +2195,7 @@ export default function SignUpPage() {
         <div className="w-full max-w-md space-y-8">
           <div className="lg:hidden text-center mb-8">
             <span className="text-2xl font-bold text-accent">Grit</span>
-            <span className="ml-2 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+            <span className="ml-2 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text">
               Admin
             </span>
           </div>
@@ -2374,7 +2374,7 @@ export default function ForgotPasswordPage() {
         <div>
           <span className="text-2xl font-bold text-accent">G</span>
           <span className="text-2xl font-bold text-accent">rit</span>
-          <span className="ml-2 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+          <span className="ml-2 rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent-text">
             Admin
           </span>
         </div>

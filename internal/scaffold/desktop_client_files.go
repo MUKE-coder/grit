@@ -1105,6 +1105,13 @@ export default {
         // never defined, so every primary button kept the inherited dark
         // text on a dark purple fill.
         "accent-fg": "var(--accent-fg)",
+        // Accent as a text colour, which is the opposite contrast question
+        // from accent as a fill and needs its own value: #6C5CE7 reads under
+        // a white label and does not read AS text on this app's surfaces
+        // (grit#330). Plain var, like accent-fg, because text is painted at
+        // full opacity; the color-mix wrappers above exist for the fills that
+        // are used at /10 and /20.
+        "accent-text": "var(--accent-text)",
         success: "#059669",
         warning: "#D97706",
         danger: "#DC2626",
@@ -1257,6 +1264,8 @@ func desktopClientGlobalsCSS() string {
   --accent: #6C5CE7;
   --accent-hover: #5B4BD6;
   --accent-fg: #FFFFFF;
+  /* #6C5CE7 as text measures 3.44:1 on an accent wash over --bg-tertiary. */
+  --accent-text: #4A3BC4;
 }
 
 .dark {
@@ -1278,6 +1287,9 @@ func desktopClientGlobalsCSS() string {
   --accent: #6c5ce7;
   --accent-hover: #7c6cf7;
   --accent-fg: #ffffff;
+  /* Lighter than the fill, because here the surfaces under the text are dark:
+     #6c5ce7 as text measures 2.40:1 on an accent wash over --bg-hover. */
+  --accent-text: #b4a7f9;
 }
 
 html, body, #app {
@@ -2148,7 +2160,7 @@ function DashboardPage() {
                   to={r.to}
                   className="group rounded-xl border border-border bg-surface-3 p-4 transition-colors hover:bg-surface-hover"
                 >
-                  <div className="mb-2 inline-flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent">
+                  <div className="mb-2 inline-flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
                     <Icon className="h-4 w-4" />
                   </div>
                   <p className="text-sm font-semibold text-foreground group-hover:text-accent">{r.label}</p>
@@ -2184,7 +2196,7 @@ interface StatTileProps {
 }
 
 const accentClass: Record<StatTileProps["accent"], string> = {
-  default: "bg-accent/10 text-accent",
+  default: "bg-accent/10 text-accent-text",
   success: "bg-success/10 text-success",
   warning: "bg-warning/10 text-warning",
   danger: "bg-danger/10 text-danger",
@@ -2270,7 +2282,7 @@ function Section({ icon: Icon, title, description, children }: { icon: any; titl
   return (
     <div className={cardCls}>
       <div className="mb-5 flex items-center gap-3">
-        <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent"><Icon className="h-4 w-4" /></span>
+        <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent-text"><Icon className="h-4 w-4" /></span>
         <div>
           <h3 className="text-[14px] font-semibold text-foreground">{title}</h3>
           <p className="text-[12px] text-foreground-muted">{description}</p>
@@ -2955,7 +2967,7 @@ export function Sidebar() {
               to={item.to}
               className={` + "`" + `flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
                 active
-                  ? "bg-accent/10 text-accent"
+                  ? "bg-accent/10 text-accent-text"
                   : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
               }` + "`" + `}
             >
@@ -3563,7 +3575,7 @@ export function Avatar({ src, alt, fallback, size = "md", className }: AvatarPro
   return (
     <div
       className={cn(
-        "rounded-full bg-accent/20 flex items-center justify-center font-medium text-accent",
+        "rounded-full bg-accent/20 flex items-center justify-center font-medium text-accent-text",
         sizeClasses[size],
         className
       )}
@@ -3584,7 +3596,7 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-accent/10 text-accent",
+        default: "bg-accent/10 text-accent-text",
         success: "bg-success/10 text-success",
         warning: "bg-warning/10 text-warning",
         danger: "bg-danger/10 text-danger",
@@ -4150,7 +4162,7 @@ function SyncPage() {
             >
               {t.label}
               {t.badge ? (
-                <span className="ml-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold text-accent">
+                <span className="ml-1.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold text-accent-text">
                   {t.badge}
                 </span>
               ) : null}
@@ -4330,7 +4342,7 @@ function SyncPage() {
                                   <button
                                     onClick={() => doConfirm(p)}
                                     disabled={rowBusy || offline}
-                                    className="inline-flex items-center gap-1 rounded-md bg-accent/10 px-2 py-1 text-[12px] font-medium text-accent hover:bg-accent/20 disabled:opacity-50"
+                                    className="inline-flex items-center gap-1 rounded-md bg-accent/10 px-2 py-1 text-[12px] font-medium text-accent-text hover:bg-accent/20 disabled:opacity-50"
                                     title="Push this change now"
                                   >
                                     {rowBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Confirm
@@ -5254,7 +5266,7 @@ export function FilterChip({
         "inline-flex items-center gap-1 h-7 pl-2.5 rounded-full text-[12px] font-medium border transition-colors select-none",
         onClear ? "pr-1" : "pr-2.5",
         active
-          ? "bg-accent/15 border-accent/30 text-accent"
+          ? "bg-accent/15 border-accent/30 text-accent-text"
           : "bg-surface border-border text-foreground-secondary hover:bg-surface-hover hover:text-foreground cursor-pointer"
       )}
       onClick={!active ? onClick : undefined}
@@ -5671,7 +5683,7 @@ function ScheduleCard() {
     <div className="rounded-xl border border-border bg-surface p-5">
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent"><Clock className="h-5 w-5" /></span>
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent-text"><Clock className="h-5 w-5" /></span>
           <div>
             <h3 className="text-[15px] font-semibold text-foreground">Automatic backups</h3>
             <p className="text-[13px] text-foreground-secondary">A full backup runs on this schedule. Default is weekly.</p>
@@ -5697,7 +5709,7 @@ function ScheduleCard() {
               onClick={() => setFreq(f.key)}
               className={
                 "rounded-lg border px-3 py-2.5 text-center transition-colors " +
-                (freq === f.key ? "border-accent bg-accent/5 text-accent" : "border-border text-foreground-secondary hover:bg-surface-hover")
+                (freq === f.key ? "border-accent bg-accent/5 text-accent-text" : "border-border text-foreground-secondary hover:bg-surface-hover")
               }
             >
               <div className="text-[13px] font-medium text-foreground">{f.label}</div>
@@ -5755,7 +5767,7 @@ function DataBackupPage() {
         <div className="rounded-xl border border-border bg-surface p-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent"><HardDriveDownload className="h-6 w-6" /></span>
+              <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent-text"><HardDriveDownload className="h-6 w-6" /></span>
               <div>
                 <div className="text-[13px] text-foreground-secondary">Latest backup</div>
                 {latest ? (

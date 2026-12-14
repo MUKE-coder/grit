@@ -4425,7 +4425,7 @@ export function MultiRelationshipSelectField({
         {selectedLabels.map(({ id, label }) => (
           <span
             key={id}
-            className="inline-flex items-center gap-1 rounded-md bg-accent/20 px-2 py-0.5 text-xs font-medium text-accent"
+            className="inline-flex items-center gap-1 rounded-md bg-accent/20 px-2 py-0.5 text-xs font-medium text-accent-text"
           >
             {label}
             <button

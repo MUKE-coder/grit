@@ -76,7 +76,7 @@ export function DateFilter({ value, onChange }: { value: DateRange; onChange: (r
         className={cn(
           "flex items-center gap-2 rounded-lg border px-3 py-2 text-[13px] transition-colors",
           active
-            ? "border-accent bg-accent/10 text-accent"
+            ? "border-accent bg-accent/10 text-accent-text"
             : "border-border bg-surface-2 text-foreground-secondary hover:text-foreground",
         )}
       >
@@ -113,7 +113,7 @@ export function DateFilter({ value, onChange }: { value: DateRange; onChange: (r
                 }}
                 className={cn(
                   "block w-full rounded-md px-2 py-1.5 text-left text-[13px]",
-                  value.preset === p.key ? "bg-accent/10 text-accent" : "text-foreground hover:bg-surface-hover",
+                  value.preset === p.key ? "bg-accent/10 text-accent-text" : "text-foreground hover:bg-surface-hover",
                 )}
               >
                 {p.label}
@@ -471,7 +471,7 @@ export function DataTable<T extends { id: string | number }>({
     { label: "Updated recently", value: stats.updated, icon: RefreshCw, tone: "default" as const },
   ];
   const toneClass: Record<string, string> = {
-    default: "bg-accent/10 text-accent",
+    default: "bg-accent/10 text-accent-text",
     success: "bg-success/10 text-success",
     info: "bg-info/10 text-info",
   };
@@ -739,7 +739,7 @@ function Cell({ value, format }: { value: unknown; format?: ColumnFormat }) {
         <span className="inline-flex items-center gap-1 text-foreground-muted"><XIcon className="h-3.5 w-3.5" /> No</span>
       );
     case "badge":
-      return <span className="inline-flex rounded-full bg-accent/10 px-2 py-0.5 text-[12px] font-medium text-accent">{String(value)}</span>;
+      return <span className="inline-flex rounded-full bg-accent/10 px-2 py-0.5 text-[12px] font-medium text-accent-text">{String(value)}</span>;
     case "email":
     case "link":
       return <a href={format === "email" ? "mailto:" + value : String(value)} className="text-accent hover:underline">{String(value)}</a>;

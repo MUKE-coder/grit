@@ -91,6 +91,93 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.630.0 */}
+            <div className="mb-12" id="v3.630.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.630.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 14, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>One accent cannot be both a fill and a text colour</h3>
+
+                <p>
+                  Reported against the emerald theme: axe flagged the active
+                  sidebar item and the avatar initials on every signed-in page.
+                  Both are accent-coloured text on a <code>bg-accent/10</code>{' '}
+                  wash, and emerald&apos;s <code>#059669</code> measured 3.33:1
+                  there, under the 4.5:1 that AA asks for normal text.
+                </p>
+
+                <p>
+                  <strong>The report was right and understated.</strong>{' '}
+                  Measuring every theme rather than the one that was filed: five
+                  of the ten failed as text, and two failed something worse. The
+                  white label on emerald&apos;s own primary button measured
+                  3.77:1 and sky&apos;s measured 4.10:1, so the main call to
+                  action in two themes failed AA, which nobody had reported.
+                </p>
+
+                <p>
+                  A fill and a text colour are judged against different things. A
+                  fill is measured against the label on top of it; the same value
+                  as text is measured against the surface underneath. On a light
+                  theme those pull the same way and on a dark one they pull
+                  apart, so sky needed darkening for exactly the reason midnight
+                  needed lightening. No single value satisfies both.
+                </p>
+
+                <CodeBlock
+                  language="css"
+                  code={`--accent: #047857;        /* the fill, and the label on it now reads */
+--accent-fg: #ffffff;
+--accent-text: #065f46;   /* the accent as TEXT, on a page or an accent wash */`}
+                />
+
+                <p>
+                  <code>--accent-text</code> falls back to <code>--accent</code>,
+                  so a theme whose accent already reads as text declares nothing
+                  and a project with a hand-written theme keeps working. Three of
+                  the ten need no override. Sky and emerald had their fills
+                  darkened one step, which fixes the button label and the text
+                  role together.
+                </p>
+
+                <p>
+                  <strong>The guard was the real defect.</strong> A test called
+                  &quot;every accent needs a label colour that reads on it&quot;
+                  checked two hex values by hand, and neither was one of the ten
+                  shipped themes. It passed for as long as the bug existed. The
+                  arithmetic is in the test now, over every accent in the palette
+                  and every one in the admin&apos;s stylesheet, so a theme added
+                  tomorrow is measured without anybody remembering to.
+                </p>
+
+                <p>
+                  Two more found while fixing it. The desktop app carries its own
+                  Tailwind colour map, and an undeclared Tailwind colour renders
+                  no colour at all and reports no error, so 34 pieces of accent
+                  text would have shipped invisible rather than low contrast. And
+                  the standalone desktop shape still had{' '}
+                  <code>--text-muted: #606078</code> at 3.24:1, the exact value
+                  the admin replaced for the exact same reason, in a file the
+                  test that guards it never read.
+                </p>
+
+                <p>
+                  <strong>Still open, deliberately.</strong> A bare{' '}
+                  <code>text-accent</code> on a plain surface is unchanged, and
+                  in amber it measures 2.15:1. Whether a given one of those three
+                  hundred sites sits on a light surface or a dark one cannot be
+                  read from the class list, and repainting them blind would
+                  break the dark panels in light themes. The sites fixed here are
+                  the ones that say which surface they are on.
+                </p>
+              </div>
+            </div>
+
             {/* v3.629.0 */}
             <div className="mb-12" id="v3.629.0">
               <div className="flex items-center gap-3 mb-4">

@@ -488,7 +488,7 @@ function MinimalBody() {
           isDragActive,
           uploading,
           "border-border hover:border-accent/50 text-text-secondary hover:text-foreground",
-          "border-accent bg-accent/5 text-accent"
+          "border-accent bg-accent/5 text-accent-text"
         )}` + "`" + `}
       >
         {uploading ? (

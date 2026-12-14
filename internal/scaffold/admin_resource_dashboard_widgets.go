@@ -95,7 +95,7 @@ export function ResourceStatCard({ resource, dateRange }: Props) {
       className="group block rounded-xl border border-border bg-bg-elevated p-4 transition-colors hover:bg-bg-hover"
     >
       <div className="flex items-start justify-between">
-        <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent">
+        <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
           <Icon className="h-4 w-4" />
         </span>
         <ArrowUpRight className="h-4 w-4 text-text-muted opacity-0 transition-opacity group-hover:opacity-100" />
@@ -410,7 +410,7 @@ function TabButton({
       className={
         "rounded-md px-3 py-1.5 text-sm font-medium transition-colors " +
         (active
-          ? "bg-accent/15 text-accent"
+          ? "bg-accent/15 text-accent-text"
           : "text-text-secondary hover:bg-bg-hover hover:text-foreground")
       }
     >

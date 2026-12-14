@@ -87,7 +87,7 @@ export default function AccountLayout({
         className={
           "flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm transition-colors " +
           (active
-            ? "bg-accent/10 font-medium text-accent"
+            ? "bg-accent/10 font-medium text-accent-text"
             : "text-text-secondary hover:bg-bg-hover hover:text-foreground")
         }
       >
@@ -103,7 +103,7 @@ export default function AccountLayout({
         {/* Sidebar */}
         <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-background md:flex">
           <Link href="/" className="flex h-20 items-center gap-3 px-6">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-sm font-bold text-accent">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-sm font-bold text-accent-text">
               %s
             </span>
             <span className="text-lg font-bold tracking-tight text-foreground">%s</span>
@@ -143,7 +143,7 @@ export default function AccountLayout({
               >
                 Back to site
               </Link>
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent/10 text-sm font-semibold text-accent">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent/10 text-sm font-semibold text-accent-text">
                 {initials(user?.first_name, user?.last_name, user?.email)}
               </span>
             </div>
@@ -209,7 +209,7 @@ export default function AccountOverviewPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent">
+        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent-text">
           <ShieldCheck className="h-5 w-5" />
         </span>
         <div>
@@ -345,7 +345,7 @@ export default function AccountProfilePage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent">
+        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent-text">
           <UserCog className="h-5 w-5" />
         </span>
         <div>

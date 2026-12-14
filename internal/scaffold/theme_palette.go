@@ -36,6 +36,11 @@ func themePaletteCSS() string {
      would have shipped a caption nobody over forty can read. */
   --text-muted: #6e747d;
   --accent: #5b47e0;
+  /* The default theme needs the override too: #5b47e0 as text is 5.31:1 on a
+     bg-accent/10 wash and 4.03:1 on a bg-accent/20 one, and the templates use
+     both. This is the accent's own hover value, so no new colour enters the
+     palette. */
+  --accent-text: #4a37c9;
   --accent-hover: #4a37c9;
   --accent-fg: #ffffff;
   --success: #10b981;
@@ -58,6 +63,9 @@ func themePaletteCSS() string {
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
   --accent-fg: #ffffff;
+  /* The fill is fine under a white label (5.17). As text on bg-accent/10 the
+     same value measures 4.49:1, which misses AA by a hundredth. */
+  --accent-text: #1d4ed8;
   --success: #10b981;
   --danger: #ef4444;
   --warning: #f59e0b;
@@ -121,6 +129,9 @@ func themePaletteCSS() string {
   --text-secondary: #494949;
   --text-muted: #717171;
   --accent: #e11d48;
+  /* 4.70:1 on white is a pass, but 4.38 on --bg-secondary and 4.00 on an
+     accent wash are not, and a nav item sits on both. */
+  --accent-text: #9f1239;
   --accent-hover: #be123c;
   --accent-fg: #ffffff;
   --success: #059669;
@@ -142,6 +153,9 @@ func themePaletteCSS() string {
   --text-secondary: #3f4545;
   --text-muted: #565959;
   --accent: #f59e0b;
+  /* 2.15:1 as text on white. A mid yellow cannot be a text colour at any
+     weight, so the text role gets a brown of the same hue family. */
+  --accent-text: #92400e;
   --accent-hover: #d97706;
   --accent-fg: #0f1111;
   --success: #047857;
@@ -161,9 +175,16 @@ func themePaletteCSS() string {
   --text-primary: #0b1521;
   --text-secondary: #3a4a5e;
   --text-muted: #5b6b7f;
-  --accent: #0284c7;
-  --accent-hover: #0369a1;
+  /* Was #0284c7, which put its own white label at 4.10:1 and failed AA on
+     every primary button in the theme. One step darker fixes the label (5.93)
+     and makes the accent legible as text too, so sky needs no --accent-text
+     override (grit#330). */
+  --accent: #0369a1;
+  --accent-hover: #075985;
   --accent-fg: #ffffff;
+  /* The darkened fill reads on a plain surface (5.93) and not under a
+     bg-accent/20 wash (4.40), so the text role goes one step further again. */
+  --accent-text: #075985;
   --success: #059669;
   --danger: #dc2626;
   --warning: #d97706;
@@ -202,9 +223,16 @@ func themePaletteCSS() string {
   --text-primary: #111827;
   --text-secondary: #4b5563;
   --text-muted: #6b7280;
-  --accent: #059669;
-  --accent-hover: #047857;
+  /* Was #059669: 3.77:1 under its own white label, so every primary button in
+     the theme failed AA, and 3.33:1 as text on bg-accent/10, which is what
+     grit#330 reported. Darkened to the old hover value, which puts the label
+     at 5.48. */
+  --accent: #047857;
+  --accent-hover: #065f46;
   --accent-fg: #ffffff;
+  /* One step darker again for the text role: #047857 as text measures 4.36:1
+     on an accent wash over --bg-tertiary, which is the surface a card sits on. */
+  --accent-text: #065f46;
   --success: #059669;
   --danger: #dc2626;
   --warning: #d97706;
@@ -224,6 +252,12 @@ func themePaletteCSS() string {
   --text-secondary: #9090a8;
   --text-muted: #7c7c96;
   --accent: #6c5ce7;
+  /* The one theme whose text accent is LIGHTER than its fill, because the
+     surfaces underneath are dark: #6c5ce7 as text measures 4.07:1 on
+     --bg-primary and 3.22 on an accent wash over --bg-tertiary. This is why
+     the two roles cannot share one value: sky needed darkening for the same
+     reason midnight needs lightening. */
+  --accent-text: #9c8ef5;
   --accent-hover: #7c6cf7;
   --accent-fg: #ffffff;
   --success: #00b894;
@@ -421,6 +455,13 @@ const themeTokenMap = `  --color-background: var(--bg-primary);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-fg: var(--accent-fg);
+  /* Accent as a TEXT colour, which is a different contrast question from
+     accent as a fill: a fill is judged against the label on top of it and
+     text against the surface under it, and for a mid-tone hue the two pull
+     in opposite directions. Falls back to --accent, so a theme whose accent
+     already reads as text declares nothing, and a project with a hand-written
+     theme keeps working after an upgrade (grit#330). */
+  --color-accent-text: var(--accent-text, var(--accent));
   --color-success: var(--success);
   --color-danger: var(--danger);
   --color-warning: var(--warning);

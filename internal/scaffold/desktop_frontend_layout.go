@@ -124,7 +124,7 @@ export default function Sidebar() {
               to={item.path}
               className={"flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors " +
                 (active
-                  ? "bg-accent/10 text-accent font-medium"
+                  ? "bg-accent/10 text-accent-text font-medium"
                   : "text-text-secondary hover:bg-bg-hover hover:text-foreground"
                 )
               }
@@ -141,7 +141,7 @@ export default function Sidebar() {
           <div className="px-3 py-2">
             <div className="text-sm font-medium text-foreground truncate">{user.name}</div>
             <div className="text-xs text-text-muted truncate">{user.email}</div>
-            <span className="inline-block mt-1 px-2 py-0.5 text-xs rounded bg-accent/10 text-accent">{user.role}</span>
+            <span className="inline-block mt-1 px-2 py-0.5 text-xs rounded bg-accent/10 text-accent-text">{user.role}</span>
           </div>
         )}
         <button

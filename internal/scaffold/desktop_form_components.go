@@ -58,7 +58,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
           <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" />
           <div onClick={(e) => e.stopPropagation()} className="relative z-10 w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl">
             <div className="flex items-start gap-3">
-              <span className={"inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full " + (o.danger ? "bg-danger/10 text-danger" : "bg-accent/10 text-accent")}>
+              <span className={"inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full " + (o.danger ? "bg-danger/10 text-danger" : "bg-accent/10 text-accent-text")}>
                 <AlertTriangle className="h-5 w-5" />
               </span>
               <div className="min-w-0 flex-1">

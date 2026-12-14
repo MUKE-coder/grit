@@ -153,7 +153,7 @@ export function QuickAccess() {
                         onClick={() => run(a.to)}
                         className="group flex flex-col rounded-xl border border-border bg-bg-tertiary p-4 text-left transition-colors hover:border-accent/40 hover:bg-bg-hover"
                       >
-                        <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10 text-accent">
+                        <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
                           <Icon className="h-5 w-5" />
                         </span>
                         <span className="text-[14px] font-semibold text-foreground group-hover:text-accent">{a.label}</span>
@@ -213,7 +213,7 @@ function QuickAccessConfig({
               <button
                 key={c.key}
                 onClick={() => onChange({ ...config, position: c.key })}
-                className={cx("rounded-lg border px-3 py-2 text-[13px]", config.position === c.key ? "border-accent bg-accent/10 text-accent" : "border-border text-text-secondary hover:bg-bg-hover")}
+                className={cx("rounded-lg border px-3 py-2 text-[13px]", config.position === c.key ? "border-accent bg-accent/10 text-accent-text" : "border-border text-text-secondary hover:bg-bg-hover")}
               >
                 {c.label}
               </button>

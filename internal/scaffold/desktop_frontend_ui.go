@@ -198,7 +198,7 @@ interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 }
 
 const variantClasses: Record<Variant, string> = {
-  default: "bg-accent/20 text-accent",
+  default: "bg-accent/20 text-accent-text",
   secondary: "bg-bg-hover text-text-secondary",
   success: "bg-success/20 text-success",
   danger: "bg-danger/20 text-danger",
@@ -543,7 +543,7 @@ export default function Avatar({ src, name, size = "md", className }: AvatarProp
   return (
     <div
       className={cn(
-        "inline-flex items-center justify-center rounded-full bg-accent/20 text-accent font-medium",
+        "inline-flex items-center justify-center rounded-full bg-accent/20 text-accent-text font-medium",
         sizeClasses[size],
         className
       )}

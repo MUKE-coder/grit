@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 type Tone = "default" | "success" | "warning" | "danger" | "info";
 
 const toneChip: Record<Tone, string> = {
-  default: "bg-accent/10 text-accent",
+  default: "bg-accent/10 text-accent-text",
   success: "bg-success/10 text-success",
   warning: "bg-warning/10 text-warning",
   danger: "bg-danger/10 text-danger",
@@ -127,7 +127,7 @@ function SystemHubPage() {
             to={t.to}
             className="group rounded-xl border border-border bg-surface p-5 transition-colors hover:bg-surface-hover"
           >
-            <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10 text-accent">
+            <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
               <t.icon className="h-5 w-5" />
             </div>
             <p className="text-sm font-semibold text-foreground group-hover:text-accent">{t.title}</p>
@@ -443,7 +443,7 @@ function SystemActivityPage() {
             onClick={() => setTab(t.key)}
             className={
               "rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors " +
-              (tab === t.key ? "bg-accent/10 text-accent" : "text-foreground-secondary hover:bg-surface-hover")
+              (tab === t.key ? "bg-accent/10 text-accent-text" : "text-foreground-secondary hover:bg-surface-hover")
             }
           >
             {t.label}
@@ -508,7 +508,7 @@ const sevTone: Record<Notification["severity"], string> = {
   high: "bg-danger/10 text-danger",
   medium: "bg-warning/10 text-warning",
   low: "bg-info/10 text-info",
-  info: "bg-accent/10 text-accent",
+  info: "bg-accent/10 text-accent-text",
 };
 
 function SystemNotificationsPage() {
