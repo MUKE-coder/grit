@@ -75,7 +75,10 @@ func repairAIUsage(root string, opts Options) error {
 	// project that got the first half on an earlier upgrade never got the
 	// second: the recorder started, the screen had no endpoint, and nothing
 	// said why. A gate inside a repair gates everything after it.
-	if err := repairSourceFile(root, m, routes, repairAIUsageInitSource); err != nil {
+	module := opts.Module()
+	if err := repairSourceFile(root, m, routes, func(src string) (string, []string, []string) {
+		return repairAIUsageInitSource(src, module)
+	}); err != nil {
 		return err
 	}
 	// Order matters here and only here: the guard pass takes the four routes
@@ -155,34 +158,40 @@ func repairAIUsageModelSource(src string) (string, []string, []string) {
 	}, nil
 }
 
-func repairAIUsageInitSource(src string) (string, []string, []string) {
-	if strings.Contains(src, "aiusage.Init(db)") {
+// repairAIUsageInitSource adds the aiusage import and the aiusage.Init(db)
+// call to routes.go. The import is added first, and the call only if that
+// succeeds: projects created before v3.607.0 lack the internal/assistant
+// import the old code anchored on, so they got the call without the import
+// and stopped compiling (grit#334). A project upgraded before this fix may
+// already have the call, and then only the import is added.
+func repairAIUsageInitSource(src, module string) (string, []string, []string) {
+	hasCall := strings.Contains(src, "aiusage.Init(db)")
+	if hasCall && strings.Contains(src, "/internal/aiusage\"") {
 		return src, nil, nil
 	}
-	if strings.Count(src, aiUsageInitAnchor) != 1 {
+
+	out, ok := addModuleImport(src, module, "aiusage")
+	if !ok {
+		return src, nil, []string{
+			"could not add the internal/aiusage import to routes.go, so the usage " +
+				"recorder was not started: add the import and call aiusage.Init(db) " +
+				"after settings.Init(db)",
+		}
+	}
+	if hasCall {
+		return out, []string{
+			"added the missing internal/aiusage import to routes.go",
+		}, nil
+	}
+
+	if strings.Count(out, aiUsageInitAnchor) != 1 {
 		return src, nil, []string{
 			"routes.go has no settings.Init(db) to anchor on, so the usage recorder " +
 				"was not started: add aiusage.Init(db) beside it, or every figure on " +
 				"the AI analytics screen stays zero",
 		}
 	}
-
-	out := strings.Replace(src, aiUsageInitAnchor, aiUsageInitAnchor+aiUsageInitCall, 1)
-	// The import, which the call needs and which no other repair adds.
-	if !strings.Contains(out, "/internal/aiusage\"") {
-		marker := "/internal/assistant\""
-		at := strings.Index(out, marker)
-		if at == -1 {
-			return out, nil, []string{
-				"routes.go imports no assistant package to anchor the aiusage import on: " +
-					"add it by hand, or the project will not compile",
-			}
-		}
-		lineStart := strings.LastIndex(out[:at], "\n") + 1
-		line := out[lineStart : at+len(marker)]
-		importLine := strings.Replace(line, "/internal/assistant\"", "/internal/aiusage\"", 1)
-		out = out[:lineStart] + importLine + "\n" + out[lineStart:]
-	}
+	out = strings.Replace(out, aiUsageInitAnchor, aiUsageInitAnchor+aiUsageInitCall, 1)
 	return out, []string{
 		"the usage recorder is started at boot, so the AI analytics screen counts what " +
 			"the assistant and the agents actually do",
