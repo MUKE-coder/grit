@@ -2336,10 +2336,7 @@ func upgradeCmd() *cobra.Command {
 			// compiling. Run inside Upgrade() it said the storefront was fine and
 			// the Stripe plugin then gave routes.go a second paymentService.
 			if root, err := os.Getwd(); err == nil {
-				if !scaffold.ReportBuild(root) {
-					color.New(color.FgHiCyan).Printf("  Fix those first: nothing else will work until it compiles.\n")
-					fmt.Println()
-				}
+				return finishUpgrade(root, scaffold.ReportBuild)
 			}
 			return nil
 		},
