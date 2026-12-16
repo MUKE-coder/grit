@@ -415,11 +415,13 @@ import (
 
 	"github.com/HugoSmits86/nativewebp"
 	"github.com/disintegration/imaging"
+
+	"{{MODULE}}/internal/slots"
 )
 
 // transformSlots lets one image decode run per CPU. A decoded 50 megapixel image
 // is about 200 MB, and uploads arriving together each decoded at once.
-var transformSlots = make(chan struct{}, runtime.NumCPU())
+var transformSlots = slots.New(runtime.NumCPU())
 
 // Transform decodes, orients, resizes and re-encodes an image according to a
 // profile.
@@ -435,8 +437,8 @@ var transformSlots = make(chan struct{}, runtime.NumCPU())
 // phone photo carries GPS coordinates, and a shop publishing product photos
 // would otherwise publish the seller's home address with them.
 func Transform(r io.ReadSeeker, p Profile) (Result, error) {
-	transformSlots <- struct{}{}
-	defer func() { <-transformSlots }()
+	release := transformSlots.Hold()
+	defer release()
 
 	p = withDefaults(p)
 

@@ -151,7 +151,7 @@ func TestStatsCountPerDayInSQL(t *testing.T) {
 
 func TestImageWorkIsBounded(t *testing.T) {
 	src := mediaTransformGo()
-	for _, want := range []string{"transformSlots <- struct{}{}", "defer func() { <-transformSlots }()"} {
+	for _, want := range []string{"release := transformSlots.Hold()", "defer release()"} {
 		if !strings.Contains(src, want) {
 			t.Errorf("the media transform is missing %q", want)
 		}

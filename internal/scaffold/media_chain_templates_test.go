@@ -33,7 +33,7 @@ func TestMediaChainTemplates(t *testing.T) {
 	image := mediaImageGo()
 	// Decode, every pixel operation, the dominant colour and the encode each
 	// take a transform slot.
-	if n := strings.Count(image, "transformSlots <- struct{}{}"); n < 4 {
+	if n := strings.Count(image, "transformSlots.Hold()"); n < 4 {
 		t.Errorf("expected the decode, apply, DominantColor and Encode to take a slot, found %d", n)
 	}
 	for _, want := range []string{

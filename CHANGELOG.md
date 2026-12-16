@@ -23,6 +23,43 @@ Also worth knowing:
 ---
 
 
+## v3.631.0 - December 16, 2026
+
+### A cap given back after the call instead of in a defer
+
+Not from a bug report. From reading Dropbox's `godropbox`, asking what Grit does instead of its semaphore, and finding five places in the scaffold that each wrote their own cap as a buffered channel. Four were fine. The media chain's `apply` was not.
+
+```go
+transformSlots <- struct{}{}
+out, err := fn(i.img)
+<-transformSlots          // not deferred, so a panic in fn keeps the slot
+```
+
+The other three uses in the same file deferred the receive, which is why this one went unnoticed. The consequence is not a slow request. `transformSlots` is package level and holds one slot per CPU, so stranding that many stops **every** image operation in the process forever: decode, dominant colour, encode and every later operation wait on a channel nobody will drain again. No error, no log line, and the API keeps serving everything else normally. On a two-core container that is two panics.
+
+Measured on a generated project, with the pre-release code swapped back in: one panic took the free count from 14 to 13, fourteen panics took it to 0, and a single encode after that never returned. With the fix, fourteen panics leave 14 of 14 free and the encode runs.
+
+** All five now go through `internal/slots` ** , where the release comes back as a closure, so the shape that forgets it is not available to write, and releasing twice frees one slot rather than two. Each site keeps the behaviour it was given deliberately: mail's detached work still runs inline rather than queueing when the cap is full, and an import still reports that it is waiting its turn.
+
+```go
+release := transformSlots.Hold()   // waits
+defer release()
+
+release, err := uploadSlots.Acquire(ctx)   // waits, or gives up with ctx
+release, ok := detachedSlots.TryHold()     // takes one only if free now
+```
+
+`Acquire` is the new capability: the upload handler's renditions now take their slot against the request, so an abandoned upload stops queueing work instead of holding four slots for a client that has gone.
+
+**The guard is the more useful half**, and it caught a second bug while being written. The production code had moved to `slots` and the *emitted tests* were still sending on the channel, in a third file nobody thought to grep. `go build ./...` does not compile test files, so the generated project built cleanly and only `go test` in a real project found it.
+
+The first version of the guard was also unsound in a way worth recording: it exempted whole files from the defer rule, and `api_media_files.go` emits both `transform.go` and `transform_test.go`, so the exemption covered production code too. A mutation that moved a real violation into that file passed. It reads the enclosing function now, not the filename.
+
+Six guards in `internal/scaffold/slots_guard_test.go`, every one mutation checked: a sixth hand-rolled cap, a cap worked as a channel anywhere including emitted tests, a slot held without a defer, and the package missing from either delivery list.
+
+**Deliberately not done**, so it is written down rather than quietly skipped: `media.Transform` still has no `context.Context`, so it waits for its slot whatever the caller is doing. That is a signature change across about twelve call sites and belongs in its own release. [#332](https://github.com/MUKE-coder/grit/issues/332) , and [#333](https://github.com/MUKE-coder/grit/issues/333) is the other half of the same reading: Grit paces nothing it sends *out*, so a provider's 429 is translated into English and handed to the end user as advice.
+
+
 ## v3.630.0 - December 14, 2026
 
 ### One accent cannot be both a fill and a text colour

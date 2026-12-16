@@ -683,8 +683,9 @@ func TestChainBranchesFromOneDecode(t *testing.T) {
 // decode more images at once than there are CPUs.
 func TestTheChainWaitsForATransformSlot(t *testing.T) {
 	data := pngBytes(t, quadrants(64, 32))
-	for i := 0; i < cap(transformSlots); i++ {
-		transformSlots <- struct{}{}
+	held := make([]func(), 0, transformSlots.Cap())
+	for i := 0; i < transformSlots.Cap(); i++ {
+		held = append(held, transformSlots.Hold())
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -702,8 +703,8 @@ func TestTheChainWaitsForATransformSlot(t *testing.T) {
 	}
 	// Released before any failure is reported, or every later test would
 	// block on a slot.
-	for i := 0; i < cap(transformSlots); i++ {
-		<-transformSlots
+	for _, release := range held {
+		release()
 	}
 	if ranEarly {
 		t.Fatal("the chain ran with every slot taken")

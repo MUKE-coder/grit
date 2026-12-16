@@ -328,7 +328,8 @@ package imports
 import (
 	"os"
 	"strconv"
-	"sync"
+
+	"{{MODULE}}/internal/slots"
 )
 
 // Concurrency is how many imports run at the same time, from IMPORT_CONCURRENCY
@@ -338,7 +339,8 @@ import (
 // batches, so a burst of them took the connections every request shares.
 var Concurrency = concurrencyFromEnv()
 
-var slots = make(chan struct{}, Concurrency)
+// turns, not slots: the package of that name is imported above.
+var turns = slots.New(Concurrency)
 
 func concurrencyFromEnv() int {
 	if n, err := strconv.Atoi(os.Getenv("IMPORT_CONCURRENCY")); err == nil && n > 0 {
@@ -350,16 +352,13 @@ func concurrencyFromEnv() int {
 // Wait blocks until an import may run, and returns the function that ends its
 // turn. onQueued runs first when the import has to wait, so its job can say so.
 func Wait(onQueued func()) (release func()) {
-	select {
-	case slots <- struct{}{}:
-	default:
-		if onQueued != nil {
-			onQueued()
-		}
-		slots <- struct{}{}
+	if release, ok := turns.TryHold(); ok {
+		return release
 	}
-	var once sync.Once
-	return func() { once.Do(func() { <-slots }) }
+	if onQueued != nil {
+		onQueued()
+	}
+	return turns.Hold()
 }
 `
 }
@@ -408,7 +407,7 @@ func TestReleasingTwiceFreesOneTurn(t *testing.T) {
 	release := Wait(nil)
 	release()
 	release()
-	if got := len(slots); got != 0 {
+	if got := turns.Cap() - turns.Free(); got != 0 {
 		t.Errorf("%d turns held after one import released twice", got)
 	}
 }

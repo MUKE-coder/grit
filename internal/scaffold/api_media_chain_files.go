@@ -176,8 +176,8 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 var sourceFormats = map[string]Format{"jpeg": JPEG, "png": PNG, "webp": WebP}
 
 func decodeBytes(data []byte, o options) (*Image, error) {
-	transformSlots <- struct{}{}
-	defer func() { <-transformSlots }()
+	release := transformSlots.Hold()
+	defer release()
 
 	cfg, name, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
@@ -230,9 +230,13 @@ func (i *Image) apply(op string, fn func(src image.Image) (image.Image, error)) 
 		return i
 	}
 	next := *i
-	transformSlots <- struct{}{}
+	// Deferred, rather than received back after the call. A panic in fn
+	// used to keep the slot for the life of the process, and losing as many
+	// as the cap stops every image operation in this package forever, with
+	// no error and no log line.
+	release := transformSlots.Hold()
+	defer release()
 	out, err := fn(i.img)
-	<-transformSlots
 	if err != nil {
 		next.err = fmt.Errorf("media: %s: %w", op, err)
 		return &next
@@ -495,8 +499,8 @@ func (i *Image) DominantColor() (color.RGBA, error) {
 	if err := i.Err(); err != nil {
 		return color.RGBA{}, err
 	}
-	transformSlots <- struct{}{}
-	defer func() { <-transformSlots }()
+	release := transformSlots.Hold()
+	defer release()
 
 	small := imaging.Resize(i.img, 64, 64, imaging.NearestNeighbor)
 	type bucket struct{ n, r, g, b int }
@@ -597,8 +601,8 @@ func (i *Image) Encode() ([]byte, error) {
 	if err := i.Err(); err != nil {
 		return nil, err
 	}
-	transformSlots <- struct{}{}
-	defer func() { <-transformSlots }()
+	release := transformSlots.Hold()
+	defer release()
 
 	q := i.quality
 	if q == 0 {
@@ -951,11 +955,13 @@ import (
 	"runtime"
 
 	"github.com/davidbyttow/govips/v2/vips"
+
+	"{{MODULE}}/internal/slots"
 )
 
 // transformSlots caps concurrent pixel work for the chain, one per CPU, as the
 // pure-Go backend's transform.go does.
-var transformSlots = make(chan struct{}, runtime.NumCPU())
+var transformSlots = slots.New(runtime.NumCPU())
 
 // autoFormat is lossy WebP on this backend, as a profile's Auto is: it carries
 // transparency and is smaller than JPEG at the same quality.

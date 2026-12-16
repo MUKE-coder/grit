@@ -161,6 +161,12 @@ func Upgrade(uOpts UpgradeOptions) error {
 
 	hasAPI := dirExists(filepath.Join(opts.APIRoot(root), "internal", "routes"))
 	if hasAPI {
+		// First, because much of what follows imports it: internal/imports,
+		// internal/media and the mail and upload handlers all cap their
+		// concurrency through it now.
+		if err := WriteSlotsPackage(opts.APIRoot(root), opts.Module(), true); err != nil {
+			return fmt.Errorf("updating the slots package: %w", err)
+		}
 		spinner.Printf("  → Updating migration and seed tools...\n")
 		if err := writeMigrateSeedFiles(root, opts); err != nil {
 			return fmt.Errorf("updating migrate/seed files: %w", err)

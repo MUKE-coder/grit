@@ -91,6 +91,130 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.631.0 */}
+            <div className="mb-12" id="v3.631.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.631.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 16, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A cap given back after the call instead of in a defer</h3>
+
+                <p>
+                  Not from a bug report. From reading Dropbox&apos;s{' '}
+                  <code>godropbox</code>, asking what Grit does instead of its
+                  semaphore, and finding five places in the scaffold that each
+                  wrote their own cap as a buffered channel. Four were fine. The
+                  media chain&apos;s <code>apply</code> was not.
+                </p>
+
+                <CodeBlock
+                  language="go"
+                  code={`transformSlots <- struct{}{}
+out, err := fn(i.img)
+<-transformSlots          // not deferred, so a panic in fn keeps the slot`}
+                />
+
+                <p>
+                  The other three uses in the same file deferred the receive,
+                  which is why this one went unnoticed. The consequence is not a
+                  slow request. <code>transformSlots</code> is package level and
+                  holds one slot per CPU, so stranding that many stops{' '}
+                  <strong>every</strong> image operation in the process forever:
+                  decode, dominant colour, encode and every later operation wait
+                  on a channel nobody will drain again. No error, no log line,
+                  and the API keeps serving everything else normally. On a
+                  two-core container that is two panics.
+                </p>
+
+                <p>
+                  Measured on a generated project, with the pre-release code
+                  swapped back in: one panic took the free count from 14 to 13,
+                  fourteen panics took it to 0, and a single encode after that
+                  never returned. With the fix, fourteen panics leave 14 of 14
+                  free and the encode runs.
+                </p>
+
+                <p>
+                  <strong>
+                    All five now go through <code>internal/slots</code>
+                  </strong>
+                  , where the release comes back as a closure, so the shape that
+                  forgets it is not available to write, and releasing twice frees
+                  one slot rather than two. Each site keeps the behaviour it was
+                  given deliberately: mail&apos;s detached work still runs inline
+                  rather than queueing when the cap is full, and an import still
+                  reports that it is waiting its turn.
+                </p>
+
+                <CodeBlock
+                  language="go"
+                  code={`release := transformSlots.Hold()   // waits
+defer release()
+
+release, err := uploadSlots.Acquire(ctx)   // waits, or gives up with ctx
+release, ok := detachedSlots.TryHold()     // takes one only if free now`}
+                />
+
+                <p>
+                  <code>Acquire</code> is the new capability: the upload
+                  handler&apos;s renditions now take their slot against the
+                  request, so an abandoned upload stops queueing work instead of
+                  holding four slots for a client that has gone.
+                </p>
+
+                <p>
+                  <strong>The guard is the more useful half</strong>, and it
+                  caught a second bug while being written. The production code
+                  had moved to <code>slots</code> and the{' '}
+                  <em>emitted tests</em> were still sending on the channel, in a
+                  third file nobody thought to grep.{' '}
+                  <code>go build ./...</code> does not compile test files, so the
+                  generated project built cleanly and only <code>go test</code>{' '}
+                  in a real project found it.
+                </p>
+
+                <p>
+                  The first version of the guard was also unsound in a way worth
+                  recording: it exempted whole files from the defer rule, and{' '}
+                  <code>api_media_files.go</code> emits both{' '}
+                  <code>transform.go</code> and <code>transform_test.go</code>,
+                  so the exemption covered production code too. A mutation that
+                  moved a real violation into that file passed. It reads the
+                  enclosing function now, not the filename.
+                </p>
+
+                <p>
+                  Six guards in{' '}
+                  <code>internal/scaffold/slots_guard_test.go</code>, every one
+                  mutation checked: a sixth hand-rolled cap, a cap worked as a
+                  channel anywhere including emitted tests, a slot held without a
+                  defer, and the package missing from either delivery list.
+                </p>
+
+                <p>
+                  <strong>Deliberately not done</strong>, so it is written down
+                  rather than quietly skipped: <code>media.Transform</code> still
+                  has no <code>context.Context</code>, so it waits for its slot
+                  whatever the caller is doing. That is a signature change across
+                  about twelve call sites and belongs in its own release.{' '}
+                  <a href="https://github.com/MUKE-coder/grit/issues/332">
+                    #332
+                  </a>
+                  , and{' '}
+                  <a href="https://github.com/MUKE-coder/grit/issues/333">
+                    #333
+                  </a>{' '}
+                  is the other half of the same reading: Grit paces nothing it
+                  sends <em>out</em>, so a provider&apos;s 429 is translated into
+                  English and handed to the end user as advice.
+                </p>
+              </div>
+            </div>
+
             {/* v3.630.0 */}
             <div className="mb-12" id="v3.630.0">
               <div className="flex items-center gap-3 mb-4">

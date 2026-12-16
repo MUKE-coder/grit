@@ -50,6 +50,7 @@ import (
 
 	"{{MODULE}}/internal/jobs"
 	"{{MODULE}}/internal/mail"
+	"{{MODULE}}/internal/slots"
 )
 
 // ErrNoMailer is returned when a project has neither a queue nor a mailer, so
@@ -86,7 +87,7 @@ func dispatchMail(ctx context.Context, mailer *mail.Mailer, queue *jobs.Client, 
 //
 // 32 is deliberately small. Anything that needs more than 32 concurrent workers
 // is a job, and belongs on the queue with the mail.
-var detachedSlots = make(chan struct{}, 32)
+var detachedSlots = slots.New(32)
 
 // detachTimeout is how long a detached task may run before its context is
 // cancelled. It owns its context: the request's is cancelled the moment the
@@ -115,15 +116,15 @@ func detach(fn func(ctx context.Context)) {
 		defer cancel()
 		fn(ctx)
 	}
-	select {
-	case detachedSlots <- struct{}{}:
-		go func() {
-			defer func() { <-detachedSlots }()
-			run()
-		}()
-	default:
+	release, ok := detachedSlots.TryHold()
+	if !ok {
 		run()
+		return
 	}
+	go func() {
+		defer release()
+		run()
+	}()
 }
 `
 }

@@ -27,6 +27,7 @@ import (
 	"{{MODULE}}/internal/respond"
 	"{{MODULE}}/internal/scan"
 	"{{MODULE}}/internal/services"
+	"{{MODULE}}/internal/slots"
 	"{{MODULE}}/internal/storage"
 	"{{MODULE}}/internal/threats"
 )
@@ -726,14 +727,20 @@ func (h *UploadHandler) Create(c *gin.Context) {
 			var (
 				renditionsMu sync.Mutex
 				renditionsWG sync.WaitGroup
-				uploadSlots  = make(chan struct{}, 4)
+				uploadSlots  = slots.New(4)
 			)
 			for _, r := range res.Extra {
+				// Taken before Add, and against the request: a client that has
+				// gone stops the renditions still waiting rather than queueing
+				// them, and the primary image is already stored either way.
+				release, rerr := uploadSlots.Acquire(c.Request.Context())
+				if rerr != nil {
+					break
+				}
 				renditionsWG.Add(1)
-				uploadSlots <- struct{}{}
 				go func() {
 					defer func() {
-						<-uploadSlots
+						release()
 						renditionsWG.Done()
 					}()
 					rk := stem + "-" + r.Name + r.Ext
