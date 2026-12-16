@@ -41,7 +41,13 @@ import (
 // steps may be nil, for callers that have no stepper to report to. On failure
 // the whole output is returned in the error, as it was before: a tidy that
 // fails needs its message read, not summarised.
-func goModTidy(dir string, steps *ui.Stepper) error {
+//
+// A variable, like goGet and goModEdit, so a test can scaffold a project
+// without resolving its dependencies. That is worth more than it sounds: seven
+// full scaffolds happen inside this package's own test suite, and this step
+// was 381 seconds of a 1565 second run, resolving the same dependency graph
+// each time for a go.sum no test reads (grit#335).
+var goModTidy = func(dir string, steps *ui.Stepper) error {
 	cmd := exec.Command("go", "mod", "tidy")
 	cmd.Dir = dir
 

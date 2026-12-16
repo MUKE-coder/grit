@@ -23,6 +23,37 @@ Also worth knowing:
 ---
 
 
+## v3.633.0 - December 16, 2026
+
+### A provider's 429, honoured instead of forwarded
+
+Grit rate limited what came **in** and had nothing for what went **out**, so when a provider rate limited us the limit was translated into English and handed to the end user as advice. `internal/mail`'s `postWithRetry` returned on every 4xx, which is right for a 400, a 401 and a 422 and wrong for a 429. Those are different claims: the others say the message itself is wrong, and a 429 says the message is fine and we were going too fast, so the same bytes sent a moment later get a different answer.
+
+A 429 is retried now, and the pause is the provider's own `Retry-After` rather than the fixed 500ms. One change reaches all five HTTP transports, because Resend, Mailgun, Postmark, SendGrid and SES share that function. A wait longer than 30 seconds is handed back on the error instead of slept on, with the number attached: a pause that long belongs to the queue's backoff, where it costs one scheduled retry rather than a worker sitting idle for five minutes.
+
+The AI path does not wait, it reports. A completion has a person at the other end of it, so holding their browser open for twenty seconds is worse than telling them the truth. `ai.RateLimited` carries the gateway's own number, and the answer now says how many seconds it asked for, with a `Retry-After` header beside it, because `AI_RATE_LIMITED` already answers 429 and that is the standard spelling of the same thing. Where the gateway said nothing, the message admits that rather than inventing &ldquo;try again shortly&rdquo;.
+
+Both packages read `Retry-After` in both of RFC 9110's spellings, delta-seconds and an HTTP-date, since a reader that handles only the first silently waits zero on the second. They cannot import each other, so each carries its own copy and a test compares the two emitted copies character for character.
+
+#### What only a real project found
+
+`pingDetail` takes the error rather than its text now, so it can read the duration off the typed 429. A second caller in `internal/handlers/assistant.go` still passed `err.Error()`, which parses perfectly and fails only when a generated project is compiled: this repository's own test parses every emitted Go file and type-checks none of them. Caught by generating a project and building it, and now guarded by a test that reads both emitters.
+
+#### A quarter of the slowest test suite went on a file nothing reads
+
+Seven full scaffolds happen inside `internal/scaffold`'s own test suite, and each one ran `go mod tidy`: between 35 and 84 seconds apiece, 381 seconds of a 1565 second run, resolving the same dependency graph again and again for a `go.sum` that no test in the package reads. `goModTidy` is a variable now, like `goGet` and `goModEdit` beside it, and the package stubs it once in `TestMain`. Safe because nothing there compiles a scaffolded project, and a test that ever needs a real `go.sum` can restore it for itself. The package is 391 seconds after it, inside the 600 second default again.
+
+What it really removes is the variance rather than the mean. `go mod tidy` costs almost nothing on a warm module cache and over a minute on a cold one, which is why the report measured this package at 437 seconds and the same package measured 1565 seconds here: same code, same tests, a different module cache. A test suite whose runtime depends on what a machine happens to have downloaded cannot be budgeted, and that is the part worth fixing.
+
+And the thing grit#335 actually asked for: `TestMain` measures the package against whatever timeout it was given and reports when it passes 80 per cent of it. The first anybody heard of this package being slow was a timeout panic, and a panic names whichever test the alarm interrupted rather than the slow one, which sends the reader to an innocent test.
+
+It prints everywhere and fails only in CI, and the asymmetry is deliberate. A developer machine is not a measuring instrument: this package was measured at 1320s, 1565s and 2028s in three consecutive runs on one machine in one evening, in that order, with the code getting faster between the second and the third. Failing on a number that moves by half with nothing but the hour would be a flake, and a flaky red suite is the exact habit the report wanted broken. The complaint was the divergence between a red local suite and a green CI one, so CI is where it is enforced.
+
+`t.Parallel()` was tried on 1177 of the 1295 tests and **not kept**. It found something worth recording: this package holds process state in at least three places, none of them written by a test. `adminMountsAtRoot` is set by `Run` from `opts.AdminOnly` and read by `embedAdminContent`. `manifest.recording` is, in its own comment's words, &ldquo;a mode the process is in, not a value it passes around&rdquo;. The upgrade guard is a third, and its reader is `writeFile`, which almost everything calls. Two tests failed under it, and the timings that were supposed to justify the risk are the same unreliable numbers above.
+
+Closes grit#333 (first slice) and grit#335.
+
+
 ## v3.632.1 - December 16, 2026
 
 ### The fix that did not reach the projects it was filed about

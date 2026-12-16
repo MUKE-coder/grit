@@ -195,6 +195,7 @@ import (
 	"net/http"
 	netmail "net/mail"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -321,9 +322,22 @@ type ProviderError struct {
 	Driver string
 	Status int
 	Body   string
+
+	// RetryAfter is what the provider's own Retry-After header asked for, and
+	// zero on any answer that carried none. Only a 429 ever sets it.
+	//
+	// It is on the error rather than swallowed by the retry because a wait
+	// longer than this worker will hold is handed back here: the queue reads
+	// the number off the error and schedules the next attempt for when the
+	// provider said it would be ready, instead of guessing (grit#333).
+	RetryAfter time.Duration
 }
 
 func (e *ProviderError) Error() string {
+	if e.RetryAfter > 0 {
+		return fmt.Sprintf("%s: the provider answered %d and asked to be left for %s: %s",
+			e.Driver, e.Status, e.RetryAfter, e.Body)
+	}
 	return fmt.Sprintf("%s: the provider answered %d: %s", e.Driver, e.Status, e.Body)
 }
 
@@ -331,20 +345,61 @@ func (e *ProviderError) Error() string {
 // whole exchange, so a provider that stops answering cannot hold a send open.
 var defaultHTTPClient = &http.Client{Timeout: 15 * time.Second}
 
-// retryDelay is the pause before the one retry. A variable so tests need not wait.
+// retryDelay is the pause before the one retry, when the provider gave no
+// reason to pick another number. A variable so tests need not wait.
 var retryDelay = 500 * time.Millisecond
 
+// maxRetryAfter caps how long a 429's own Retry-After may hold this worker. A
+// provider asking for five minutes is not refused and not ignored: the wait is
+// handed back on the error, because a pause that long belongs to the queue's
+// backoff, where it costs one scheduled retry rather than a worker sitting
+// idle for five minutes. A variable so tests need not wait.
+var maxRetryAfter = 30 * time.Second
+
+// parseRetryAfter reads RFC 9110's Retry-After in both of its spellings:
+// delta-seconds, which is what every provider actually sends, and an HTTP-date,
+// which the grammar allows and a few proxies emit. Reports false when the
+// header is absent or is neither, so a caller can tell "the provider said
+// nothing" from "the provider said zero".
+//
+// It never returns a negative duration: a date already in the past means wait
+// no longer, not wait backwards.
+func parseRetryAfter(h http.Header, now time.Time) (time.Duration, bool) {
+	raw := strings.TrimSpace(h.Get("Retry-After"))
+	if raw == "" {
+		return 0, false
+	}
+	if secs, err := strconv.Atoi(raw); err == nil {
+		if secs <= 0 {
+			return 0, true
+		}
+		return time.Duration(secs) * time.Second, true
+	}
+	at, err := http.ParseTime(raw)
+	if err != nil {
+		return 0, false
+	}
+	if d := at.Sub(now); d > 0 {
+		return d, true
+	}
+	return 0, true
+}
+
 // postWithRetry sends the request build returns, and once more when the first
-// try hit a network error or a 5xx. A 4xx is the provider saying the message
-// itself is wrong, and sending it again would get the same answer.
+// try hit a network error, a 5xx, or a 429. Every other 4xx is the provider
+// saying the message itself is wrong, and sending it again would get the same
+// answer. A 429 is the exception: it says the message is fine and we were
+// going too fast, so the retry waits for the provider's own Retry-After.
 func postWithRetry(ctx context.Context, client *http.Client, driver string, build func() (*http.Request, error)) error {
 	if client == nil {
 		client = defaultHTTPClient
 	}
 	var last error
+	// The pause before the retry. retryDelay unless a 429 told us better.
+	wait := retryDelay
 	for attempt := 1; attempt <= 2; attempt++ {
 		if attempt == 2 {
-			timer := time.NewTimer(retryDelay)
+			timer := time.NewTimer(wait)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
@@ -376,6 +431,22 @@ func postWithRetry(ctx context.Context, client *http.Client, driver string, buil
 			text = "reading the response: " + readErr.Error()
 		}
 		perr := &ProviderError{Driver: driver, Status: resp.StatusCode, Body: text}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			// The one 4xx worth sending again. Every other 4xx is the provider
+			// saying the message itself is wrong; a 429 says the message is
+			// fine and we were going too fast, so the same bytes sent a moment
+			// later get a different answer. The provider usually says how long
+			// to wait, and its own number beats any guess of ours (grit#333).
+			perr.RetryAfter, _ = parseRetryAfter(resp.Header, time.Now())
+			if perr.RetryAfter > maxRetryAfter {
+				return perr
+			}
+			if perr.RetryAfter > 0 {
+				wait = perr.RetryAfter
+			}
+			last = perr
+			continue
+		}
 		if resp.StatusCode < 500 {
 			return perr
 		}
@@ -1888,6 +1959,110 @@ func noRetryDelay(t *testing.T) {
 	t.Cleanup(func() { retryDelay = saved })
 }
 
+// pacingProvider answers the first request with a 429 carrying the given
+// Retry-After (none when it is empty) and every one after it with a 200, and
+// records when each arrived, so a test can measure whether the wait came from
+// the provider's number rather than from retryDelay.
+func pacingProvider(t *testing.T, retryAfter string) (*httptest.Server, func() []time.Time) {
+	t.Helper()
+	var mu sync.Mutex
+	var at []time.Time
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Errorf("reading the request body: %v", err)
+		}
+		mu.Lock()
+		at = append(at, time.Now())
+		first := len(at) == 1
+		mu.Unlock()
+		if first {
+			if retryAfter != "" {
+				w.Header().Set("Retry-After", retryAfter)
+			}
+			w.WriteHeader(http.StatusTooManyRequests)
+		} else {
+			w.WriteHeader(http.StatusOK)
+		}
+		if _, err := w.Write([]byte("{}")); err != nil {
+			t.Errorf("writing the response: %v", err)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() []time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]time.Time(nil), at...)
+	}
+}
+
+// A 429 is retried, and the pause is the provider's own number. retryDelay is
+// set to zero throughout, so a gap of about a second can only have come from
+// the Retry-After header (grit#333).
+func TestA429IsRetriedAfterTheProvidersOwnWait(t *testing.T) {
+	noRetryDelay(t)
+
+	srv, times := pacingProvider(t, "1")
+	tr := NewResend("k")
+	tr.Endpoint = srv.URL
+	if err := tr.Send(context.Background(), sampleMessage()); err != nil {
+		t.Fatalf("a 429 then a 200 should succeed: %v", err)
+	}
+	at := times()
+	if len(at) != 2 {
+		t.Fatalf("%d requests after a 429, want 2: a 429 is the one 4xx worth sending again", len(at))
+	}
+	if gap := at[1].Sub(at[0]); gap < 900*time.Millisecond {
+		t.Errorf("the retry came %s after the 429, want about the 1s the provider asked for: "+
+			"the provider's number was ignored", gap)
+	}
+}
+
+// A provider that rate limits without saying for how long still gets a retry,
+// on the ordinary pause. Zero is not "no wait".
+func TestA429WithNoRetryAfterIsStillRetried(t *testing.T) {
+	noRetryDelay(t)
+
+	srv, times := pacingProvider(t, "")
+	tr := NewPostmark("token", "")
+	tr.Endpoint = srv.URL
+	if err := tr.Send(context.Background(), sampleMessage()); err != nil {
+		t.Fatalf("a 429 with no Retry-After then a 200 should succeed: %v", err)
+	}
+	if n := len(times()); n != 2 {
+		t.Errorf("%d requests after a 429 with no Retry-After, want 2", n)
+	}
+}
+
+// A wait longer than this worker will hold is handed back rather than slept
+// on, with the provider's number on the error for the queue to read.
+func TestALongRetryAfterIsHandedBackRatherThanWaitedOut(t *testing.T) {
+	noRetryDelay(t)
+	savedMax := maxRetryAfter
+	maxRetryAfter = time.Second
+	t.Cleanup(func() { maxRetryAfter = savedMax })
+
+	srv, times := pacingProvider(t, "300")
+	tr := NewResend("k")
+	tr.Endpoint = srv.URL
+	start := time.Now()
+	var perr *ProviderError
+	err := tr.Send(context.Background(), sampleMessage())
+	if !errors.As(err, &perr) || perr.Status != http.StatusTooManyRequests {
+		t.Fatalf("a 429 asking for 300s gave %v, want a ProviderError with status 429", err)
+	}
+	if perr.RetryAfter != 300*time.Second {
+		t.Errorf("the error carries RetryAfter %s, want 5m0s: the queue reads this to "+
+			"schedule the next attempt", perr.RetryAfter)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("the send held this worker for %s: a wait past maxRetryAfter belongs to "+
+			"the queue, not to a worker", took)
+	}
+	if n := len(times()); n != 1 {
+		t.Errorf("%d requests, want 1: nothing should be sent again once the wait is handed back", n)
+	}
+}
+
 func sampleMessage() *Message {
 	return &Message{
 		From:        "Grit App <noreply@example.com>",
@@ -1990,7 +2165,7 @@ func TestResendRequestShape(t *testing.T) {
 	expectBase64(t, "attachment content", att["content"], "PDF-1.4 test")
 }
 
-func TestHTTPTransportsRetryOnceOn5xxAndNeverOn4xx(t *testing.T) {
+func TestHTTPTransportsRetryOnceOn5xxAndOnNo4xxBut429(t *testing.T) {
 	noRetryDelay(t)
 	ctx := context.Background()
 

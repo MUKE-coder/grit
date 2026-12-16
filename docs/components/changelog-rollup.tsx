@@ -14,8 +14,9 @@ export type RollupWeek = { label: string; count: number; entries: RollupEntry[] 
 export const changelogRollup: RollupWeek[] = [
   {
     label: "December 14 to 20, 2026",
-    count: 4,
+    count: 5,
     entries: [
+      { version: "3.633.0", title: "A provider’s 429, honoured instead of forwarded" },
       { version: "3.632.1", title: "The fix that did not reach the projects it was filed about" },
       { version: "3.632.0", title: "An upgrade that breaks the build now says so in its exit code" },
       { version: "3.631.0", title: "A cap given back after the call instead of in a defer" },

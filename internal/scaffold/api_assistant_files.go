@@ -813,7 +813,7 @@ func (c *conversation) note(ctx *gin.Context, message models.ChatMessage) {
 // The same classification in both places, because a failure that reads one way
 // in the panel and another in the streaming panel is two bugs waiting.
 func assistantFailureMessage(err error) string {
-	return pingDetail(err.Error())
+	return pingDetail(err)
 }
 
 // AssistantCapability is GET /api/v1/ai/ask: is there an assistant here, and

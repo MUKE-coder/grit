@@ -36,6 +36,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -225,6 +226,70 @@ func (a *AI) Ping(ctx context.Context) error {
 	return err
 }
 
+// RateLimited is a provider's 429, with whatever it said about how long to
+// wait. The message keeps the "(429)" spelling every caller classifies on, so
+// nothing that reads the text has to change; what is new is RetryAfter, which
+// lets the API answer with the provider's own number instead of inventing
+// "try again shortly" (grit#333).
+//
+// Nothing here waits. A completion is on a request path with a person at the
+// other end of it, and holding their browser open for twenty seconds is worse
+// than telling them the truth about how long the gateway wants.
+type RateLimited struct {
+	Provider string
+	Body     string
+
+	// RetryAfter is what the provider asked for, and zero when it sent no
+	// Retry-After at all. Zero means "the provider did not say", which is why
+	// a caller checks for it rather than printing it.
+	RetryAfter time.Duration
+}
+
+func (e *RateLimited) Error() string {
+	return fmt.Sprintf("%s error (429): %s", e.Provider, e.Body)
+}
+
+// parseRetryAfter reads RFC 9110's Retry-After in both of its spellings:
+// delta-seconds, which is what every provider actually sends, and an HTTP-date,
+// which the grammar allows and a few proxies emit. Reports false when the
+// header is absent or is neither, so a caller can tell "the provider said
+// nothing" from "the provider said zero".
+//
+// It never returns a negative duration: a date already in the past means wait
+// no longer, not wait backwards.
+func parseRetryAfter(h http.Header, now time.Time) (time.Duration, bool) {
+	raw := strings.TrimSpace(h.Get("Retry-After"))
+	if raw == "" {
+		return 0, false
+	}
+	if secs, err := strconv.Atoi(raw); err == nil {
+		if secs <= 0 {
+			return 0, true
+		}
+		return time.Duration(secs) * time.Second, true
+	}
+	at, err := http.ParseTime(raw)
+	if err != nil {
+		return 0, false
+	}
+	if d := at.Sub(now); d > 0 {
+		return d, true
+	}
+	return 0, true
+}
+
+// httpError turns a non-2xx answer into an error. A 429 gets its own type so
+// the caller can read the provider's own Retry-After; everything else keeps
+// the formatted string every classifier already matches on.
+func (a *AI) httpError(resp *http.Response) error {
+	respBody, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusTooManyRequests {
+		wait, _ := parseRetryAfter(resp.Header, time.Now())
+		return &RateLimited{Provider: a.Describe(), Body: string(respBody), RetryAfter: wait}
+	}
+	return fmt.Errorf("%s error (%d): %s", a.Describe(), resp.StatusCode, string(respBody))
+}
+
 // Complete generates a response from a single prompt or conversation.
 func (a *AI) Complete(ctx context.Context, req CompletionRequest) (*CompletionResponse, error) {
 	messages := req.Messages
@@ -265,8 +330,7 @@ func (a *AI) Complete(ctx context.Context, req CompletionRequest) (*CompletionRe
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("%s error (%d): %s", a.Describe(), resp.StatusCode, string(respBody))
+		return nil, a.httpError(resp)
 	}
 
 	var result struct {
@@ -342,8 +406,7 @@ func (a *AI) Stream(ctx context.Context, req CompletionRequest, handler StreamHa
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("%s error (%d): %s", a.Describe(), resp.StatusCode, string(respBody))
+		return a.httpError(resp)
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
@@ -386,10 +449,13 @@ func aiHandlerGo() string {
 	return `package handlers
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -431,6 +497,17 @@ func isUnreachable(msg string) bool {
 	return false
 }
 
+// retryAfterOf reports what the gateway asked for, when it was a 429 and it
+// said. False covers both "not a rate limit" and "it did not say", because
+// there is nothing to print in either case.
+func retryAfterOf(err error) (time.Duration, bool) {
+	var limited *ai.RateLimited
+	if errors.As(err, &limited) && limited.RetryAfter > 0 {
+		return limited.RetryAfter, true
+	}
+	return 0, false
+}
+
 func aiFailure(c *gin.Context, op string, err error) {
 	log.Printf("[ai] %s: %v", op, err)
 
@@ -453,7 +530,19 @@ func aiFailure(c *gin.Context, op string, err error) {
 		// wrong place.
 		respond.Fail(c, respond.CodeAIForbidden, "The AI gateway accepted the key but refused the request. This is " + "usually the plan not covering AI_GATEWAY_MODEL. The server log has " + "the gateway's own words.")
 	case strings.Contains(msg, "(429)"):
-		respond.Fail(c, respond.CodeAIRateLimited, "The AI gateway is rate limiting this key. Try again shortly.")
+		// The gateway usually says how long to wait, and its own number beats
+		// "shortly". AI_RATE_LIMITED answers 429, so Retry-After on the way
+		// back out is the standard spelling of the same thing and a client can
+		// act on it without reading the sentence (grit#333).
+		if wait, ok := retryAfterOf(err); ok {
+			secs := int((wait + time.Second - 1) / time.Second)
+			c.Header("Retry-After", strconv.Itoa(secs))
+			respond.Fail(c, respond.CodeAIRateLimited, fmt.Sprintf(
+				"The AI gateway is rate limiting this key. It asked to be left for %d seconds.", secs))
+			return
+		}
+		respond.Fail(c, respond.CodeAIRateLimited, "The AI gateway is rate limiting this key "+
+			"and did not say for how long. Try again shortly.")
 	case strings.Contains(msg, "(404)"):
 		respond.Fail(c, respond.CodeAIModelNotFound, "The AI gateway does not know that model. Check AI_GATEWAY_MODEL " + "in your .env.")
 	default:
@@ -515,7 +604,7 @@ func (h *AIHandler) Status(c *gin.Context) {
 		// being broken.
 		log.Printf("[ai] status check: %v", err)
 		out["reachable"] = false
-		out["detail"] = pingDetail(err.Error())
+		out["detail"] = pingDetail(err)
 		c.JSON(http.StatusOK, gin.H{"data": out})
 		return
 	}
@@ -525,7 +614,8 @@ func (h *AIHandler) Status(c *gin.Context) {
 
 // pingDetail is the same classification aiFailure makes, as a sentence for a
 // screen rather than an error envelope.
-func pingDetail(msg string) string {
+func pingDetail(err error) string {
+	msg := err.Error()
 	switch {
 	case isUnreachable(msg):
 		return "The gateway could not be reached, so nothing was sent. That is this machine's " +
@@ -540,6 +630,10 @@ func pingDetail(msg string) string {
 		return "The gateway does not know that model. Check AI_GATEWAY_MODEL against the " +
 			"provider's own list."
 	case strings.Contains(msg, "(429)"):
+		if wait, ok := retryAfterOf(err); ok {
+			return fmt.Sprintf("The gateway is rate limiting this key. It is configured correctly; "+
+				"it asked to be left for %d seconds.", int((wait+time.Second-1)/time.Second))
+		}
 		return "The gateway is rate limiting this key. It is configured correctly; try again " +
 			"shortly."
 	default:
