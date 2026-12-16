@@ -75,7 +75,13 @@ func repairAIUsage(root string, opts Options) error {
 	// project that got the first half on an earlier upgrade never got the
 	// second: the recorder started, the screen had no endpoint, and nothing
 	// said why. A gate inside a repair gates everything after it.
-	module := opts.Module()
+	// The module path from go.mod rather than opts.Module(), which is rebuilt
+	// from the project name and is wrong for a module renamed to a URL such as
+	// github.com/you/shop/apps/api.
+	module, err := detectModule(apiRoot)
+	if err != nil {
+		module = opts.Module()
+	}
 	if err := repairSourceFile(root, m, routes, func(src string) (string, []string, []string) {
 		return repairAIUsageInitSource(src, module)
 	}); err != nil {

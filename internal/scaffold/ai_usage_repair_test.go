@@ -82,6 +82,21 @@ func TestRepairAIUsageInitAddsMissingImport(t *testing.T) {
 	}
 }
 
+// A module renamed to a URL: the import must use the full module path.
+func TestRepairAIUsageInitWithURLModule(t *testing.T) {
+	const module = "github.com/you/shop/apps/api"
+	src := strings.ReplaceAll(routesBeforeAssistant, "\"app/apps/api/", "\""+module+"/")
+
+	out, fixed, warnings := repairAIUsageInitSource(src, module)
+	if len(warnings) != 0 || len(fixed) != 1 {
+		t.Fatalf("expected one fix and no warnings, got fixed=%v warnings=%v", fixed, warnings)
+	}
+	want := "\t\"" + module + "/internal/aiusage\"\n\t\"" + module + "/internal/config\"\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("aiusage import missing or not sorted:\n%s", out)
+	}
+}
+
 // Without the settings.Init(db) anchor the file must be returned unchanged,
 // since an unused import would also fail to compile.
 func TestRepairAIUsageInitWithoutAnchor(t *testing.T) {
