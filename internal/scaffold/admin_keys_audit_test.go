@@ -197,7 +197,7 @@ func TestAnEmptyChainIsNotReportedAsVerified(t *testing.T) {
 		`(!result || empty
               ? "border-border bg-bg-elevated"`,
 		`(!result || empty
-                  ? "bg-accent-soft text-accent"`,
+                  ? "bg-accent-soft text-accent-text"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Error("the chain card turns green for an empty log")

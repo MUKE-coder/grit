@@ -3152,7 +3152,7 @@ function HeaderActions({ children }: { children?: React.ReactNode }) {
 }
 
 const colorClasses: Record<string, { bg: string; text: string }> = {
-  default: { bg: "bg-accent/10", text: "text-accent" },
+  default: { bg: "bg-accent/10", text: "text-accent-text" },
   success: { bg: "bg-success/10", text: "text-success" },
   warning: { bg: "bg-warning/10", text: "text-warning" },
   danger: { bg: "bg-danger/10", text: "text-danger" },

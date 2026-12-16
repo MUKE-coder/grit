@@ -23,7 +23,7 @@ const TONES: Record<PillTone, { fill: string; text: string; dot: string }> = {
   good: { fill: "bg-success-soft", text: "text-success", dot: "bg-success" },
   warn: { fill: "bg-warning-soft", text: "text-warning", dot: "bg-warning" },
   bad: { fill: "bg-danger-soft", text: "text-danger", dot: "bg-danger" },
-  accent: { fill: "bg-accent-soft", text: "text-accent", dot: "bg-accent" },
+  accent: { fill: "bg-accent-soft", text: "text-accent-text", dot: "bg-accent" },
   info: { fill: "bg-info-soft", text: "text-info", dot: "bg-info" },
   neutral: { fill: "bg-bg-hover", text: "text-text-secondary", dot: "bg-text-muted" },
 };

@@ -473,7 +473,7 @@ export default function SecurityPage() {
                   <p className="font-mono text-sm text-foreground">
                     {b.ip}
                     <span className={"ml-2 rounded px-1.5 py-0.5 text-[11px] font-semibold " +
-                      (b.automatic ? "bg-accent/10 text-accent" : "bg-bg-hover text-text-secondary")}>
+                      (b.automatic ? "bg-accent/10 text-accent-text" : "bg-bg-hover text-text-secondary")}>
                       {b.automatic ? "automatic" : "manual"}
                     </span>
                   </p>
@@ -645,7 +645,7 @@ function severityClass(severity: string) {
   switch (severity.toLowerCase()) {
     case "critical": return "bg-danger/15 text-danger";
     case "high": return "bg-warning/15 text-warning";
-    case "medium": return "bg-accent/10 text-accent";
+    case "medium": return "bg-accent/10 text-accent-text";
     default: return "bg-bg-hover text-text-secondary";
   }
 }

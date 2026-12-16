@@ -37,7 +37,7 @@ import (
 	"github.com/MUKE-coder/grit/v3/internal/ui"
 )
 
-var version = "3.631.0"
+var version = "3.632.0"
 
 // usageError marks the errors where showing usage is the helpful thing: an
 // unknown flag, a missing argument. Everything else is a runtime failure, and
@@ -2140,6 +2140,23 @@ func findAPIDir() (string, error) {
 	return root, nil
 }
 
+// errUpgradeLeftItBroken exits non-zero after an upgrade whose build check
+// failed. It carries no message of its own: the report above it has already
+// named every compile error and said what to do about each one, and main only
+// needs the exit code (grit#337).
+//
+// Returning nil there meant a script could not see the failure. `grit upgrade
+// && grit migrate` carried straight on into a project that does not compile,
+// and this repo's own ci.yml guard went green on an upgrade that had broken
+// the example it ran against.
+//
+// Only a real build failure reaches this. ReportBuild answers true whenever
+// the check could not be run at all, which v3.419.0 decided deliberately: no
+// Go toolchain, no API directory, `go mod tidy` failing or a timeout are not
+// the project's fault, and failing the command for one of those would punish
+// an upgrade that went perfectly well.
+var errUpgradeLeftItBroken = errors.New("")
+
 func upgradeCmd() *cobra.Command {
 	var force bool
 	var showDiff bool
@@ -2339,6 +2356,7 @@ func upgradeCmd() *cobra.Command {
 				if !scaffold.ReportBuild(root) {
 					color.New(color.FgHiCyan).Printf("  Fix those first: nothing else will work until it compiles.\n")
 					fmt.Println()
+					return errUpgradeLeftItBroken
 				}
 			}
 			return nil

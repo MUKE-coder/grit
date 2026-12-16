@@ -132,7 +132,7 @@ export default function ThreatsPage() {
             zeros means something different depending on this. */}
         <section className="rounded-2xl border border-border bg-bg-elevated p-5">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent" aria-hidden="true">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-text" aria-hidden="true">
               <ShieldCheck className="h-4 w-4" />
             </span>
             <div className="min-w-0 flex-1">

@@ -1,6 +1,7 @@
 package scaffold
 
 import (
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -257,40 +258,74 @@ func TestTheAccentTextTokenIsMappedForTailwind(t *testing.T) {
 // spread over three dozen files and naming them here means the next file to
 // get an accent wash is the one nobody adds to the list. _test.go files are
 // skipped because this one contains the pattern in its own regexp.
+//
+// This passed in v3.630.0 with nine violations in front of it, which is worth
+// writing down because both holes are the ordinary ones:
+//
+//   - It globbed internal/scaffold/*.go, so it never read the .tmpl files
+//     under templates/ or anything in internal/plugin. Six of the nine were
+//     there. A sweep is blind to the directories it does not walk, and the
+//     files it does not walk are where nobody has looked.
+//   - Its regexp required the wash and the text class to be reachable without
+//     crossing a quote, and the commonest way to write the pair is a map:
+//     `{ bg: "bg-accent/10", text: "text-accent" }`. Three more were there.
+//
+// So it now walks the trees and asks the plainer question: does one line name
+// an accent wash and also set a bare accent text colour. text-accent/80 is not
+// bare and does not count, which is what keeps the two comments in
+// admin_form_files.go out of it.
 func TestAccentTextOnAnAccentWashUsesTheTextToken(t *testing.T) {
-	bare := regexp.MustCompile(`bg-accent/\d+\b[^"'\n]*?text-accent([^-\w/]|$)`)
-	reverse := regexp.MustCompile(`text-accent([^-\w/]|$)[^"'\n]*?bg-accent/\d+\b`)
+	wash := regexp.MustCompile(`bg-accent/\d+\b|bg-accent-soft\b`)
+	bareText := regexp.MustCompile(`text-accent([^-\w/]|$)`)
 
-	sources, err := filepath.Glob(filepath.Join("*.go"))
-	if err != nil {
-		t.Fatal(err)
+	var sources []string
+	for _, tree := range []string{".", filepath.Join("..", "plugin")} {
+		err := filepath.WalkDir(tree, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			if strings.HasSuffix(path, ".go") || strings.HasSuffix(path, ".tmpl") {
+				sources = append(sources, path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	checked := 0
+
+	tmpl := 0
 	for _, path := range sources {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
+		if strings.HasSuffix(path, ".tmpl") {
+			tmpl++
 		}
 		body, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		checked++
 		for _, line := range strings.Split(string(body), "\n") {
-			if !strings.Contains(line, "bg-accent/") {
+			if !wash.MatchString(line) {
 				continue
 			}
-			if m := bare.FindString(line); m != "" {
-				t.Errorf("%s: %q puts a bare text-accent on an accent wash, which fails AA "+
-					"in seven of the ten themes. Use text-accent-text.", path, strings.TrimSpace(m))
-			}
-			if m := reverse.FindString(line); m != "" {
-				t.Errorf("%s: %q puts a bare text-accent on an accent wash. Use text-accent-text.",
-					path, strings.TrimSpace(m))
+			if m := bareText.FindString(line); m != "" {
+				t.Errorf("%s: this line names an accent wash and sets a bare text-accent, which "+
+					"fails AA in four of the ten themes on the wash and at 2.15:1 in amber. "+
+					"Use text-accent-text.\n  %s", path, strings.TrimSpace(line))
 			}
 		}
 	}
-	if checked < 100 {
-		t.Fatalf("only read %d template sources, so the sweep is looking in the wrong place", checked)
+	if len(sources) < 400 {
+		t.Fatalf("only read %d sources, so the sweep is looking in the wrong place", len(sources))
+	}
+	if tmpl < 50 {
+		t.Fatalf("only read %d .tmpl files, and missing those is half of why this test "+
+			"passed on nine violations", tmpl)
 	}
 }
 

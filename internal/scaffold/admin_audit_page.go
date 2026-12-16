@@ -209,7 +209,7 @@ export default function AuditLogPage() {
               className={
                 "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg " +
                 (!result || empty
-                  ? "bg-accent-soft text-accent"
+                  ? "bg-accent-soft text-accent-text"
                   : result.valid
                     ? "bg-success-soft text-success"
                     : "bg-danger-soft text-danger")

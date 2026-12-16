@@ -24,11 +24,16 @@ jobs:
       - name: Install dependencies
         run: go mod download
 
+      # -timeout 20m, not the 600-second default. internal/scaffold has
+      # measured between 437 and 722 seconds on a developer machine depending
+      # on load, and comfortably under the default here, which means the margin
+      # between green and a timeout that has nothing to do with correctness is
+      # a faster runner (grit#335).
       - name: Run tests
-        run: go test ./... -v -race -count=1
+        run: go test ./... -v -race -count=1 -timeout 20m
 
       - name: Check test coverage
-        run: go test ./... -coverprofile=coverage.out -covermode=atomic
+        run: go test ./... -coverprofile=coverage.out -covermode=atomic -timeout 20m
 
       # Coverage is informational, so a bad upload must not fail the build.
       #

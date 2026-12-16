@@ -197,7 +197,7 @@ export default function AccountPage() {
           <div className="flex-1 min-w-0">
             <p className="text-lg font-bold text-foreground truncate">{fullName || "Anonymous"}</p>
             <p className="text-sm text-text-muted truncate">{user.email}</p>
-            <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-accent/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
+            <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-accent/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent-text">
               {user.role}
             </span>
           </div>
@@ -424,7 +424,7 @@ function ProfileCard({
     <section className="mb-6 rounded-2xl border border-border bg-bg-elevated">
       <header className="flex items-start justify-between gap-3 border-b border-border px-6 py-4">
         <div className="flex items-start gap-3 min-w-0">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent-text">
             {icon}
           </span>
           <div className="min-w-0">

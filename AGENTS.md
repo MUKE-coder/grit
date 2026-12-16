@@ -136,7 +136,7 @@ diff before you say a change is finished.
 ## Before you say you are done
 
 ```bash
-go build ./... && go test ./...
+go build ./... && go test ./... -timeout 20m
 cd docs && npx next build        # if you touched docs/
 ```
 

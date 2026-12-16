@@ -27,7 +27,7 @@ You need Go 1.26+, Node 20+, pnpm and Docker.
 git clone https://github.com/MUKE-coder/grit.git
 cd grit
 go build ./...
-go test ./...
+go test ./... -timeout 20m
 ```
 
 That is the whole setup. The CLI is a single Go binary with no code generation
@@ -89,9 +89,17 @@ generate a project and run `npx tsc --noEmit` against it before you send the
 pull request.
 
 ```bash
-go test ./...                       # everything
+go test ./... -timeout 20m          # everything
 go test ./internal/scaffold/ -run TestNameOfYours -v
 ```
+
+`-timeout 20m` is not optional on a slow machine. `internal/scaffold`
+scaffolds whole projects in its tests, and on one Windows machine it has
+measured between 437 and 722 seconds depending on what else was running,
+against Go's 600-second default. A bare `go test ./...` therefore fails
+intermittently, with a timeout panic that names whichever test happened to be
+running rather than the slow one, which is worth knowing before you spend an
+afternoon on the named test (grit#335).
 
 ## Sending it
 
@@ -99,7 +107,7 @@ go test ./internal/scaffold/ -run TestNameOfYours -v
 - Write the commit message for somebody reading it in two years with no
   context: what was wrong, and why the fix is the fix. Conventional commit
   prefixes (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
-- `go test ./...` passes and `gofmt -l .` is quiet.
+- `go test ./... -timeout 20m` passes and `gofmt -l .` is quiet.
 - Do not bump the version or edit the changelog. Releases are cut from `main`
   by the maintainer.
 

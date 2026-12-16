@@ -155,6 +155,23 @@ func repairAIUsageModelSource(src string) (string, []string, []string) {
 	}, nil
 }
 
+// addImportBeside copies the import line holding marker and writes a sibling
+// of it, in the same group and with the same module prefix, immediately above.
+//
+// The prefix is read off the line rather than guessed, because it differs by
+// architecture: a triple project's API is <name>/apps/api and a single one's
+// is <name>. Returns false when the marker is absent, so a caller can decline
+// to make any other change (grit#334).
+func addImportBeside(src, marker, want string) (string, bool) {
+	at := strings.Index(src, marker)
+	if at == -1 {
+		return src, false
+	}
+	lineStart := strings.LastIndex(src[:at], "\n") + 1
+	line := src[lineStart : at+len(marker)]
+	return src[:lineStart] + strings.Replace(line, marker, want, 1) + "\n" + src[lineStart:], true
+}
+
 func repairAIUsageInitSource(src string) (string, []string, []string) {
 	if strings.Contains(src, "aiusage.Init(db)") {
 		return src, nil, nil
@@ -167,22 +184,32 @@ func repairAIUsageInitSource(src string) (string, []string, []string) {
 		}
 	}
 
-	out := strings.Replace(src, aiUsageInitAnchor, aiUsageInitAnchor+aiUsageInitCall, 1)
-	// The import, which the call needs and which no other repair adds.
+	// The import first, and the call only once it is in place. The other
+	// order is grit#334: the call went in, the import was anchored on a
+	// package only a v3.607.0 project has, and every older project was left
+	// with `undefined: aiusage` and a warning it could do nothing with.
+	// Nothing else in the upgrade adds this import, so the call on its own is
+	// never recoverable, and a repair that cannot finish must change nothing.
+	out := src
 	if !strings.Contains(out, "/internal/aiusage\"") {
-		marker := "/internal/assistant\""
-		at := strings.Index(out, marker)
-		if at == -1 {
-			return out, nil, []string{
-				"routes.go imports no assistant package to anchor the aiusage import on: " +
-					"add it by hand, or the project will not compile",
+		// Anchored on settings, which cannot be missing here: settings.Init(db)
+		// is the anchor this pass has already matched one of, and a file that
+		// calls it imports it. The assistant package was the wrong choice for
+		// exactly the reason an anchor is chosen at all: it has to be the thing
+		// that cannot be absent.
+		next, ok := addImportBeside(out, "/internal/settings\"", "/internal/aiusage\"")
+		if !ok {
+			return src, nil, []string{
+				"routes.go calls settings.Init(db) but imports no settings package to " +
+					"anchor the aiusage import on, so the usage recorder was not started: " +
+					"add the aiusage import and aiusage.Init(db) by hand, or every figure " +
+					"on the AI analytics screen stays zero",
 			}
 		}
-		lineStart := strings.LastIndex(out[:at], "\n") + 1
-		line := out[lineStart : at+len(marker)]
-		importLine := strings.Replace(line, "/internal/assistant\"", "/internal/aiusage\"", 1)
-		out = out[:lineStart] + importLine + "\n" + out[lineStart:]
+		out = next
 	}
+
+	out = strings.Replace(out, aiUsageInitAnchor, aiUsageInitAnchor+aiUsageInitCall, 1)
 	return out, []string{
 		"the usage recorder is started at boot, so the AI analytics screen counts what " +
 			"the assistant and the agents actually do",

@@ -1070,7 +1070,7 @@ export function Footer() {
               href="/"
               className="inline-flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-accent-line bg-accent-soft font-mono text-sm font-bold text-accent">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-accent-line bg-accent-soft font-mono text-sm font-bold text-accent-text">
                 ` + projectInitial(opts) + `
               </span>
               <span className="text-base font-semibold tracking-tight text-foreground">

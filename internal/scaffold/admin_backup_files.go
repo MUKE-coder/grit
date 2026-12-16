@@ -193,7 +193,7 @@ function ScheduleCard() {
       <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
         <div className="flex items-center gap-3">
           <span
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-text"
             aria-hidden="true"
           >
             <Clock className="h-4 w-4" />

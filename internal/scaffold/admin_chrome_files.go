@@ -1488,6 +1488,10 @@ func adminDarkModeCSSAddon() string {
   --accent: #a99bff;
   --accent-hover: #c4b8ff;
   --accent-fg: #08090b;
+  /* Already light enough to read as text: 6.36:1 on an accent wash over this
+     theme's own --bg-tertiary. Declared rather than inherited, because the
+     light block's --accent-text is a dark violet meant for a white page. */
+  --accent-text: #a99bff;
   --success: #3dd68c;
   --danger: #ff6b6b;
   --warning: #f5a524;
@@ -1498,6 +1502,8 @@ func adminDarkModeCSSAddon() string {
 [data-theme-mode="dark"][data-theme="atlas"] {
   --accent: #60a5fa;
   --accent-hover: #93c5fd;
+  /* One step lighter again for text. 8.16:1 on an accent wash over a card. */
+  --accent-text: #93c5fd;
   /* Near-black label: white on this blue is 2.5:1, and the brightness is the
      point of lifting the accent for the dark canvas, so the label moves
      rather than the colour. */
@@ -1506,10 +1512,14 @@ func adminDarkModeCSSAddon() string {
 
 .dark[data-theme="aurora"],
 [data-theme-mode="dark"][data-theme="aurora"] {
-  /* Apple-dark greys — kept dark enough that the white button label reads. */
+  /* Apple-dark greys, kept dark enough that the white button label reads. */
   --accent: #48484a;
   --accent-hover: #636366;
   --accent-fg: #ffffff;
+  /* A grey dark enough to carry a white label is 1.17:1 as text on this
+     canvas, which is the clearest case in the set for why the two roles
+     cannot share a value. 10.74:1 as text. */
+  --accent-text: #d1d1d6;
 }
 
 .dark[data-theme="pulse"],
@@ -1519,6 +1529,48 @@ func adminDarkModeCSSAddon() string {
   --accent-hover: #60a5fa;
   /* 3.8:1 with a white label, which is under AA for anything but large text. */
   --accent-fg: #0a0a0f;
+  /* 8.54:1 as text on an accent wash over a card. */
+  --accent-text: #93c5fd;
+}
+
+/* The five light themes with no accent lift of their own. They keep their
+   light --accent as the dark fill, which is a separate question and left
+   alone; what they cannot keep is a text accent chosen for a white page.
+   Each value below was measured against the dark page, the dark card and a
+   10% accent wash over that card, and clears 4.5:1 on all three. */
+
+.dark[data-theme="coral"],
+[data-theme-mode="dark"][data-theme="coral"] {
+  /* 6.03:1, against #9f1239's 2.46 inherited from the light block. */
+  --accent-text: #fb7185;
+}
+
+.dark[data-theme="amber"],
+[data-theme-mode="dark"][data-theme="amber"] {
+  /* The amber itself, which reads at 6.80:1 here. The light block darkens it
+     to #92400e to survive a white page, and that is 2.79 on this one: the
+     largest swing of any theme in the set, 9.20 down to 2.79. */
+  --accent-text: #f59e0b;
+}
+
+.dark[data-theme="sky"],
+[data-theme-mode="dark"][data-theme="sky"] {
+  /* 7.48:1, against #075985's 2.61. */
+  --accent-text: #38bdf8;
+}
+
+.dark[data-theme="mono"],
+[data-theme-mode="dark"][data-theme="mono"] {
+  /* mono declares no --accent-text at all, so text-accent-text resolves to
+     the near-black fill: 1.00:1, the same colour as the page. */
+  --accent-text: #d4d4d4;
+}
+
+.dark[data-theme="emerald"],
+[data-theme-mode="dark"][data-theme="emerald"] {
+  /* 8.33:1, against #065f46's 2.57. This is the theme grit#330 was filed
+     against, and the light fix for it is what made the dark side worse. */
+  --accent-text: #34d399;
 }
 
 /* Form controls + selection still need the dark hint or the browser

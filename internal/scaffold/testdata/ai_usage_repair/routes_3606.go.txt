@@ -1,0 +1,1612 @@
+package routes
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/MUKE-coder/gorm-studio/studio"
+	"github.com/MUKE-coder/pulse/pulse"
+	sentinel "github.com/MUKE-coder/sentinel/v2"
+	"github.com/MUKE-coder/sentinel/v2/redisstore"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	"app606/apps/api/internal/ai"
+	"app606/apps/api/internal/authz"
+	"app606/apps/api/internal/cache"
+	"app606/apps/api/internal/config"
+	"app606/apps/api/internal/database"
+	"app606/apps/api/internal/events"
+	"app606/apps/api/internal/flags"
+	"app606/apps/api/internal/handlers"
+	"app606/apps/api/internal/health"
+	"app606/apps/api/internal/jobs"
+	"app606/apps/api/internal/llms"
+	"app606/apps/api/internal/mail"
+	"app606/apps/api/internal/mcp"
+	"app606/apps/api/internal/middleware"
+	"app606/apps/api/internal/models"
+	"app606/apps/api/internal/paginate"
+	"app606/apps/api/internal/ratelimit"
+	"app606/apps/api/internal/realtime"
+	"app606/apps/api/internal/respond"
+	"app606/apps/api/internal/saga"
+	"app606/apps/api/internal/sagas"
+	"app606/apps/api/internal/services"
+	"app606/apps/api/internal/settings"
+	"app606/apps/api/internal/setup"
+	"app606/apps/api/internal/storage"
+	"app606/apps/api/internal/sync"
+	"app606/apps/api/internal/tracing"
+	"app606/apps/api/internal/webhooks"
+	// Imports added by plugins.
+	// grit:imports
+)
+
+// splitOrigins parses the cors.origins setting: newlines or commas, because the admin renders
+// a textarea and people type both.
+func splitOrigins(raw string) []string {
+	fields := strings.FieldsFunc(raw, func(r rune) bool {
+		// unicode.IsSpace covers newline, carriage return, tab and space in one call.
+		return r == ',' || unicode.IsSpace(r)
+	})
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// eventBusStatus summarises the domain event bus for /api/health. Nil-safe, so a project whose
+// routes.go predates events.Init still answers the health check.
+func eventBusStatus() health.Report {
+	bus := events.Default()
+	if bus == nil {
+		return health.Off("no event bus is running")
+	}
+	s := bus.Stats()
+	return health.OK("", map[string]any{
+		"configured":  true,
+		"subscribers": s.Subscribers,
+		"queued":      s.Queued,
+		"capacity":    s.Capacity,
+		"dropped":     s.Dropped,
+	})
+}
+
+// registerLLMSFiles serves /llms.txt and /llms-full.txt.
+//
+// The route table is read on each request rather than cached. It is a few
+// hundred entries and these two paths are not on a hot path, and a cache here
+// would be a copy that goes stale the first time something registers a route
+// after boot.
+func registerLLMSFiles(r *gin.Engine, cfg *config.Config) {
+	conf := llms.Config{
+		AppName:     cfg.AppName,
+		BaseURL:     cfg.AppURL,
+		Version:     APIVersion,
+		MaxPageSize: paginate.MaxPageSize,
+	}
+	// Collected once per request from the engine, so a route a plugin or your
+	// own code adds is in the file without anybody maintaining a list.
+	table := func() []llms.Route {
+		infos := r.Routes()
+		out := make([]llms.Route, 0, len(infos))
+		for _, info := range infos {
+			out = append(out, llms.Route{
+				Method:  info.Method,
+				Path:    info.Path,
+				Handler: llms.ShortHandlerName(info.Handler),
+			})
+		}
+		return out
+	}
+
+	r.GET("/llms.txt", func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(llms.Index(conf)))
+	})
+	r.GET("/llms-full.txt", func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(llms.Full(conf, table())))
+	})
+}
+
+// APIVersion is the version segment every /api route is served under, so the public surface is
+// /api/v1/... rather than /api/....
+//
+// When a breaking change is unavoidable, add a v2 group beside v1 and leave v1 answering the
+// old way until consumers have moved. Unversioned /api/... requests are rewritten to this
+// version by mountLegacyAPIAlias, so existing clients keep working.
+const APIVersion = "v1"
+
+// authRouteLimits are the per-route limits on the routes that take a password
+// or a one-time code, under the live API prefix. Development gets room to test.
+//
+// These are flood control and nothing more, which is a change from what they
+// used to be. They are counted per client address, and they count every
+// request rather than every failure, so a successful sign-in consumes one.
+// That matters because an address is often not a person: behind an office,
+// university or mobile carrier NAT it is hundreds of them, and at five sign-ins
+// per quarter hour the sixth person to arrive in the morning was refused. The
+// limit meant to stop password guessing was stopping people logging in.
+//
+// Guessing is caught precisely elsewhere, and by counting failures rather than
+// attempts, which is what makes it safe to loosen these:
+//
+//   - AuthShield bars the (address, account) pair after 5 failures, so one
+//     account under attack is protected without touching anybody else who
+//     shares the address.
+//   - AuthShield refuses an address outright once it accumulates roughly four
+//     times that many failures in the window, which is the one machine working
+//     through many accounts.
+//   - The account lockout in this application bars an account after
+//     LOGIN_MAX_ATTEMPTS failures wherever they come from, which is the attack
+//     spread across a botnet.
+//
+// So these numbers only need to be low enough that an automated client hits
+// them and high enough that a shared office never does. Set
+// SENTINEL_LOCKOUT_EXEMPT_IPS for egress ranges you know about.
+func authRouteLimits(dev bool) map[string]sentinel.Limit {
+	v := "/api/" + APIVersion + "/auth"
+
+	// Every route that takes a password, a one-time code, or an address that
+	// causes mail to be sent. Review 2.8 found five of these missing, and
+	// development dropping all but two: a magic link costs an email per
+	// request, the passkey and backup-code routes are credential checks, and
+	// none of them had a limit.
+	limits := map[string]sentinel.Limit{
+		v + "/login":                    {Requests: 30, Window: 5 * time.Minute},
+		v + "/register":                 {Requests: 10, Window: 15 * time.Minute},
+		v + "/forgot-password":          {Requests: 10, Window: 15 * time.Minute},
+		v + "/reset-password":           {Requests: 10, Window: 15 * time.Minute},
+		v + "/verify-email":             {Requests: 20, Window: 15 * time.Minute},
+		v + "/totp/verify":              {Requests: 20, Window: 5 * time.Minute},
+		v + "/totp/backup-codes/verify": {Requests: 10, Window: 15 * time.Minute},
+		v + "/magic-link":               {Requests: 5, Window: 15 * time.Minute},
+		v + "/magic-link/consume":       {Requests: 20, Window: 15 * time.Minute},
+		v + "/passkeys/login/begin":     {Requests: 30, Window: 5 * time.Minute},
+		v + "/passkeys/login/finish":    {Requests: 30, Window: 5 * time.Minute},
+		v + "/sso/oidc/callback":        {Requests: 30, Window: 5 * time.Minute},
+		v + "/sso/saml/acs":             {Requests: 30, Window: 5 * time.Minute},
+
+		// The multitenant plugin's invitation preview. Public by necessity,
+		// because the page has to say what the link is before anybody can
+		// sign in, and it takes a token, which puts it in exactly the class
+		// above. The global per-IP limit covered it and the per-route one did
+		// not (grit#199, item 4).
+		//
+		// Listed whether or not the plugin is installed: a limit on a path
+		// the project does not serve never fires, and a limit added only by
+		// an installer is a limit the next installer forgets.
+		"/api/" + APIVersion + "/organization-invitations/preview": {Requests: 30, Window: 5 * time.Minute},
+	}
+
+	// Development relaxes them. It does not remove them: a route with no entry
+	// is a route with no limit, and a limit nobody exercises in development is
+	// a limit that surprises somebody in production.
+	if dev {
+		relaxed := sentinel.Limit{Requests: 100, Window: time.Minute}
+		for path := range limits {
+			limits[path] = relaxed
+		}
+	}
+	return limits
+}
+
+// rateLimitRules is this project's rate-limit table.
+//
+// The defaults from internal/ratelimit, relaxed in development. Relaxed, not
+// removed: a route with no rule is a route with no limit, and a limit nobody
+// exercises in development is a limit that surprises somebody in production.
+//
+// Edit internal/ratelimit/rules.go to change the numbers. It is ordinary Go in
+// this repository, which is the point: a limit that lives in a dashboard is a
+// limit nobody reviews, and one that lives in a handler is a limit nobody
+// finds.
+func rateLimitRules(dev bool) ratelimit.Rules {
+	rules := ratelimit.Default()
+	if !dev {
+		return rules
+	}
+	relaxed := make(ratelimit.Rules, 0, len(rules))
+	for _, rule := range rules {
+		if rule.Enabled() {
+			rule.MaxRequests *= 20
+		}
+		relaxed = append(relaxed, rule)
+	}
+	return relaxed
+}
+
+// builtInAuthLimits is the same table, for the limiter that does not need
+// Sentinel.
+//
+// Review 2.8: every number above was read inside mountSentinel, behind a
+// check on SENTINEL_ENABLED. With Sentinel off, which is the default in
+// development and one environment variable in production, none of these
+// routes had a limiter at all. The per-account lockout still barred a single
+// account, so one account was not guessable, but nothing bounded credential
+// stuffing across many accounts from one address or a forgot-password loop
+// pointed at one mailbox.
+//
+// One table, read twice, so the two cannot disagree. middleware.AuthRateLimit
+// is in-process and per-instance: it is the floor. Sentinel keeps its counters
+// in shared storage and is what you want in front of several replicas.
+func builtInAuthLimits(dev bool) map[string]middleware.AuthLimit {
+	out := make(map[string]middleware.AuthLimit, len(authRouteLimits(dev)))
+	for path, limit := range authRouteLimits(dev) {
+		out[path] = middleware.AuthLimit{Requests: limit.Requests, Window: limit.Window}
+	}
+	return out
+}
+
+// wafExcludedRoutes lists the paths Sentinel's WAF steps aside for, under the live API prefix.
+//
+// Uploads, because the WAF refuses any body over its inspection cap and a photograph is larger
+// than that by design. The richtext resources, because the XSS heuristics flag ordinary markup.
+// Each richtext resource is listed twice, at its public path and under /admin, since the
+// admin's writes are the ones that carry the markup.
+//
+// Body inspection only: these routes still pass auth, RBAC, binding validation,
+// sanitize:"html" and rate limiting.
+func wafExcludedRoutes() []string {
+	prefix := "/api/" + APIVersion
+	paths := []string{
+		"/blogs", "/blogs/*",
+		"/admin/blogs", "/admin/blogs/*",
+		"/posts", "/posts/*",
+		"/admin/posts", "/admin/posts/*",
+		"/articles", "/articles/*",
+		"/admin/articles", "/admin/articles/*",
+		"/uploads", "/uploads/*",
+		// Every generated resource's CSV import. A spreadsheet is over the WAF's
+		// body cap, and its cells trip the injection heuristics. "*" spans the
+		// one segment naming the resource.
+		"/*/import",
+		// Public form-share submissions. Auth is the share's bcrypt password
+		// The token is the credential, and Sentinel rate-limits the path. The subtree match covers
+		// the .../submit route too.
+		"/public/forms/*",
+		// grit generate resource adds a resource here when it emits a richtext
+		// field. Add one by hand if a plain text column carries code or markup
+		// that the heuristics read as an attack.
+		// grit:waf:richtext
+	}
+	out := make([]string, 0, len(paths)+2)
+	for _, p := range paths {
+		out = append(out, prefix+p)
+	}
+	// The local storage driver's file route, which is mounted on the engine
+	// rather than under the API prefix, so it must not be run through it.
+	// It serves a stored object under the key it was stored with, and an
+	// "accepts all" upload field keeps a file's original extension, so a
+	// stored config.env is a real path this app has to answer. Sentinel
+	// v2.8.0 reads any path ending in .env as an env-file probe, and in
+	// production the WAF blocks: that object answered 403.
+	//
+	// Traversal is not what is given up here. The storage layer refuses a key
+	// with a . or .. segment, a backslash, a Windows drive letter, or any key
+	// resolving outside the disk's root, whether or not the WAF is looking.
+	return append(out, "/files", "/files/*")
+}
+
+// Services holds all Phase 4 services for dependency injection.
+type Services struct {
+	Cache   *cache.Cache
+	Storage *storage.Storage
+	Mailer  *mail.Mailer
+	AI      *ai.AI
+	Jobs    *jobs.Client
+	// SecObsBridge talks to Sentinel and Pulse over loopback, so the dashboards can show summary
+	// cards without an iframe. Nil when both are disabled.
+	SecObs *services.SecObsBridge
+}
+
+// Setup wires the application. These five functions are the parts of it that are configuration
+// rather than wiring, each named for what it mounts.
+//
+// What stays in Setup: the handler construction and every route group with a // grit: marker,
+// because injected code refers to handlers Setup builds and the two have to share a scope.
+
+// mountGlobalMiddleware installs the chain every request passes through, in the order that
+// matters: maintenance mode answers before anything does the work, the request id exists
+// before the logger prints it, and CSRF runs after the body limits. It returns the CORS origin
+// resolver, because the realtime socket accepts a cookie handshake only from an origin CORS
+// allows.
+func mountGlobalMiddleware(r *gin.Engine, cfg *config.Config, svc *Services) func() []string {
+	r.Use(middleware.Maintenance())
+	r.Use(middleware.SecurityHeaders())
+	// Body size and deadlines, per route. A route not listed gets a 10 MB body
+	// and the server's timeouts; a generated resource's /export and /import are
+	// transfers without being listed. List a route here when it takes an upload,
+	// streams a response or waits on something slow.
+	r.Use(middleware.RequestLimits(map[string]middleware.Transfer{
+		"POST /api/" + APIVersion + "/uploads":              {Body: 512 << 20, Read: true, Write: true},
+		"POST /api/" + APIVersion + "/ai/complete":          {Write: true},
+		"POST /api/" + APIVersion + "/ai/chat":              {Write: true},
+		"POST /api/" + APIVersion + "/ai/stream":            {Write: true},
+		"GET /api/" + APIVersion + "/users/:id/gdpr-export": {Write: true},
+		"GET /api/" + APIVersion + "/audit/ocsf":            {Write: true},
+		"GET /api/" + APIVersion + "/backups/:id/download":  {Write: true},
+	}))
+	r.Use(middleware.RequestID())
+	// A span per request, continuing one the caller sent. After RequestID, because it replaces the
+	// generated id with the trace id, and before RequestMeta, so that is the id on the context.
+	// With no OTEL_EXPORTER_OTLP_ENDPOINT the provider is a no-op.
+	r.Use(tracing.Middleware())
+	// The client IP, the user agent and the request id, on the request's
+	// context, so a service can read them without taking a *gin.Context.
+	r.Use(middleware.RequestMeta())
+	// Request timing, for the percentiles grit scale reads: a ring buffer of the last few thousand
+	// requests, so measuring allocates nothing.
+	r.Use(middleware.Latency())
+	// Pins a person's reads to the primary for a few seconds after they write, so their own post
+	// is never missing from their own feed. A no-op until DATABASE_REPLICA_URLS is set.
+	r.Use(middleware.ReadYourWrites())
+	r.Use(middleware.Logger())
+	r.Use(gin.Recovery())
+	// Origins come from the cors.origins setting when it has one, and from CORS_ORIGINS otherwise.
+	// Resolved per request, so adding a domain in the admin takes effect immediately.
+	corsOrigins := func() []string {
+		if stored := settings.String(context.Background(), "cors.origins"); strings.TrimSpace(stored) != "" {
+			return splitOrigins(stored)
+		}
+		return cfg.CORSOrigins
+	}
+	r.Use(middleware.CORSDynamic(corsOrigins))
+	r.Use(middleware.Gzip())
+
+	// CSRF, enforced only on cookie-authenticated mutations. A bearer client passes through with
+	// no header required.
+	r.Use(middleware.AutoCSRF())
+
+	// Idempotent retries for unsafe methods. Activates only when the client
+	// sends an Idempotency-Key header; cached for 24h on 2xx responses.
+	r.Use(middleware.Idempotency(svc.Cache))
+
+	return corsOrigins
+}
+
+// sentinelMySQLDSN turns DATABASE_URL into what the MySQL driver wants. parseTime is not
+// optional: the audit log's hash chain covers a timestamp, and without it the driver hands
+// back bytes that never recompute to the value that was hashed.
+func sentinelMySQLDSN(dsn string) string {
+	my := strings.TrimPrefix(strings.TrimPrefix(dsn, "mysql://"), "mysql:")
+	if !strings.Contains(my, "parseTime=") {
+		sep := "?"
+		if strings.Contains(my, "?") {
+			sep = "&"
+		}
+		my += sep + "parseTime=true&loc=UTC"
+	}
+	return my
+}
+
+// autoBlockNeverBlocked are the addresses auto-block is never allowed to bar.
+//
+// An address is only the attacker's when Sentinel is reading the real client. Behind a proxy
+// it has not been told to trust, every request carries the proxy's own address, so ten probes
+// would bar the proxy and with it every user. Loopback and the private ranges are where such a
+// proxy appears. Set SENTINEL_TRUSTED_PROXIES and the real client address is read.
+var autoBlockNeverBlocked = []string{
+	"127.0.0.0/8", "::1/128",
+	"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+	"100.64.0.0/10", // carrier NAT, and what some ingress controllers use
+	"fc00::/7",      // IPv6 unique local
+}
+
+// autoBlockExempt is that list plus whatever this project named.
+func autoBlockExempt(cfg *config.Config) []string {
+	named := cfg.SentinelAutoBlockExemptIPs
+	if len(named) == 0 {
+		// A project that named its shared egress addresses for the sign-in lockout has named them for
+		// auto-block too. SENTINEL_AUTOBLOCK_EXEMPT_IPS parts them.
+		named = cfg.SentinelLockoutExemptIPs
+	}
+	out := make([]string, 0, len(autoBlockNeverBlocked)+len(named))
+	out = append(out, autoBlockNeverBlocked...)
+	return append(out, named...)
+}
+
+// mountSentinel mounts the security suite: WAF, rate limiting, auth shield and anomaly
+// detection, with its dashboard at /sentinel. A mount failure is logged rather than fatal,
+// because Sentinel refuses to start on a misconfiguration.
+func mountSentinel(r *gin.Engine, db *gorm.DB, cfg *config.Config, svc *Services) {
+	if cfg.SentinelEnabled {
+		// Relaxed limits in development, so testing does not block you.
+		isDev := cfg.AppEnv == "development"
+		ipLimit := &sentinel.Limit{Requests: 100, Window: 1 * time.Minute}
+		// Built from the prefix the router mounts, because Sentinel matches the
+		// request path exactly. Written as /api/auth/login these never matched
+		// a request, so the login limit and AuthShield never fired.
+		routeLimits := authRouteLimits(false)
+		if isDev {
+			ipLimit = &sentinel.Limit{Requests: 1000, Window: 1 * time.Minute}
+			routeLimits = authRouteLimits(true)
+		}
+
+		// Sentinel keeps its own security data (threat log, blocked IPs, audit trail) through this
+		// adapter and not the *gorm.DB. Unset, it falls back to a sentinel.db file, which is ephemeral
+		// inside a container: every redeploy would drop the threat log and the blocked-IP list.
+		sentinelStorage := sentinel.StorageConfig{Driver: sentinel.SQLite, DSN: config.ResolveSQLitePath("sentinel.db")}
+		switch {
+		case strings.HasPrefix(cfg.DatabaseURL, "sqlite:"):
+			// Already the SQLite default above.
+		case strings.HasPrefix(cfg.DatabaseURL, "mysql:"), strings.HasPrefix(cfg.DatabaseURL, "mysql://"):
+			// A MySQL project needs Sentinel's MySQL driver. Handed the Postgres one, it cannot connect,
+			// Mount fails, and the API carries on with no security storage at all.
+			sentinelStorage = sentinel.StorageConfig{Driver: sentinel.MySQL, DSN: sentinelMySQLDSN(cfg.DatabaseURL)}
+		default:
+			sentinelStorage = sentinel.StorageConfig{Driver: sentinel.Postgres, DSN: cfg.DatabaseURL}
+		}
+		// Keys the audit log's hash chain: an entry edited by someone with the
+		// database but not this key fails verification on the dashboard.
+		sentinelStorage.AuditKey = cfg.SentinelAuditKey
+		// Sentinel's storage is a second connection pool on the same server, in
+		// every replica, so it is capped like the app's (database.SentinelPoolSize).
+		sentinelStorage.MaxOpenConns, sentinelStorage.MaxIdleConns = database.SentinelPoolSize()
+
+		// Rate limits and lockouts counted in Redis, so replicas share them. Counted per process, N
+		// replicas gave a client N times every limit.
+		var sentinelCounters sentinel.CounterStore
+		if svc.Cache != nil {
+			sentinelCounters = redisstore.New(svc.Cache.Client())
+		}
+
+		// MountE rather than Mount, so a misconfiguration in development is logged instead of taking
+		// the host down.
+		if err := sentinel.MountE(r, db, sentinel.Config{
+			Storage:  sentinelStorage,
+			Counters: sentinelCounters,
+			// Who made each request, for the Users page, the GDPR report and anomaly detection, which sees
+			// nothing without it. Read after the handler chain, by when the auth middleware has put the
+			// caller on the context.
+			UserExtractor: func(c *gin.Context) *sentinel.UserContext {
+				id := c.GetString("user_id")
+				if id == "" {
+					return nil
+				}
+				return &sentinel.UserContext{ID: id, Email: c.GetString("user_email"), Role: c.GetString("user_role")}
+			},
+			Dashboard: sentinel.DashboardConfig{
+				Username:  cfg.SentinelUsername,
+				Password:  cfg.SentinelPassword,
+				SecretKey: cfg.SentinelSecretKey,
+				// Sentinel refuses default credentials in gin.ReleaseMode;
+				// opt-in only for dev so prod can't ship forgeable JWTs.
+				AllowInsecureDefaults: isDev,
+			},
+			WAF: sentinel.WAFConfig{
+				Enabled: true,
+				Mode: func() sentinel.WAFMode {
+					if isDev {
+						return sentinel.ModeLog
+					}
+					return sentinel.ModeBlock
+				}(),
+				// An empty list ignores X-Forwarded-For entirely, which is the safe default. Behind a known
+				// reverse proxy, set SENTINEL_TRUSTED_PROXIES.
+				TrustedProxies: cfg.SentinelTrustedProxies,
+				// 1 MB covers richtext admin payloads with inline images. Raise it if your content embeds
+				// large base64 images.
+				MaxBodyBytes:        1 * 1024 * 1024,
+				RejectOversizedBody: true,
+				// The WAF matches these against the real request path and not gin's route template, so a param
+				// like "/:id" matches only that literal string: use "/*" for a subtree. They are built from
+				// APIVersion because the router mounts /api/<version>, and the literals written here once
+				// never matched a single request.
+				ExcludeRoutes: wafExcludedRoutes(),
+			},
+			RateLimit: sentinel.RateLimitConfig{
+				Enabled: !isDev,
+				ByIP:    ipLimit,
+				ByRoute: routeLimits,
+			},
+			AuthShield: sentinel.AuthShieldConfig{
+				Enabled:    !isDev,
+				LoginRoute: "/api/" + APIVersion + "/auth/login",
+				// A lockout bars the (address, account) pair rather than the address, so one person's mistakes
+				// behind an office or carrier NAT cannot lock out everybody sharing that address. Failures are
+				// still counted per address, so one machine working through many accounts is still caught.
+				ExemptIPs: cfg.SentinelLockoutExemptIPs,
+				// The CAPTCHA tier sits between letting a request through and barring the pair. Its threshold
+				// is 0 until a provider below is configured.
+			},
+			// Empty strings are the same as not setting them at all.
+			CAPTCHA: sentinel.CAPTCHAConfig{
+				TurnstileSecret: cfg.SentinelTurnstileSecret,
+				HCaptchaSecret:  cfg.SentinelHCaptchaSecret,
+				RecaptchaSecret: cfg.SentinelRecaptchaSecret,
+			},
+			// An address that keeps attacking is blocked on what it has done to this application rather
+			// than on a reputation feed: ten high-severity threats inside ten minutes bars it for a day.
+			// Off in development, where the thing it would block is you.
+			AutoBlock: sentinel.AutoBlockConfig{
+				Enabled:   !isDev,
+				ExemptIPs: autoBlockExempt(cfg),
+			},
+			Anomaly: sentinel.AnomalyConfig{Enabled: !isDev},
+			Geo:     sentinel.GeoConfig{Enabled: !isDev},
+		}); err != nil {
+			log.Printf("Warning: Sentinel mount failed: %v", err)
+		} else {
+			log.Println("Sentinel mounted at /sentinel")
+		}
+	}
+}
+
+// mountStudio mounts the database browser at /studio.
+func mountStudio(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
+	if cfg.GORMStudioEnabled {
+		studioCfg := studio.Config{
+			Prefix:     "/studio",
+			ReadOnly:   cfg.GORMStudioReadOnly,
+			DisableSQL: cfg.GORMStudioDisableSQL,
+		}
+		if cfg.GORMStudioUsername != "" && cfg.GORMStudioPassword != "" {
+			studioCfg.AuthMiddleware = gin.BasicAuth(gin.Accounts{
+				cfg.GORMStudioUsername: cfg.GORMStudioPassword,
+			})
+		}
+		studio.Mount(r, db, []interface{}{&models.User{}, &models.Upload{}, &models.Blog{} /* grit:studio */}, studioCfg)
+		log.Println("GORM Studio mounted at /studio")
+	}
+}
+
+// mountPulse mounts observability at /pulse: request tracing, database
+// monitoring, runtime metrics and error tracking.
+func mountPulse(r *gin.Engine, db *gorm.DB, cfg *config.Config, svc *Services) {
+	if cfg.PulseEnabled {
+		// The context drives clean shutdown of the dashboard's socket and the samplers, so a server
+		// shutdown unwinds Pulse with it.
+		pulseOpts := []pulse.Option{
+			pulse.WithAppName(cfg.AppName),
+			pulse.WithCredentials(cfg.PulseUsername, cfg.PulsePassword),
+			// The probes are excluded along with the dashboards. A kubelet calls them every few seconds,
+			// so they would dominate the request log and drag the latency charts down until the thing
+			// people use is invisible inside it.
+			pulse.WithExcludePaths("/studio/*", "/sentinel/*", "/docs/*", "/pulse/*",
+				"/healthz", "/readyz"),
+			pulse.WithPrometheus(),
+			// Request-body capture is left on, which needs pulse v1.0.1 or later: before that the error
+			// middleware put back only the first 4 KB, so every request carrying a Content-Length reached
+			// the handler truncated.
+		}
+		if cfg.IsDevelopment() {
+			pulseOpts = append(pulseOpts, pulse.WithDevMode())
+		}
+		// SQLite-backed storage, so request, query and error data survive a restart. The in-memory
+		// ring buffer is faster to write.
+		if cfg.PulseStorage == "sqlite" && cfg.PulseStorageDSN != "" {
+			pulseOpts = append(pulseOpts, pulse.WithSQLite(cfg.PulseStorageDSN))
+		}
+
+		// The runtime's own profiles, from v1.3.0: heap, allocations, mutex,
+		// block and CPU, served as standard pprof protobuf so
+		// "go tool pprof http://host/pulse/api/profile/heap" works and
+		// -diff_base compares two captures.
+		//
+		// Two switches, not one, and deliberately so. This one is the config
+		// half; Pulse also refuses to sample unless PULSE_PROFILE_ENABLED is
+		// set in the environment. A profile leaks the shape of your code, so
+		// one forgotten setting should not be enough to expose it.
+		if cfg.PulseProfiling {
+			pulseOpts = append(pulseOpts, pulse.WithProfiling(), pulse.WithPprofHandlers())
+		}
+		// Mutex and block profiling cost the runtime something on every
+		// contended lock, so the runtime keeps them off and so do we. Set a
+		// fraction or a rate only while you are looking: these answer "what is
+		// contended", which nothing else here can.
+		if cfg.PulseMutexProfileFraction > 0 {
+			pulseOpts = append(pulseOpts, pulse.WithMutexProfiling(cfg.PulseMutexProfileFraction))
+		}
+		if cfg.PulseBlockProfileRate > 0 {
+			pulseOpts = append(pulseOpts, pulse.WithBlockProfiling(cfg.PulseBlockProfileRate))
+		}
+		// Ask the database for the plan behind a slow SELECT. Off by default
+		// because it issues extra queries against your database; when on it is
+		// EXPLAIN only, never EXPLAIN ANALYZE, so the slow query is not run a
+		// second time.
+		if cfg.PulseExplainSlowQueries {
+			pulseOpts = append(pulseOpts, pulse.WithExplainSlowQueries(0))
+		}
+		p := pulse.Mount(context.Background(), r, db, pulseOpts...)
+
+		if svc.Cache != nil {
+			p.AddHealthCheck(pulse.HealthCheck{
+				Name:     "redis",
+				Type:     "redis",
+				Critical: false,
+				CheckFunc: func(ctx context.Context) error {
+					return svc.Cache.Client().Ping(ctx).Err()
+				},
+			})
+		}
+
+		log.Println("Pulse observability mounted at /pulse")
+	}
+}
+
+// mountAuthRoutes mounts everything a caller with no session can reach: the password flow,
+// OAuth, enterprise SSO over OIDC and SAML, and the two second factors. Public by necessity,
+// because these are the sign-in; what makes each safe is its own protocol.
+func mountAuthRoutes(v1 *gin.RouterGroup, authHandler *handlers.AuthHandler, ssoHandler *handlers.SSOHandler, totpHandler *handlers.TOTPHandler, passkeyHandler *handlers.PasskeyHandler, ssoEnabled bool) {
+	auth := v1.Group("/auth")
+	{
+		auth.POST("/register", authHandler.Register)
+		auth.POST("/login", authHandler.Login)
+		auth.POST("/refresh", authHandler.Refresh)
+		auth.POST("/forgot-password", authHandler.ForgotPassword)
+		auth.POST("/reset-password", authHandler.ResetPassword)
+		auth.POST("/verify-email", authHandler.VerifyEmail)
+		// Consuming a magic link is a POST from the page the link opens, never the GET that opens it:
+		// mail scanners follow every URL in a message and would spend the token first.
+		auth.POST("/magic-link", authHandler.RequestMagicLink)
+		auth.POST("/magic-link/consume", authHandler.ConsumeMagicLink)
+	}
+
+	oauth := auth.Group("/oauth")
+	{
+		oauth.GET("/:provider", authHandler.OAuthBegin)
+		oauth.GET("/:provider/callback", authHandler.OAuthCallback)
+		// Where a native client swaps its one-time code for tokens. The code is the credential, and it
+		// is single-use and lives for a minute.
+		oauth.POST("/exchange", authHandler.OAuthExchange)
+	}
+
+	// Enterprise SSO over OIDC. Discover tells the login form whether an address belongs to a
+	// connection; the other two are the redirect out to the IdP and the return trip. /callback is
+	// registered in the customer's IdP console, so its unversioned path must keep working: see
+	// APIVersion.
+	//
+	// Mounted only when MODULE_SSO=true, so a project with no IdP has no SSO surface at all.
+	if ssoEnabled {
+		sso := auth.Group("/sso")
+		{
+			sso.POST("/discover", ssoHandler.Discover)
+			sso.GET("/:slug", ssoHandler.Begin)
+			sso.GET("/:slug/callback", ssoHandler.Callback)
+		}
+	}
+
+	// SAML 2.0. /metadata is what the customer uploads to their IdP and /acs is where that IdP
+	// POSTs the signed assertion, so both are registered on their side too.
+	//
+	// /acs is the route that parses an assertion, and MODULE_SSO=false is what keeps four public
+	// routes most projects never configure off the router.
+	if ssoEnabled {
+		samlGroup := auth.Group("/saml")
+		{
+			samlGroup.GET("/:slug/metadata", ssoHandler.SAMLMetadata)
+			samlGroup.GET("/:slug", ssoHandler.SAMLBegin)
+			samlGroup.POST("/:slug/acs", ssoHandler.SAMLACS)
+		}
+	}
+
+	// Passkey sign-in, public because there is no session yet: the server-side challenge is what
+	// makes it safe. TOTP verification is public for the same reason, on a pending token.
+	auth.POST("/passkeys/login/begin", passkeyHandler.BeginLogin)
+	auth.POST("/passkeys/login/finish", passkeyHandler.FinishLogin)
+	auth.POST("/totp/verify", totpHandler.Verify)
+	auth.POST("/totp/backup-codes/verify", totpHandler.VerifyBackupCode)
+}
+
+// Setup configures all routes and returns the Gin engine.
+func Setup(db *gorm.DB, cfg *config.Config, svc *Services) *gin.Engine {
+	if cfg.AppEnv == "production" {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
+	r := gin.New()
+
+	// X-Forwarded-For, X-Real-IP and X-Forwarded-Proto are believed only from the
+	// proxies TRUSTED_PROXIES names. First, so every middleware after it keys rate
+	// limits, sessions and audit rows on the real client address.
+	if err := middleware.TrustProxies(r, cfg.TrustedProxies); err != nil {
+		log.Printf("%v", err)
+	}
+
+	// Global middleware
+	corsOrigins := mountGlobalMiddleware(r, cfg, svc)
+
+	mountSentinel(r, db, cfg, svc)
+
+	mountStudio(r, db, cfg)
+
+	// The OpenAPI reference. Its route overrides live in apidocs.go, where they are 500 lines of
+	// description rather than 500 lines in the middle of the file that wires the application.
+	// In production only with API_DOCS_PUBLIC=true: the reference maps every
+	// route, admin, backup, SSO and GDPR ones included, with a console to call
+	// them.
+	if cfg.AppEnv != "production" || cfg.APIDocsPublic {
+		registerAPIDocs(r, db, cfg)
+	}
+
+	// llms.txt and llms-full.txt, for an agent pointed at this service.
+	//
+	// Beside the reference and gated with it: a route list is not a secret and
+	// is also not something to hand out by default. See internal/llms.
+	if cfg.AppEnv != "production" || cfg.APIDocsPublic {
+		registerLLMSFiles(r, cfg)
+	}
+
+	mountPulse(r, db, cfg, svc)
+
+	// How tokens are signed. A bad key fails the boot: signing with something
+	// other than what was configured is worse than refusing to start.
+	signingKeys, err := services.LoadSigningKeys(cfg.JWTSecret, cfg.JWTPrivateKey, cfg.JWTPreviousPublicKey, cfg.JWTIssuer, cfg.JWTAudience)
+	if err != nil {
+		log.Fatalf("token signing: %v", err)
+	}
+	if signingKeys.Algorithm == "RS256" {
+		log.Printf("Tokens signed RS256, key %s, published at /.well-known/jwks.json", signingKeys.CurrentKID())
+	}
+
+	authService := &services.AuthService{
+		Secret:        cfg.JWTSecret,
+		Keys:          signingKeys,
+		AccessExpiry:  cfg.JWTAccessExpiry,
+		RefreshExpiry: cfg.JWTRefreshExpiry,
+		// Sessions are checked on every access token, so logging out, signing out
+		// everywhere and changing a password take effect at once.
+		DB: db,
+		// The refresh cookie is scoped to the auth routes, wherever the version puts them. On the
+		// service rather than the package, so two API instances can mount at different versions.
+		RefreshCookiePath: "/api/" + APIVersion + "/auth",
+	}
+
+	authHandler := &handlers.AuthHandler{
+		DB:          db,
+		AuthService: authService,
+		Config:      cfg,
+		Mailer:      svc.Mailer,
+		Jobs:        svc.Jobs,
+	}
+	apiKeyHandler := &handlers.APIKeyHandler{DB: db}
+
+	userHandler := &handlers.UserHandler{
+		DB:          db,
+		AuthService: authService,
+	}
+	uploadHandler := &handlers.UploadHandler{
+		DB:               db,
+		Storage:          svc.Storage,
+		Jobs:             svc.Jobs,
+		AllowedMIME:      handlers.UploadMIMEAllowlist(cfg.UploadAllowedMIME),
+		FileTokenSecret:  cfg.JWTSecret,
+		ClamAV:           handlers.UploadScanner(cfg.ClamAVAddr, cfg.ClamAVFailOpen),
+		BlockSuspicious:  cfg.UploadBlockSuspicious,
+		QuarantinePrefix: cfg.UploadQuarantinePrefix,
+	}
+	aiHandler := &handlers.AIHandler{
+		AI: svc.AI,
+	}
+	jobsHandler := &handlers.JobsHandler{
+		RedisURL: cfg.RedisURL,
+	}
+	cronHandler := &handlers.CronHandler{}
+	blogHandler := handlers.NewBlogHandler(db)
+	totpHandler := &handlers.TOTPHandler{
+		DB:          db,
+		AuthService: authService,
+		Issuer:      cfg.TOTPIssuer,
+		// For the email second factor: the same mailer and queue the auth
+		// handler uses, so a code goes out the way every other email does.
+		Config: cfg,
+		Mailer: svc.Mailer,
+		Jobs:   svc.Jobs,
+	}
+	// The passkey relying party, built from the origins the frontends run on. A deployment with
+	// none gets a nil service and every passkey route answers 501 rather than panicking.
+	passkeys, passkeyErr := services.NewPasskeys(db, cfg.AppName, cfg.CORSOrigins)
+	if passkeyErr != nil {
+		log.Printf("Passkeys disabled: %v", passkeyErr)
+		passkeys = nil
+	}
+	passkeyHandler := handlers.NewPasskeyHandler(db, passkeys, authHandler)
+	activityHandler := handlers.NewActivityHandler(db)
+	webhookHandler := handlers.NewWebhookHandler(db)
+	webhooks.Setup(db)
+	// WithRedis is a no-op when REDIS_URL is empty, so a single-process project keeps the
+	// in-process hub and a multi-replica one fans out across every instance. Without a backplane,
+	// a user on replica A never sees an event published on replica B.
+	// MODULE_REALTIME=false turns realtime off: no Redis subscription here and
+	// no /api/ws route below. The hub is still built, empty, so code that pushes
+	// to it needs no nil check, and with nobody able to connect a push reaches
+	// no one.
+	var realtimeOptions []realtime.Option
+	if cfg.Modules.Realtime {
+		realtimeOptions = append(realtimeOptions, realtime.WithRedis(cfg.RedisURL, ""))
+	}
+	realtimeHub := realtime.NewHub(realtimeOptions...)
+	// Revoking a session has to close that user's live sockets too. Without
+	// this, "sign out of all devices" leaves every open WebSocket streaming.
+	//
+	// Registered against this database handle rather than for the process, so a
+	// second API instance here closes its own sockets instead of the first
+	// instance's.
+	services.OnSessionsRevokedFor(db, realtimeHub.DisconnectUser)
+
+	// The domain event bus, created before any handler so an emit during startup has somewhere to
+	// go, and wired to the audit log, realtime and (with the plugin) outbound webhooks.
+	events.Init(4)
+	services.RegisterEventSubscribers(db, realtimeHub, nil)
+	// Durable subscribers are delivered from the outbox by this relay. Every
+	// replica runs one; row claims keep two from delivering a message twice.
+	events.StartRelay(db)
+
+	// Sagas: the multi-step processes that have to finish or be undone. Every
+	// replica runs a runner; a run is claimed before it is touched, so two of
+	// them cannot advance the same one and charge a card twice.
+	sagas.Register()
+	if len(saga.Registered()) > 0 {
+		(&saga.Runner{DB: db}).Start(context.Background())
+		log.Printf("Sagas: %d registered, runner started", len(saga.Registered()))
+	}
+
+	// Settings: declare, then open the store. Declaring after Init would mean
+	// a setting the first cache load never saw.
+	settings.RegisterDefaults()
+	settings.Init(db)
+	settingsHandler := &handlers.SettingsHandler{DB: db}
+	flagsEngine := flags.New(db, realtimeHub)
+	featureFlagHandler := handlers.NewFeatureFlagHandler(db, flagsEngine)
+	realtimeHandler := handlers.NewRealtimeHandler(realtimeHub, authService)
+	// A browser handshake authenticates with the grit_access cookie, which a
+	// page on any site can make the browser send, so it is accepted only from
+	// the origins CORS allows. Registered against this hub rather than for the
+	// process, so a second instance here enforces its own origins.
+	realtimeHub.SetAllowedOrigins(corsOrigins)
+
+	// The in-app Security and Observability dashboards read Sentinel and Pulse over loopback.
+	notificationHandler := &handlers.NotificationHandler{DB: db}
+	// The dashboard's button and the scheduled job share one sweep, so the
+	// policy shown on the page is the policy that runs at 3am.
+	securityHandler := &handlers.SecurityHandler{
+		Bridge:       svc.SecObs,
+		AutoBan:      services.NewSecurityAutoBan(svc.SecObs, cfg),
+		AutoBanEvery: cfg.SecurityAutoBanEvery,
+	}
+	observabilityHandler := &handlers.ObservabilityHandler{Bridge: svc.SecObs}
+
+	// The mailer is optional: with none, the ticket handler writes the row and the notifications
+	// and skips the email.
+	userActivityHandler := &handlers.UserActivityHandler{DB: db}
+	ocsfHandler := handlers.NewOCSFHandler(db, cfg.AppName)
+	accessReviewHandler := handlers.NewAccessReviewHandler(db)
+	gdprHandler := handlers.NewGDPRHandler(db)
+	ticketHandler := &handlers.TicketHandler{DB: db, Mail: svc.Mailer, Jobs: svc.Jobs}
+	formShareHandler := &handlers.FormShareHandler{DB: db}
+	dashboardLayoutHandler := &handlers.DashboardLayoutHandler{DB: db}
+	resourceStatsHandler := &handlers.ResourceStatsHandler{DB: db}
+	chartHandler := &handlers.ChartHandler{DB: db}
+
+	// The sync registry: every model an offline-first client may mirror. The resource generator
+	// injects new resources at the marker below.
+	syncRegistry := sync.NewRegistry()
+	// Never users or uploads. A push is a generic write: a user row carries its own role and
+	// email, an upload row the key of any object in the bucket. Both have their own APIs with
+	// their own checks, and syncing them let any account make itself ADMIN.
+	syncRegistry.Register("blogs", &models.Blog{})
+	// grit:sync
+	syncHandler := handlers.NewSyncHandler(db, syncRegistry)
+	// The bin reads the same registry: every resource that can be synced is a
+	// resource whose rows soft-delete, which is the same list.
+	trashHandler := handlers.NewTrashHandler(db, syncRegistry)
+	importJobHandler := &handlers.ImportJobHandler{DB: db}
+	// The saga runs screen. A run that goes stuck needs a person, and without a
+	// screen the only way to find one is SQL against saga_runs.
+	sagaHandler := &handlers.SagaHandler{DB: db}
+	// The Routes screen reads the router's own table. See internal/handlers.
+	routeExplorerHandler := &handlers.RouteExplorerHandler{Engine: r}
+	// v3.31.77 — full-database backups (weekly cron + manual + download)
+	backupHandler := &handlers.BackupHandler{DB: db, Storage: svc.Storage}
+	roleHandler := handlers.NewRoleHandler(db)
+	// Which scaling stage this deployment is at, measured rather than guessed: the live request
+	// percentiles, the connection count against its ceiling, and what Postgres says about its
+	// own slowest queries.
+	scaleHandler := &handlers.ScaleHandler{DB: db, Cache: svc.Cache}
+	// Permission caches are per process. Share makes a role change on one
+	// replica reach every other within a second.
+	authz.Share(db)
+	sessionHandler := handlers.NewSessionHandler(db)
+
+	// Enterprise SSO providers are built once here, each performing OIDC discovery against the
+	// customer's IdP, and rebuilt whenever an admin saves a connection, so adding a customer
+	// never needs a restart. One whose discovery fails is logged and skipped, because a single
+	// broken IdP must not stop everyone else signing in.
+	ssoRegistry := services.NewSSORegistry(cfg.AppURL)
+	for _, err := range ssoRegistry.Reload(db) {
+		log.Printf("sso: %v", err)
+	}
+	samlRegistry := services.NewSAMLRegistry(cfg.AppURL)
+	for _, err := range samlRegistry.Reload(db) {
+		log.Printf("saml: %v", err)
+	}
+	ssoHandler := handlers.NewSSOHandler(db, authService, cfg, ssoRegistry, samlRegistry)
+	// Rebuild the SSO registries when another replica changes a connection.
+	services.WatchSSO(db, ssoRegistry, samlRegistry)
+	// grit:handlers
+
+	// Files kept by STORAGE_DRIVER=local. Keys under storage.PublicPrefixes are
+	// served to anyone, every other key only through a signed temporary URL. A
+	// bucket serves its own files, so nothing is mounted for one.
+	if svc.Storage != nil {
+		if fileServer := svc.Storage.FileServer(); fileServer != nil {
+			r.GET(storage.LocalFilesRoute, gin.WrapH(fileServer))
+			r.HEAD(storage.LocalFilesRoute, gin.WrapH(fileServer))
+		}
+	}
+
+	// Queue counts for /api/health, read by a background refresh at most every
+	// 30 seconds, so a probe never waits on Redis for them.
+	var queueStats *jobs.StatsCache
+	if svc.Jobs != nil {
+		qs, err := jobs.NewStatsCache(cfg.RedisURL, 30*time.Second)
+		if err != nil {
+			log.Printf("Queue counts on /api/health are off: %v", err)
+		}
+		queueStats = qs
+	}
+
+	// Health check
+	// /api/health probes every infrastructure dependency the System Health page renders. Each
+	// probe is bounded by a 500ms timeout, and a failing one downgrades the overall status to
+	// "degraded" rather than failing the endpoint.
+	//
+	// Registered at two paths: /api/health for probes, load balancers and the desktop client's
+	// heartbeat, which are configured outside this repo, and the versioned one for the frontends,
+	// whose client rewrites /api/... to /api/v1/....
+	healthCheck := func(c *gin.Context) {
+		// Components answer in four states rather than a boolean: ok, degraded,
+		// off and unknown. See internal/health for which is which. "off" is a
+		// dependency this deployment never asked for and "unknown" is a probe
+		// that could not find out, so neither lowers the overall status; only
+		// "degraded" does.
+		//
+		// Snapshot runs whatever health.Register was given, from a plugin or
+		// from your own main.go, and those components are reported beside the
+		// framework's own.
+		comps := health.Snapshot()
+
+		// The API answered this request, which is the whole of what it can
+		// honestly say about itself.
+		comps["api"] = health.OK("answering requests", nil)
+
+		// Database: a ping bounded at 500ms, so a blocked write loop cannot hang
+		// the health check, and a table count for the dashboard's tooltip.
+		dbStart := time.Now()
+		if sqlDB, err := db.DB(); err != nil {
+			comps["database"] = health.Degraded("the database handle is not available", nil)
+		} else {
+			ctx, cancel := context.WithTimeout(c.Request.Context(), 500*time.Millisecond)
+			defer cancel()
+			pingErr := sqlDB.PingContext(ctx)
+			fields := map[string]any{"latency_ms": time.Since(dbStart).Milliseconds()}
+			if pingErr != nil {
+				// The error goes to the log and not into the response. A driver
+				// error names the host, the port and often the user, and this
+				// endpoint is public so a load balancer can reach it.
+				log.Printf("health: database ping failed: %v", pingErr)
+				comps["database"] = health.Degraded("the database did not answer a ping", fields)
+			} else {
+				// Best-effort table count. Dialect-aware, and 0 rather than an
+				// error when the database cannot be asked: a missing tooltip
+				// figure is not a health problem.
+				fields["tables"] = database.TableCount(db)
+				comps["database"] = health.OK("", fields)
+			}
+		}
+
+		// Redis: the same cache client the rest of the app uses, rather than a
+		// new connection, so "Redis healthy" here means the Redis the cache and
+		// the queue are actually on.
+		//
+		// A nil cache has two causes and they are not the same news. REDIS_URL=
+		// turned it off on purpose. Anything else means main.go dialled Redis at
+		// boot, was refused, and carried on with caching, jobs and cron off,
+		// which in production is an incident and on a laptop is Tuesday. That is
+		// the one thing in this report that asks which environment it is in.
+		switch {
+		case svc.Cache != nil:
+			redisStart := time.Now()
+			ctx, cancel := context.WithTimeout(c.Request.Context(), 500*time.Millisecond)
+			defer cancel()
+			pingErr := svc.Cache.Client().Ping(ctx).Err()
+			fields := map[string]any{"latency_ms": time.Since(redisStart).Milliseconds()}
+			if pingErr != nil {
+				log.Printf("health: redis ping failed: %v", pingErr)
+				comps["redis"] = health.Degraded("Redis did not answer a ping", fields)
+			} else {
+				comps["redis"] = health.OK("", fields)
+			}
+		case cfg.RedisURL == "":
+			comps["redis"] = health.Off("REDIS_URL is empty, so caching, jobs and cron are off on purpose")
+		case cfg.IsDevelopment():
+			comps["redis"] = health.Off("Redis was not reachable when the API started, so caching, jobs and cron are off; set REDIS_URL= in .env to mean it")
+		default:
+			// No address in the detail: this endpoint is public.
+			comps["redis"] = health.Degraded("Redis is configured and was not reachable when the API started, so caching, jobs and cron are off; restart the API once it answers", nil)
+		}
+
+		// Background jobs: up when Redis is, with queue counts from a snapshot
+		// refreshed in the background. Counting asynq's keys here ran KEYS inside
+		// Redis on every probe, stalling every Redis client while it ran, and
+		// anyone can call /api/health.
+		switch {
+		case svc.Jobs != nil && svc.Cache != nil:
+			if stats, ok := queueStats.Snapshot(); ok {
+				comps["jobs"] = health.OK("", map[string]any{"queued": stats.Queued, "active": stats.Active})
+			} else {
+				// The counts come from a background refresh, so the first probe
+				// after a restart has none yet. That is not the queue being
+				// unwell, which is the distinction "unknown" exists for.
+				comps["jobs"] = health.Unknown("the queue counts have not been sampled yet")
+			}
+		case comps["redis"].State == health.StateDegraded:
+			// The queue is missing because Redis is, and the Redis report has
+			// already said why in the words that fit this deployment.
+			comps["jobs"] = health.Degraded("the Redis the queue runs on is not there", nil)
+		default:
+			comps["jobs"] = health.Off("no queue: asynq needs Redis")
+		}
+
+		// Email names the driver main.go picked: smtp, resend, log and so on.
+		if svc.Mailer == nil {
+			comps["email"] = health.Off("no mailer is configured; set MAIL_MAILER")
+		} else {
+			comps["email"] = health.OK("", map[string]any{"configured": true, "driver": svc.Mailer.Driver()})
+		}
+
+		// Storage, which nothing reported until v3.350.0: an upload answered 503,
+		// the System Health page had nothing to say about why, and the answer was
+		// that no object store was configured in that environment at all.
+		//
+		// The driver's name only. Describe() also names the bucket and the
+		// endpoint, and this endpoint is public.
+		if svc.Storage == nil {
+			comps["storage"] = health.Off("no object store is configured; set STORAGE_DRIVER")
+		} else {
+			comps["storage"] = health.OK("", map[string]any{"configured": true, "driver": svc.Storage.Driver()})
+		}
+
+		// The event bus reports itself, because "did my webhook fire" deserves a
+		// better answer than reading logs.
+		comps["events"] = eventBusStatus()
+
+		body := gin.H{
+			"status":  health.Overall(comps),
+			"version": "0.1.0",
+			// This replica's sockets, and what its hub delivered, dropped and
+			// failed to publish to the others. Per process, not per deployment.
+			"realtime": realtimeHub.Stats(),
+		}
+		for name, report := range comps {
+			// A registered probe cannot take a key the handler already wrote. A
+			// plugin that calls itself "status" must not be able to tell a load
+			// balancer the deployment is fine.
+			if _, taken := body[name]; !taken {
+				body[name] = report
+			}
+		}
+		c.JSON(http.StatusOK, body)
+	}
+	r.GET("/api/health", healthCheck)
+	r.GET("/api/"+APIVersion+"/health", healthCheck)
+
+	// /healthz and /readyz, for the orchestrator rather than the System Health page. See
+	// internal/routes/probes_routes.go for why liveness probes nothing.
+	mountProbes(r, db)
+
+	// The public keys that verify this API's tokens, so another service can check them without
+	// holding anything that can mint one. Present even on a shared secret, where it serves an
+	// empty set: a verifier then learns that this issuer publishes nothing.
+	jwksHandler := &handlers.JWKSHandler{Keys: signingKeys}
+	r.GET("/.well-known/jwks.json", jwksHandler.Serve)
+
+	// WebSocket: realtime hub. Browsers authenticate with the grit_access
+	// cookie from an allowed origin, native clients with ?token=<jwt> or an
+	// Authorization header. Not mounted when MODULE_REALTIME=false, so the
+	// path answers 404.
+	if cfg.Modules.Realtime {
+		r.GET("/api/ws", realtimeHandler.Connect)
+		// The same events over Server-Sent Events, for platforms that do not
+		// pass a WebSocket upgrade through to the application. Laravel Cloud
+		// strips Connection: upgrade before the container, and a corporate
+		// proxy or an older load balancer will do the same. Without this the
+		// handshake fails, the client retries forever, and live updates
+		// silently never arrive.
+		r.GET("/api/events", realtimeHandler.Events)
+	}
+
+	// Public webhook receiver: each provider's signature verification is the real auth boundary.
+	// POST /webhooks/:provider routes to whatever webhooks.Register named at boot.
+	r.POST("/webhooks/:provider", webhookHandler.Receive)
+	// The same handler with a tenant segment, for a provider whose signing secret differs per
+	// organization: Provider.Secret reads the segment.
+	r.POST("/webhooks/:provider/:tenant", webhookHandler.Receive)
+
+	// ── API version ──────────────────────────────────────────────────────
+	// Every /api route hangs off this group, so the whole surface is served under /api/v1.
+	// Unversioned /api/... requests are rewritten by the fallback at the bottom of this file.
+	v1 := r.Group("/api/" + APIVersion)
+
+	// The limit on the sign-in routes, whether or not Sentinel is mounted: the same numbers are
+	// read inside mountSentinel, so SENTINEL_ENABLED=false left /auth/login and the code routes
+	// with no limiter at all. Mounted here rather than on the auth group because the table is
+	// keyed by the whole path and the passkey and TOTP routes are mounted elsewhere.
+	v1.Use(middleware.AuthRateLimit(builtInAuthLimits(cfg.AppEnv == "development")))
+
+	// And the table that covers everything else. The line above limits the routes somebody listed;
+	// this limits the ones nobody did: a rule matches the route, then the route without its
+	// method, then the class of action, then a prefix, so a handler written tomorrow is bounded
+	// whether or not anybody thought about it. Where both apply, the stricter refuses first.
+	v1.Use(middleware.RateLimit(rateLimitRules(cfg.AppEnv == "development"), nil))
+
+	blogs := v1.Group("/blogs")
+	{
+		blogs.GET("", blogHandler.ListPublished)
+		blogs.GET("/:slug", blogHandler.GetBySlug)
+	}
+
+	// The public API surface, for clients with no logged-in user: a storefront, a mobile app, a
+	// public directory. Guarded by an API key, which is not secrecy, since a publishable key
+	// ships inside your app, but identification: a rate-limit bucket per key, per-endpoint and
+	// per-origin narrowing, and the ability to turn one client off without a deploy.
+	publicAPI := v1.Group("/public")
+	publicAPI.Use(middleware.RequireAPIKey(db, svc.Cache))
+	// Response caching, and only here. The cache key is the URL and nothing else, which is exactly
+	// right on a public endpoint, where every caller gets the same answer, and would serve one
+	// user's data to another anywhere else. The TTL is read once at boot.
+	if svc.Cache != nil {
+		ttl := time.Duration(settings.Int(context.Background(), "cache.public_ttl_seconds")) * time.Second
+		if ttl <= 0 {
+			ttl = 60 * time.Second
+		}
+		publicAPI.Use(middleware.CacheResponse(svc.Cache, ttl))
+		log.Printf("Public endpoints cached for %s", ttl)
+	}
+	{
+		// grit:routes:public
+	}
+
+	mountAuthRoutes(v1, authHandler, ssoHandler, totpHandler, passkeyHandler, cfg.Modules.SSO)
+
+	// The MCP server, built once and mounted in two places: the endpoint an
+	// agent talks to, on the protected group, and the catalogue the permission
+	// screen reads, on the admin one. Declared here because those two groups
+	// are built hundreds of lines apart and both need it.
+	var mcpServer *mcp.Server
+	if cfg.MCPEnabled {
+		mcpServer = mcp.New(r, cfg.AppName, APIVersion, cfg.MCPInstructions, cfg.MCPWriteEnabled)
+
+		// The two resources the scaffold writes itself. A generated resource
+		// registers from its own routes file, which is what makes removing it
+		// free, but these two have no such file: they are mounted inline here.
+		// Without this a project that has not generated anything yet offers an
+		// agent no resources at all, which reads as the server being broken.
+		mcp.RegisterResource(mcp.Resource{
+			Name:        "users",
+			Path:        "/api/" + APIVersion + "/users",
+			Description: "The people with accounts here, and their roles.",
+			Sample:      func() interface{} { return &models.User{} },
+		})
+		mcp.RegisterResource(mcp.Resource{
+			Name:        "blogs",
+			Path:        "/api/" + APIVersion + "/blogs",
+			Description: "Blog posts, published and draft.",
+			Sample:      func() interface{} { return &models.Blog{} },
+		})
+	}
+
+	protected := v1.Group("")
+	// Accepts an API key or the usual JWT. With no key header this delegates straight to
+	// middleware.Auth, and with one it sets the same context values, so every downstream handler
+	// and RequireRole check works unchanged.
+	protected.Use(middleware.APIKeyOrAuth(db, middleware.Auth(db, authService)))
+	// One row per successful authenticated mutation: who, what, when and where.
+	protected.Use(middleware.ActivityLogger(db))
+	// Request middleware added by plugins. It runs after auth, so anything here can read the
+	// authenticated user.
+	// grit:middleware:protected
+	{
+		// The MCP endpoint, on the protected group so a credential has already
+		// been checked by the time a tool runs. Every tool answers by making a
+		// request back through r, carrying these same headers, which is why no
+		// permission rule is restated inside the mcp package: there is no second
+		// path to keep in step with this one.
+		if mcpServer != nil {
+			protected.POST("/mcp", mcpServer.Handle)
+		}
+		protected.GET("/auth/me", authHandler.Me)
+		// The caller's own permissions, for the frontend's can() helper and nav gating. Any
+		// authenticated user may read their own.
+		protected.GET("/auth/permissions", roleHandler.MyPermissions)
+
+		// Which optional modules are enabled, so the admin can hide the nav entries for the ones that
+		// are switched off.
+		protected.GET("/system/modules", func(c *gin.Context) {
+			c.JSON(http.StatusOK, gin.H{"data": cfg.Modules.Map()})
+		})
+		protected.POST("/auth/logout", authHandler.Logout)
+
+		// Active sessions — see every signed-in device and revoke one or all.
+		protected.GET("/auth/sessions", sessionHandler.List)
+		protected.DELETE("/auth/sessions/:id", sessionHandler.Revoke)
+		protected.POST("/auth/sessions/revoke-all", sessionHandler.RevokeAll)
+
+		protected.POST("/auth/totp/setup", totpHandler.Setup)
+		protected.POST("/auth/totp/enable", totpHandler.Enable)
+		// The second factor by email rather than by app, in two steps like the authenticator: send a
+		// code to prove the address works, then confirm it, so nobody turns on a factor they cannot
+		// receive. And who has been asking for sign-in links to this account, never the token itself.
+		protected.GET("/auth/magic-link/recent", authHandler.RecentMagicLinks)
+		protected.POST("/auth/totp/email/send", totpHandler.SendEmailSetupCode)
+		protected.POST("/auth/totp/email/enable", totpHandler.EnableEmail)
+		protected.POST("/auth/totp/disable", totpHandler.Disable)
+		protected.GET("/auth/totp/status", totpHandler.Status)
+		protected.POST("/auth/totp/backup-codes", totpHandler.RegenerateBackupCodes)
+		protected.DELETE("/auth/totp/trusted-devices", totpHandler.RevokeTrustedDevices)
+		protected.POST("/auth/verify-email/send", authHandler.SendVerificationEmail)
+
+		// Recovery contacts. Every write takes the account password, because a recovery address is a
+		// second way in and a live session is what somebody on a borrowed laptop already has.
+		recoveryHandler := handlers.NewRecoveryHandler(db, svc.Mailer)
+		// Passkeys. Registration is behind auth because you add one to an
+		// account you are already in; the sign-in pair is public by necessity.
+		protected.GET("/auth/passkeys", passkeyHandler.List)
+		protected.POST("/auth/passkeys/register/begin", passkeyHandler.BeginRegistration)
+		protected.POST("/auth/passkeys/register/finish", passkeyHandler.FinishRegistration)
+		protected.PATCH("/auth/passkeys/:id", passkeyHandler.Rename)
+		protected.DELETE("/auth/passkeys/:id", passkeyHandler.Delete)
+		protected.GET("/auth/security", recoveryHandler.Overview)
+		protected.POST("/auth/recovery/email", recoveryHandler.SetEmail)
+		protected.POST("/auth/recovery/email/verify", recoveryHandler.VerifyEmail)
+		protected.DELETE("/auth/recovery/email", recoveryHandler.ClearEmail)
+		protected.POST("/auth/recovery/phone", recoveryHandler.SetPhone)
+		protected.POST("/auth/recovery/phone/verify", recoveryHandler.VerifyPhone)
+		protected.DELETE("/auth/recovery/phone", recoveryHandler.ClearPhone)
+		protected.GET("/api-keys", apiKeyHandler.List)
+		protected.POST("/api-keys", apiKeyHandler.Create)
+		protected.DELETE("/api-keys/:id", apiKeyHandler.Revoke)
+		protected.GET("/auth/totp/trusted-devices", totpHandler.ListTrustedDevices)
+		protected.DELETE("/auth/totp/trusted-devices/:id", totpHandler.RevokeTrustedDevice)
+
+		// GDPR right-to-access: a user may export their own data; an admin, anyone's.
+		protected.GET("/users/:id/gdpr-export", gdprHandler.Export)
+
+		protected.POST("/uploads", uploadHandler.Create)
+		// The client optimises before it uploads, so it needs the same numbers
+		// the server would have used.
+		protected.GET("/media/profiles", uploadHandler.Profiles)
+		protected.POST("/uploads/presign", uploadHandler.Presign)
+		protected.POST("/uploads/complete", uploadHandler.CompleteUpload)
+		protected.GET("/uploads", uploadHandler.List)
+		protected.GET("/uploads/stats", uploadHandler.Stats)
+		protected.GET("/uploads/:id", uploadHandler.GetByID)
+		// The file itself, through the API: private files too, on any driver.
+		protected.GET("/uploads/:id/download", uploadHandler.Download)
+		protected.POST("/uploads/:id/token", uploadHandler.Token)
+		v1.GET("/uploads/:id/file/:token", uploadHandler.ByToken)
+		protected.DELETE("/uploads/:id", uploadHandler.Delete)
+
+		// Offline-first sync — desktop clients call these to flush their
+		// local outbox and pull server-side updates.
+		protected.POST("/sync/push", syncHandler.Push)
+		protected.GET("/sync/pull", syncHandler.Pull)
+		protected.GET("/sync/policy", syncHandler.Policy)
+
+		// Reading settings is open to any authenticated caller, because a screen needs app.name to
+		// render its header. Writing is admin-only, with the other admin routes below.
+		protected.GET("/settings", settingsHandler.List)
+
+		// AI — only mounted when the module is enabled, so an app that
+		// doesn't use it exposes no AI surface at all (MODULE_AI=false).
+		if cfg.Modules.AI {
+			protected.POST("/ai/complete", aiHandler.Complete)
+			protected.POST("/ai/chat", aiHandler.Chat)
+			protected.POST("/ai/stream", aiHandler.Stream)
+		}
+
+		// The in-app notification bell, for every authenticated user, from the table the SecObs poller
+		// writes into.
+		protected.GET("/notifications", notificationHandler.List)
+		protected.POST("/notifications/:id/read", notificationHandler.MarkRead)
+		protected.POST("/notifications/read-all", notificationHandler.MarkAllRead)
+
+		protected.GET("/dashboard-layout", dashboardLayoutHandler.Get)
+		protected.PUT("/dashboard-layout", dashboardLayoutHandler.Put)
+
+		// Tickets: any authenticated user can open one and reply, and the handler scopes what List and
+		// Get show to the caller unless they are staff.
+		protected.POST("/tickets", ticketHandler.Create)
+		protected.GET("/tickets", ticketHandler.List)
+		protected.GET("/tickets/:id", ticketHandler.Get)
+		protected.POST("/tickets/:id/reply", ticketHandler.Reply)
+		protected.PATCH("/tickets/:id/close", ticketHandler.Close)
+		protected.PATCH("/tickets/:id/reopen", ticketHandler.Reopen)
+		protected.PATCH("/tickets/:id/assign", ticketHandler.Assign) // admin-gated inside the handler
+
+		protected.GET("/imports/:id", importJobHandler.GetByID)
+
+		// grit:routes:protected
+	}
+
+	profile := protected.Group("/profile")
+	{
+		profile.GET("", userHandler.GetProfile)
+		profile.PUT("", userHandler.UpdateProfile)
+		profile.DELETE("", userHandler.DeleteProfile)
+	}
+
+	// Staff routes: anyone who holds a permission reaches this group, and each route names the one
+	// it needs. The admin group below stays ADMIN-only, so a route that names no permission, a
+	// plugin's included, fails closed there.
+	staff := v1.Group("")
+	staff.Use(middleware.APIKeyOrAuth(db, middleware.Auth(db, authService)))
+	// Plugin middleware for the staff group, between authentication and the gate.
+	//
+	// This group carries every DELETE and every bulk route, so a plugin that scopes queries has
+	// to run here. Before the gate and not after, because a plugin can decide what the caller may
+	// do: a role held through an organization membership has to be in hand before RequireStaff
+	// reads the grants.
+	// grit:middleware:staff
+	staff.Use(middleware.RequireStaff())
+	{
+		staff.GET("/users", middleware.RequireRole("ADMIN", "perm:users.view"), userHandler.List)
+		// Reading a user takes the same grant as listing them. Your own record is
+		// GET /profile.
+		staff.GET("/users/:id", middleware.RequireRole("ADMIN", "perm:users.view"), userHandler.GetByID)
+		staff.POST("/users", middleware.RequireRole("ADMIN", "perm:users.create"), userHandler.Create)
+		staff.PUT("/users/:id", middleware.RequireRole("ADMIN", "perm:users.edit"), userHandler.Update)
+		staff.DELETE("/users/:id", middleware.RequireRole("ADMIN", "perm:users.delete"), userHandler.Delete)
+		staff.PUT("/users/:id/roles", middleware.RequireRole("ADMIN", "perm:users.edit"), roleHandler.AssignUserRoles)
+		staff.POST("/users/:id/unlock", middleware.RequireRole("ADMIN", "perm:users.edit"), userHandler.Unlock)
+
+		// GDPR right-to-erasure: anonymize a user and hard-delete their PII, with
+		// the erasure recorded in a tamper-evident deletion journal.
+		staff.POST("/users/:id/gdpr-erase", middleware.RequireRole("ADMIN", "perm:users.delete"), gdprHandler.Erase)
+		staff.GET("/gdpr/journal", middleware.RequireRole("ADMIN", "perm:audit.view"), gdprHandler.Journal)
+
+		// Activity: the tamper-evident log and its verification, the semantic
+		// activity feed, and its OCSF export for SIEMs. Resealing is admin-only.
+		staff.GET("/admin/activity", middleware.RequireRole("ADMIN", "perm:audit.view"), activityHandler.List)
+		staff.GET("/admin/activity/integrity", middleware.RequireRole("ADMIN", "perm:audit.view"), activityHandler.VerifyIntegrity)
+		staff.GET("/user-activity", middleware.RequireRole("ADMIN", "perm:audit.view"), userActivityHandler.List)
+		staff.GET("/user-activity/stats", middleware.RequireRole("ADMIN", "perm:audit.view"), userActivityHandler.Stats)
+		staff.GET("/audit/ocsf", middleware.RequireRole("ADMIN", "perm:audit.view"), ocsfHandler.Export)
+
+		// Roles, the permission catalog, and access reviews over the grants.
+		staff.GET("/permissions", middleware.RequireRole("ADMIN", "perm:roles.view"), roleHandler.Catalog)
+		// Admin only, and rightly: it reports connection counts and the slowest queries, which is a
+		// map of the database to anybody who can read it.
+		staff.GET("/scale", middleware.RequireRole("ADMIN", "perm:system.view"), scaleHandler.Report)
+		staff.GET("/roles", middleware.RequireRole("ADMIN", "perm:roles.view"), roleHandler.List)
+		staff.POST("/roles", middleware.RequireRole("ADMIN", "perm:roles.create"), roleHandler.Create)
+		staff.GET("/roles/:id", middleware.RequireRole("ADMIN", "perm:roles.view"), roleHandler.Get)
+		staff.PUT("/roles/:id", middleware.RequireRole("ADMIN", "perm:roles.edit"), roleHandler.Update)
+		staff.DELETE("/roles/:id", middleware.RequireRole("ADMIN", "perm:roles.delete"), roleHandler.Delete)
+		staff.GET("/access-reviews", middleware.RequireRole("ADMIN", "perm:roles.view"), accessReviewHandler.List)
+		staff.POST("/access-reviews", middleware.RequireRole("ADMIN", "perm:roles.edit"), accessReviewHandler.Open)
+		staff.GET("/access-reviews/:id", middleware.RequireRole("ADMIN", "perm:roles.view"), accessReviewHandler.Get)
+		staff.POST("/access-reviews/:id/items/:itemId/decision", middleware.RequireRole("ADMIN", "perm:roles.edit"), accessReviewHandler.Decide)
+		staff.POST("/access-reviews/:id/complete", middleware.RequireRole("ADMIN", "perm:roles.edit"), accessReviewHandler.Complete)
+
+		// Operations: jobs and the schedule, and the dashboards over Sentinel,
+		// Pulse, webhooks and feature flags. Changing any of those is admin-only.
+		staff.GET("/admin/jobs/stats", middleware.RequireRole("ADMIN", "perm:jobs.view"), jobsHandler.Stats)
+		staff.GET("/admin/jobs/:status", middleware.RequireRole("ADMIN", "perm:jobs.view"), jobsHandler.ListByStatus)
+		staff.POST("/admin/jobs/:id/retry", middleware.RequireRole("ADMIN", "perm:jobs.edit"), jobsHandler.Retry)
+		staff.DELETE("/admin/jobs/queue/:queue", middleware.RequireRole("ADMIN", "perm:jobs.edit"), jobsHandler.ClearQueue)
+		staff.GET("/admin/sagas", middleware.RequireRole("ADMIN", "perm:jobs.view"), sagaHandler.List)
+		staff.GET("/admin/sagas/definitions", middleware.RequireRole("ADMIN", "perm:jobs.view"), sagaHandler.Definitions)
+		staff.GET("/admin/sagas/:id", middleware.RequireRole("ADMIN", "perm:jobs.view"), sagaHandler.GetByID)
+		staff.POST("/admin/sagas/:id/retry", middleware.RequireRole("ADMIN", "perm:jobs.edit"), sagaHandler.Retry)
+		staff.GET("/admin/routes", middleware.RequireRole("ADMIN", "perm:settings.view"), routeExplorerHandler.List)
+		staff.GET("/admin/cron/tasks", middleware.RequireRole("ADMIN", "perm:jobs.view"), cronHandler.ListTasks)
+		// Mail Preview: the registered email templates, rendered with sample
+		// data by the code that sends them.
+		mailPreview := &handlers.MailPreviewHandler{Mailer: svc.Mailer}
+		staff.GET("/admin/mail/templates", middleware.RequireRole("ADMIN", "perm:system.view"), mailPreview.Templates)
+		staff.GET("/admin/mail/preview/:template", middleware.RequireRole("ADMIN", "perm:system.view"), mailPreview.Preview)
+		staff.GET("/admin/security/summary", middleware.RequireRole("ADMIN", "perm:system.view"), securityHandler.Summary)
+		staff.GET("/admin/security/trends", middleware.RequireRole("ADMIN", "perm:system.view"), securityHandler.Trends)
+		staff.GET("/admin/security/top", middleware.RequireRole("ADMIN", "perm:system.view"), securityHandler.Top)
+		staff.GET("/admin/security/threats", middleware.RequireRole("ADMIN", "perm:system.view"), securityHandler.Threats)
+		// Banning is a write, and one that can take the site off the internet if it is pointed at the
+		// wrong address, so it is ADMIN and nothing weaker.
+		staff.POST("/admin/security/ban", middleware.RequireRole("ADMIN"), securityHandler.Ban)
+		staff.DELETE("/admin/security/ban/:ip", middleware.RequireRole("ADMIN"), securityHandler.Unban)
+		staff.POST("/admin/security/ban-offenders", middleware.RequireRole("ADMIN"), securityHandler.BanOffenders)
+		staff.GET("/admin/observability/summary", middleware.RequireRole("ADMIN", "perm:system.view"), observabilityHandler.Summary)
+
+		// The bin. Reading it is a system view; restoring somebody else's delete, or making one
+		// permanent, is ADMIN: a resource's own delete permission says you may remove a row, not
+		// that you may undo another person's removal.
+		staff.GET("/admin/trash", middleware.RequireRole("ADMIN", "perm:system.view"), trashHandler.Buckets)
+		staff.GET("/admin/trash/:table", middleware.RequireRole("ADMIN", "perm:system.view"), trashHandler.List)
+		staff.POST("/admin/trash/:table/:id/restore", middleware.RequireRole("ADMIN"), trashHandler.Restore)
+		staff.DELETE("/admin/trash/:table/:id", middleware.RequireRole("ADMIN"), trashHandler.Purge)
+		staff.DELETE("/admin/trash/:table", middleware.RequireRole("ADMIN"), trashHandler.Empty)
+
+		// Closed accounts, which are a soft delete the bin cannot show: users are deliberately not in
+		// the sync registry it reads.
+		staff.GET("/admin/deleted-accounts", middleware.RequireRole("ADMIN"), userHandler.DeletedAccounts)
+		staff.POST("/admin/deleted-accounts/:id/restore", middleware.RequireRole("ADMIN"), userHandler.RestoreAccount)
+		staff.DELETE("/admin/deleted-accounts/:id", middleware.RequireRole("ADMIN"), userHandler.PurgeAccount)
+		staff.GET("/admin/webhooks", middleware.RequireRole("ADMIN", "perm:system.view"), webhookHandler.List)
+		staff.GET("/admin/flags", middleware.RequireRole("ADMIN", "perm:system.view"), featureFlagHandler.List)
+		staff.GET("/admin/flags/:id/exposures", middleware.RequireRole("ADMIN", "perm:system.view"), featureFlagHandler.Exposures)
+
+		// Blog management.
+		staff.GET("/admin/blogs", middleware.RequireRole("ADMIN", "perm:blogs.view"), blogHandler.List)
+		staff.GET("/admin/blogs/:id", middleware.RequireRole("ADMIN", "perm:blogs.view"), blogHandler.GetByID)
+		staff.POST("/admin/blogs", middleware.RequireRole("ADMIN", "perm:blogs.create"), blogHandler.Create)
+		staff.PUT("/admin/blogs/:id", middleware.RequireRole("ADMIN", "perm:blogs.edit"), blogHandler.Update)
+		staff.DELETE("/admin/blogs/:id", middleware.RequireRole("ADMIN", "perm:blogs.delete"), blogHandler.Delete)
+
+		// Uploads the scanner refused. Admin-only: the list names files and the clients that sent
+		// them, which is not something to hand to the sender.
+		staff.GET("/admin/threats", middleware.RequireRole("ADMIN"), uploadHandler.Threats)
+		staff.GET("/admin/threats/summary", middleware.RequireRole("ADMIN"), uploadHandler.ThreatSummary)
+
+		// Per-resource dashboard stats and charts. The resource is in the URL, so the permission is
+		// that resource's view, and only registered resources are reachable at all.
+		staff.GET("/admin/dashboard/resource-stats/:resource", middleware.RequirePermissionFor("resource", "view"), resourceStatsHandler.Get)
+		staff.GET("/admin/dashboard/chart/:resource", middleware.RequirePermissionFor("resource", "view"), chartHandler.Get)
+
+		// Full-database backups: a weekly cron writes them, and an operator can take one a day and
+		// download it through a short-lived pre-signed URL.
+		staff.GET("/backups", middleware.RequireRole("ADMIN", "perm:backups.view"), backupHandler.List)
+		staff.POST("/backups/generate", middleware.RequireRole("ADMIN", "perm:backups.create"), backupHandler.Generate)
+		staff.GET("/backups/:id/download", middleware.RequireRole("ADMIN", "perm:backups.view"), backupHandler.Download)
+		staff.GET("/backup-settings", middleware.RequireRole("ADMIN", "perm:backups.view"), backupHandler.GetSettings)
+		staff.PUT("/backup-settings", middleware.RequireRole("ADMIN", "perm:backups.edit"), backupHandler.UpdateSettings)
+	}
+
+	// Admin routes: the ADMIN role and nothing less. Anything that should be grantable to a
+	// custom role belongs in the staff group above, naming its permission.
+	admin := v1.Group("")
+	admin.Use(middleware.APIKeyOrAuth(db, middleware.Auth(db, authService)))
+	// Plugin middleware for the admin group, for the same reasons and in the same order as the
+	// staff one.
+	// grit:middleware:admin
+	admin.Use(middleware.RequireRole("ADMIN"))
+	{
+		admin.POST("/admin/activity/reseal", activityHandler.Reseal)
+		admin.POST("/admin/webhooks/:id/replay", webhookHandler.Replay)
+		admin.POST("/admin/flags", featureFlagHandler.Create)
+		admin.PUT("/admin/flags/:id", featureFlagHandler.Update)
+		admin.DELETE("/admin/flags/:id", featureFlagHandler.Delete)
+
+		// SSO connections. Client secrets are write-only: they go in on create and update and are
+		// never returned, so a compromised admin session cannot read a customer's IdP credentials
+		// back out. A disabled module mounts no routes at all, and the nav hides the screen because
+		// /system/modules reports it off.
+		if cfg.Modules.SSO {
+			admin.GET("/sso/connections", ssoHandler.List)
+			admin.POST("/sso/connections", ssoHandler.Create)
+			admin.PUT("/sso/connections/:id", ssoHandler.Update)
+			admin.DELETE("/sso/connections/:id", ssoHandler.Delete)
+			admin.GET("/sso/connections/:id/test", ssoHandler.Test)
+		}
+
+		// Public form sharing, its field preview, and the log of submissions.
+		admin.GET("/admin/form-shares", formShareHandler.List)
+		admin.POST("/admin/form-shares", formShareHandler.Create)
+		admin.PATCH("/admin/form-shares/:id", formShareHandler.Update)
+		admin.DELETE("/admin/form-shares/:id", formShareHandler.Delete)
+		admin.GET("/admin/form-shares/resources", formShareHandler.Resources)
+		admin.GET("/admin/form-shares/resources/:resource/fields", formShareHandler.FieldsPreview)
+		admin.GET("/admin/form-submissions", formShareHandler.ListSubmissions)
+
+		// Writing settings. Per-setting permissions are checked inside the handler, because which one
+		// applies depends on which setting is being changed and a route can only know one.
+		admin.PUT("/settings", settingsHandler.Update)
+		admin.DELETE("/settings/:key", settingsHandler.Reset)
+
+		// What an agent could be granted, for the screen that hands one a key.
+		// Admin only: it lists every tool in the system, including the ones
+		// this caller could not use and the writes the server has switched off.
+		if mcpServer != nil {
+			admin.GET("/mcp/catalogue", mcpServer.Catalogue)
+		}
+
+		// grit:routes:admin
+	}
+
+	// Public form-sharing endpoints: no auth and no CSRF, with Sentinel rate-limiting each token.
+	// The dispatch service is the security boundary, because it allows only the resources it lists.
+	publicForms := v1.Group("/public/forms")
+	{
+		publicForms.GET("/:token", formShareHandler.PublicGet)
+		publicForms.POST("/:token/submit", formShareHandler.PublicSubmit)
+	}
+
+	// Custom role-restricted routes
+	// grit:routes:custom
+
+	// Every generated resource, each from its own <resource>_routes.go. A resource file registers
+	// itself from an init(), so adding a resource does not edit this file and neither does
+	// removing one.
+	mountResources(&Mount{
+		Engine:    r,
+		DB:        db,
+		Cfg:       cfg,
+		Svc:       svc,
+		Hub:       realtimeHub,
+		Auth:      authService,
+		V1:        v1,
+		Public:    publicAPI,
+		Protected: protected,
+		Admin:     admin,
+		Staff:     staff,
+	})
+
+	mountLegacyAPIAlias(r)
+
+	// POST /api/v1/batch, last, after everything it can reach is mounted. It replays each of its
+	// requests through this same router, so a batch can only do what the caller could have done
+	// one request at a time: the same routes, permissions, row rules and validation.
+	batch := handlers.NewBatchHandler(db, r)
+	protected.POST("/batch", batch.Execute)
+
+	// The first run, when nobody can sign in yet. Safe by the token: minted at start-up, printed
+	// once, good for half an hour, spent the moment it creates an administrator, and refused
+	// outright once the deployment has one. Outside /api/ because it is a page, not an endpoint.
+	// See internal/setup.
+	if setupToken != nil {
+		setupHandler := &handlers.SetupHandler{DB: db, Token: setupToken}
+		r.GET("/setup/:token", setupHandler.Page)
+		r.POST("/setup/:token", setupHandler.Create)
+	}
+
+	return r
+}
+
+// setupToken is this process's first-run link, or nil when the deployment already has an
+// administrator. A package variable because main decides whether a token is needed and Setup
+// builds the router.
+var setupToken *setup.Token
+
+// EnableFirstRunSetup arms the setup route with a token, and returns the link
+// to print. Called from main before Setup.
+func EnableFirstRunSetup(token *setup.Token) { setupToken = token }
+
+// mountLegacyAPIAlias keeps unversioned /api/... paths working by re-dispatching them to
+// /api/<APIVersion>/....
+//
+// It runs as the 404 fallback rather than as middleware, because Gin resolves the route
+// before middleware executes: landing here means no route matched, so the only cost is on
+// requests that were going to 404 anyway. /api/ws is excluded, because a WebSocket upgrade
+// does not survive HandleContext.
+func mountLegacyAPIAlias(r *gin.Engine) {
+	versioned := "/api/" + APIVersion + "/"
+
+	r.NoRoute(func(c *gin.Context) {
+		p := c.Request.URL.Path
+
+		if strings.HasPrefix(p, "/api/") &&
+			!strings.HasPrefix(p, versioned) &&
+			p != "/api/ws" {
+			c.Request.URL.Path = "/api/" + APIVersion + strings.TrimPrefix(p, "/api")
+			// Tell the caller they're on a deprecated path. Harmless to
+			// ignore, but it shows up in their logs before v2 forces the issue.
+			c.Header("Deprecation", "true")
+			c.Header("Link", "</api/"+APIVersion+">; rel=\"successor-version\"")
+			// Clear the 404 gin set on the way into NoRoute. HandleContext does not reset the writer, so a
+			// handler that streams bytes without calling WriteHeader would flush that status instead of
+			// its own. Writing nothing only resets the pending status.
+			c.Status(http.StatusOK)
+			r.HandleContext(c)
+			return
+		}
+
+		respond.Fail(c, respond.CodeNotFound, "no route matches "+c.Request.Method+" "+p)
+	})
+}

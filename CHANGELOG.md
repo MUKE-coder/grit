@@ -23,6 +23,39 @@ Also worth knowing:
 ---
 
 
+## v3.632.0 - December 16, 2026
+
+### An upgrade that breaks the build now says so in its exit code
+
+Two reports from the same contributor, filed hours apart, and the second one is why the first mattered so little. `grit upgrade` printed "The API does not compile after this upgrade", named the error, and then exited 0. So `grit upgrade && grit migrate` carried on into a project that does not build, a bot running the upgrade went green, and this repo's own CI guard, written as `grit upgrade --force ... || exit 1`, could never fire. It returns an error now, with no message of its own, because the report above it has already said everything.
+
+Only a real build failure exits 1. A check that could not be run at all stays at 0, which v3.419.0 decided deliberately: no Go toolchain, no API directory, a failing `go mod tidy` or a timeout are not the project's fault, and failing the command for one of them would punish an upgrade that went perfectly well.
+
+### Every project older than v3.607.0 was upgraded into a broken build
+
+And this is what the exit code was hiding. The repair that starts the AI usage recorder added `aiusage.Init(db)` after `settings.Init(db)`, which every project has, and then anchored the import it needs on the assistant package, which only a project from v3.607.0 on has. When the anchor was missing the call stayed and the import never arrived, so the project upgraded cleanly into `undefined: aiusage` with a warning telling the reader to hand-edit a file they had never touched.
+
+The import is written first now, and the call only once it is in place. The anchor is the settings import, which cannot be absent for the reason an anchor is picked at all: `settings.Init(db)` is the line the pass has already matched, and a file that calls it imports it. A repair that cannot finish changes nothing, because nothing else in the upgrade ever adds that import and the call on its own is not recoverable.
+
+Verified end to end rather than by fixture: a project scaffolded by a v3.606.0 binary, upgraded by this one, compiles. The test fixture is that project's real `routes.go`, because the bug was in what an old project actually looks like and a fixture invented today looks like today. There was no test for this repair at all.
+
+### The theme contrast fix had made dark mode worse
+
+v3.630.0 gave the accent a second value for its text role, measured against a white page, and `.dark` replaces every surface token and no accent token. So a text accent darkened for white landed on near-black. Measured across the 89 sites that release had already converted: amber went from 9.20:1 to 2.79:1, coral 4.20 to 2.46, emerald 3.60 to 2.57, atlas 3.82 to 2.95, sky 3.33 to 2.61, aurola 3.22 to 2.52. Six themes of ten, and the worst of them had been passing comfortably.
+
+Nine themes now declare a dark text accent of their own, each measured against the dark page, the dark card and a 10% accent wash over that card. The regression was never a wrong value anywhere: it was an absent one, so the guard resolves the token the way the cascade does, through the theme's dark block, then the shared dark block, then the light block, and measures whatever comes out.
+
+### A sweep that could not tell three jobs apart
+
+The 247 remaining bare `text-accent` sites were not swept, and the reason is the useful part. The same utility paints a decorative icon, the tick inside a checkbox, and real text, and those have three different contrast rules: none, 3:1, and 4.5:1. Two classifiers were written and both put a `<Sparkles>` icon and a checkbox under "text" while filing a `<Link>` under "icon". Fourteen sites were converted instead, each read by hand: the ones whose own class list names the accent wash underneath them, which is the shape the report was filed against.
+
+The guard for those was passing in v3.630.0 with all fourteen in front of it, through both of the ordinary holes. It globbed `internal/scaffold/*.go`, so it never read the `.tmpl` files or `internal/plugin`, where six of them were. And its pattern could not cross a quote, which is how the commonest spelling of the pair is written: `{`{ bg: "bg-accent/10", text: "text-accent" }`}`. It walks both trees now and reads 50 or more templates or fails saying so.
+
+### Also
+
+`go test ./...` runs with `-timeout 20m` in CI and in both documents that tell a contributor how to run it. `internal/scaffold` scaffolds whole projects in its tests and has measured between 437 and 722 seconds on one machine depending on load, against Go's 600-second default, so the margin between green and a timeout that has nothing to do with correctness was a faster runner. The panic also names whichever test was running when the clock ran out rather than the slow one, which costs a reader twenty minutes on the wrong hypothesis.
+
+
 ## v3.631.0 - December 16, 2026
 
 ### A cap given back after the call instead of in a defer

@@ -833,7 +833,7 @@ function GDPRScreen() {
       <section className="mb-6 overflow-hidden rounded-2xl border border-border bg-bg-elevated">
         <header className="flex items-center gap-3 border-b border-border px-5 py-4">
           <span
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-text"
             aria-hidden="true"
           >
             <Shield className="h-4 w-4" />

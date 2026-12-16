@@ -118,7 +118,7 @@ export function TeamCard() {
             <li key={member.user_id} className="flex items-center gap-3">
               <span
                 aria-hidden="true"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent/10 text-xs font-semibold text-accent"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent/10 text-xs font-semibold text-accent-text"
               >
                 {initials(member)}
               </span>
