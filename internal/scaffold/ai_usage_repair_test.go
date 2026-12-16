@@ -148,3 +148,48 @@ func TestTheAIUsageImportIsAnchoredOnSettings(t *testing.T) {
 			"An anchor only newer projects have is grit#334.", call)
 	}
 }
+
+// The project that has already been broken, which is every project that
+// reported grit#334: it ran the old upgrade, so it has the call and no
+// import.
+//
+// v3.632.0 fixed the bug and did not fix them. It returned early on the call
+// alone, so the repair looked at a file holding `aiusage.Init(db)` with
+// nothing to resolve it and declared the work done. Caught in byabasaija's
+// PR #336, which was open before v3.632.0 shipped, and this test is theirs in
+// substance.
+func TestTheAIUsageRepairFinishesAHalfDoneRepair(t *testing.T) {
+	src := preAssistantRoutes(t)
+	// Exactly what the old repair produced: the call, no import.
+	broken := strings.Replace(src, aiUsageInitAnchor, aiUsageInitAnchor+aiUsageInitCall, 1)
+	if broken == src {
+		t.Fatal("the fixture did not take the call, so this test is checking nothing")
+	}
+	if strings.Contains(broken, "/internal/aiusage\"") {
+		t.Fatal("the fixture already has the import, so it is not the broken state")
+	}
+
+	out, fixed, warnings := repairAIUsageInitSource(broken)
+
+	if len(warnings) != 0 {
+		t.Fatalf("a repairable project produced warnings: %v", warnings)
+	}
+	if !strings.Contains(out, "/internal/aiusage\"") {
+		t.Error("the import was not added, so the project still does not compile")
+	}
+	if n := strings.Count(out, "aiusage.Init(db)"); n != 1 {
+		t.Errorf("the call appears %d times, want 1: the repair added a second one", n)
+	}
+	if len(fixed) == 0 {
+		t.Error("the repair said nothing, so a reader cannot tell it was broken and is now fixed")
+	}
+	if _, err := parser.ParseFile(token.NewFileSet(), "routes.go", out, parser.AllErrors); err != nil {
+		t.Fatalf("the repaired routes.go does not parse: %v", err)
+	}
+
+	// And it settles: a third upgrade changes nothing.
+	again, fixed, warnings := repairAIUsageInitSource(out)
+	if again != out || len(fixed) != 0 || len(warnings) != 0 {
+		t.Errorf("running it again changed the file: fixed=%v warnings=%v", fixed, warnings)
+	}
+}

@@ -173,9 +173,36 @@ func addImportBeside(src, marker, want string) (string, bool) {
 }
 
 func repairAIUsageInitSource(src string) (string, []string, []string) {
-	if strings.Contains(src, "aiusage.Init(db)") {
+	hasCall := strings.Contains(src, "aiusage.Init(db)")
+	hasImport := strings.Contains(src, "/internal/aiusage\"")
+	if hasCall && hasImport {
 		return src, nil, nil
 	}
+
+	// The call without the import is the wreckage the old repair left behind,
+	// and every project that reported grit#334 is in exactly that state: it
+	// ran the broken upgrade, so it has the call already.
+	//
+	// v3.632.0 fixed the bug and did not repair them, because it returned
+	// early on the call alone. That is the half that matters to anybody who
+	// has already upgraded, and it was missed here and caught in
+	// byabasaija's PR #336, which had been open for hours when v3.632.0 went
+	// out. Finishing a half-done repair is the point of a repair pass.
+	if hasCall {
+		out, ok := addImportBeside(src, "/internal/settings\"", "/internal/aiusage\"")
+		if !ok {
+			return src, nil, []string{
+				"routes.go calls aiusage.Init(db) and imports neither aiusage nor settings, " +
+					"so it cannot compile and this pass cannot repair it: add the " +
+					"internal/aiusage import by hand",
+			}
+		}
+		return out, []string{
+			"the internal/aiusage import an older upgrade left out, so a project broken " +
+				"by grit#334 compiles again without being edited by hand",
+		}, nil
+	}
+
 	if strings.Count(src, aiUsageInitAnchor) != 1 {
 		return src, nil, []string{
 			"routes.go has no settings.Init(db) to anchor on, so the usage recorder " +

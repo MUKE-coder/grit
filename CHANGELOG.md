@@ -23,6 +23,19 @@ Also worth knowing:
 ---
 
 
+## v3.632.1 - December 16, 2026
+
+### The fix that did not reach the projects it was filed about
+
+v3.632.0 stopped the AI usage repair from breaking a project, and did nothing for a project it had already broken. Those are not the same set, and the second one is everybody who reported it: a project only notices this bug by running the broken upgrade, which leaves it holding `aiusage.Init(db)` with no import to resolve it. The repair returned early on the call alone, looked at that file, and declared the work done.
+
+It returns early only when the call and the import are both there now. With the call and no import, it adds the import and says which bug it is finishing, because finishing a half-done repair is what a repair pass is for.
+
+Credit where it is due: this was caught in **byabasaija's PR #336**, which had been open for several hours when v3.632.0 shipped. The release went out without anybody checking whether the two issues it closed already had pull requests against them, and they both did. Their patch carries a test for exactly this case, and the test added here is theirs in substance.
+
+Verified on a project that is genuinely in that state: created by a v3.606.0 binary, upgraded by v3.631.0 until `go build ./...` answered `undefined: aiusage`, then upgraded by this one. The import lands, the call is still there exactly once, the API compiles, and a third upgrade changes nothing.
+
+
 ## v3.632.0 - December 16, 2026
 
 ### An upgrade that breaks the build now says so in its exit code
