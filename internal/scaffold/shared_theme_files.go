@@ -226,10 +226,21 @@ export interface ThemeColors {
   border: string;
   /** Muted/secondary text. */
   muted: string;
-  /** Brand primary action color (CTAs, links, focus rings). */
+  /**
+   * Brand primary as a FILL: the sign-in button, the focus ring. Judged
+   * against primaryFg, the label printed on it.
+   */
   primary: string;
   /** Foreground color that pairs with primary backgrounds. */
   primaryFg: string;
+  /**
+   * Brand primary as TEXT: the "Forgot password?" link, the switch to
+   * sign-up. Judged against bg and card, the surfaces under it, which for a
+   * mid-tone hue wants the opposite of what the fill wants. Optional: a theme
+   * whose primary already reads as text declares nothing and the shells fall
+   * back to primary.
+   */
+  primaryText?: string;
   /** Brand accent for highlights, chips, badges. */
   accent: string;
   /** Hero panel background on split-screen auth layouts. */
@@ -267,6 +278,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       muted: "#6e747d",
       primary: "#5b47e0",
       primaryFg: "#ffffff",
+      primaryText: "#4a37c9",
       accent: "#a99bff",
       // The hero panel is the dark half of the theme, not a tint of the
       // accent: the whole point of the split is the contrast between them.
@@ -291,6 +303,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       muted: "#64748b",
       primary: "#2563eb",
       primaryFg: "#ffffff",
+      primaryText: "#1d4ed8",
       accent: "#4f46e5",
       heroBg: "#4f46e5",
       heroFg: "#ffffff",
@@ -364,6 +377,8 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       muted: "#717171",
       primary: "#e11d48",
       primaryFg: "#ffffff",
+      // 4.38:1 on this theme's own #f7f7f7 page as text.
+      primaryText: "#9f1239",
       accent: "#f43f5e",
       heroBg: "#fff1f2",
       heroFg: "#222222",
@@ -388,6 +403,8 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       muted: "#565959",
       primary: "#f59e0b",
       primaryFg: "#0f1111",
+      // 2.15:1 on white as text. A mid yellow is a fill and nothing else.
+      primaryText: "#92400e",
       accent: "#b45309",
       heroBg: "#fffbeb",
       heroFg: "#0f1111",
@@ -410,8 +427,9 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       card: "#f8fafc",
       border: "#dbe3ec",
       muted: "#5b6b7f",
-      primary: "#0284c7",
+      primary: "#0369a1",
       primaryFg: "#ffffff",
+      primaryText: "#075985",
       accent: "#0ea5e9",
       heroBg: "#e0f2fe",
       heroFg: "#0b1521",
@@ -458,8 +476,9 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       card: "#ffffff",
       border: "#e5e7eb",
       muted: "#6b7280",
-      primary: "#059669",
+      primary: "#047857",
       primaryFg: "#ffffff",
+      primaryText: "#065f46",
       accent: "#10b981",
       heroBg: "#ecfdf5",
       heroFg: "#064e3b",

@@ -394,7 +394,7 @@ function ResourceDetailView({ resource, id }: ResourceDetailPageProps) {
   if (!record) {
     return (
       <div className="p-8">
-        <Link href={"/resources/" + resource.slug} className="text-sm text-accent hover:underline">
+        <Link href={"/resources/" + resource.slug} className="text-sm text-accent-text hover:underline">
           ← Back to {resource.label?.plural ?? resource.name}
         </Link>
         <p className="mt-4 text-sm text-text-muted">This record could not be found.</p>

@@ -231,7 +231,7 @@ export function SavedViews({ resource }: { resource: string }) {
       <div className="flex items-center gap-2 border-b border-border px-4 py-2">
         <button
           onClick={() => setNaming(true)}
-          className="text-xs font-medium text-accent hover:underline"
+          className="text-xs font-medium text-accent-text hover:underline"
         >
           + Save current view
         </button>
@@ -272,7 +272,7 @@ export function SavedViews({ resource }: { resource: string }) {
             placeholder="View name…"
             className="w-32 rounded-lg border border-border bg-bg-tertiary px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
           />
-          <button onClick={save} disabled={create.isPending} className="text-xs font-medium text-accent hover:underline disabled:opacity-50">
+          <button onClick={save} disabled={create.isPending} className="text-xs font-medium text-accent-text hover:underline disabled:opacity-50">
             Save
           </button>
           <button onClick={() => setNaming(false)} className="text-xs text-text-muted hover:text-foreground">
@@ -280,7 +280,7 @@ export function SavedViews({ resource }: { resource: string }) {
           </button>
         </span>
       ) : (
-        <button onClick={() => setNaming(true)} className="text-xs font-medium text-accent hover:underline">
+        <button onClick={() => setNaming(true)} className="text-xs font-medium text-accent-text hover:underline">
           + Save current view
         </button>
       )}

@@ -349,7 +349,7 @@ function LoginPage() {
         <Link to="/forgot-password" className="text-text-secondary hover:text-foreground">
           Forgot password?
         </Link>
-        <Link to="/register" className="text-accent hover:text-accent-hover">
+        <Link to="/register" className="text-accent-text hover:text-accent-text-hover">
           Create an account
         </Link>
       </div>
@@ -450,7 +450,7 @@ function RegisterPage() {
 
       <p className="text-center text-sm text-text-secondary">
         Already have an account?{' '}
-        <Link to="/login" className="text-accent hover:text-accent-hover">
+        <Link to="/login" className="text-accent-text hover:text-accent-text-hover">
           Sign in
         </Link>
       </p>
@@ -570,7 +570,7 @@ function ResetPasswordPage() {
           This page needs the token from the email we sent. Open the link again, or ask
           for a new one.
         </p>
-        <Link to="/forgot-password" className="text-sm text-accent hover:text-accent-hover">
+        <Link to="/forgot-password" className="text-sm text-accent-text hover:text-accent-text-hover">
           Send another link
         </Link>
       </div>

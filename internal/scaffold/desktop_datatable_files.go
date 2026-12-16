@@ -742,7 +742,7 @@ function Cell({ value, format }: { value: unknown; format?: ColumnFormat }) {
       return <span className="inline-flex rounded-full bg-accent/10 px-2 py-0.5 text-[12px] font-medium text-accent-text">{String(value)}</span>;
     case "email":
     case "link":
-      return <a href={format === "email" ? "mailto:" + value : String(value)} className="text-accent hover:underline">{String(value)}</a>;
+      return <a href={format === "email" ? "mailto:" + value : String(value)} className="text-accent-text hover:underline">{String(value)}</a>;
     case "image": {
       const url = imageUrl(value);
       const extra = Array.isArray(value) && value.length > 1 ? " +" + (value.length - 1) : "";

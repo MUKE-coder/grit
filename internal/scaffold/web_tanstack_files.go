@@ -564,7 +564,7 @@ function BlogDetailPage() {
     return (
       <div className="max-w-3xl mx-auto py-16 px-6 text-center">
         <h1 className="text-2xl font-bold mb-4">Post not found</h1>
-        <Link to="/blog" className="text-accent hover:underline">Back to blog</Link>
+        <Link to="/blog" className="text-accent-text hover:underline">Back to blog</Link>
       </div>
     )
   }

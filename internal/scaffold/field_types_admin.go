@@ -887,7 +887,7 @@ export default function PhoneCell({ value }: { value: string }) {
     <a
       href={safeHref("tel:" + (parsed ? parsed.number : value))}
       title={parsed?.country ? countryName(parsed.country) : undefined}
-      className="font-mono text-sm tabular-nums text-accent hover:underline"
+      className="font-mono text-sm tabular-nums text-accent-text hover:underline"
     >
       {shown}
     </a>

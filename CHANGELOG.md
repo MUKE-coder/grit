@@ -23,6 +23,33 @@ Also worth knowing:
 ---
 
 
+## v3.634.0 - December 17, 2026
+
+### The accent as a link colour, settled by axe rather than by argument
+
+v3.631.0 gave the accent a second value for its text role and converted the 89 sites whose own class list named the accent wash underneath them. It left 247 bare `text-accent` sites alone, and said why: that class does three different jobs with three different rules, and the two classifiers written at the time each filed a decorative icon under &ldquo;text&rdquo; and a link under &ldquo;icon&rdquo;.
+
+What settled it was not a better classifier. It was an **axe run over all 39 routes of a real generated admin** at `THEME=amber`, the worst theme as text at 2.15:1. Every accent node that actually failed carried one of two classes: `hover:underline`, because an underline on hover is the link affordance and nothing but text is underlined, or `hover:text-accent-hover`, a text colour changing to another text colour. Both are decidable by reading one line, and all 65 sites in the templates that carry either are text. Five more were read by hand: a tab label, a cron expression, a card's &ldquo;Open&rdquo;, a grant inside a sentence, and the desktop twin of the tab.
+
+Measured on the real screens before the change: 1.89:1 on a cron expression, 2.14:1 on the dashboard's &ldquo;View all&rdquo;, on &ldquo;Back to Blogs&rdquo;, on the GDPR link, on the jobs tab and on the system card. After it, those nine routes report **zero** colour contrast violations.
+
+### A hover is the same question, asked again
+
+Converting the resting colour reads as done, and it is not. A fill's hover goes towards the page so the button lifts under the cursor, and that value as the hover of a text link is amber's `#d97706` at 3.19:1 on white: a link that passes at rest and fails while somebody is pointing at it. So there is a fifth accent token, `--accent-text-hover`, falling back to `--accent-hover` so every theme keeps the hover it has.
+
+That found a defect nobody had reported. In dark mode a hover goes **darker**, which is the wrong direction on a near-black canvas, and six themes declared a dark `--accent-text` and no dark `--accent-hover`, so a link there hovered to the light block's fill hover: sky dropped to 2.61:1, emerald to 2.57, mono to 1.31. Each of the seven values now declared is one step lighter than that theme's own dark text accent.
+
+### The auth pages carry a second copy of the accent table
+
+The sign-in screens are styled from `packages/shared/themes.ts`, not from the CSS palette: they publish its `primary` and `primaryFg` as `--auth-primary` and `--auth-primary-fg`. v3.631.0 darkened two accents in the palette and left that table alone, so **white on sky's sign-in button measured 4.10:1 and on emerald's 3.77:1**, which are the exact two numbers v3.631.0's own commit message gives as the fill failures it had fixed. Seven of the nine themes already matched the palette. The two that did not were exactly the two that failed, which is what a stale copy looks like.
+
+Both are in step now, and the table has a `primaryText` of its own, which is the palette's `--accent-text` for the same theme. A test reads both sources and fails if they ever disagree, because neither file can answer that question alone.
+
+Four guards, each mutation checked: the link sweep over both trees including the `.tmpl` files, the hover token measured in light and in dark against every surface and every wash, the auth table against the palette, and the arithmetic on the auth table so a value that agrees with a wrong palette still fails.
+
+The same axe pass found two things this release does not fix, both filed with their measurements. The four status roles have the same fill-or-text collision and no text token at all, and 31 of 40 theme and role pairs are under AA. And seven pieces of text are dimmed below AA by an `opacity` utility rather than by a token.
+
+
 ## v3.633.0 - December 16, 2026
 
 ### A provider's 429, honoured instead of forwarded

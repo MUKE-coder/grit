@@ -931,7 +931,7 @@ function FileRefCell({ value }: { value: FileRefLike | null }) {
 ` + fileRefHrefNew + `      target="_blank"
       rel="noopener noreferrer"
       title={value.name}
-      className="inline-flex items-center gap-1.5 text-sm text-accent hover:underline"
+      className="inline-flex items-center gap-1.5 text-sm text-accent-text hover:underline"
     >
       <ExternalLink className="h-3.5 w-3.5" />
       <span className="truncate max-w-[140px]">{value.name}</span>
@@ -986,7 +986,7 @@ function FileRefsCell({ value }: { value: FileRefLike[] }) {
 
 ` + linkCellNew + `      target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-sm text-accent hover:underline"
+      className="inline-flex items-center gap-1 text-sm text-accent-text hover:underline"
     >
       {hostname}
       <ExternalLink className="h-3 w-3" />
@@ -998,7 +998,7 @@ function EmailCell({ value }: { value: string }) {
   return (
     <a
       href={` + "`" + `mailto:${value}` + "`" + `}
-      className="text-sm text-accent hover:underline"
+      className="text-sm text-accent-text hover:underline"
     >
       {value}
     </a>
@@ -1648,7 +1648,7 @@ function DomainCell({ value }: { value: string }) {
       href={safeHref("https://" + value)}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-sm text-accent hover:underline"
+      className="inline-flex items-center gap-1 text-sm text-accent-text hover:underline"
     >
       {value}
       <ExternalLink className="h-3 w-3" />

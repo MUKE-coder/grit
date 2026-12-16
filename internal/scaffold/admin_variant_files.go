@@ -871,7 +871,7 @@ function OptionPicker({
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
           <span>
             The option library is empty. Add Colour or Size in{" "}
-            <Link href="/resources/options" className="text-accent hover:underline">
+            <Link href="/resources/options" className="text-accent-text hover:underline">
               Options
             </Link>{" "}
             first — they are shared by every product, which is what keeps one spelling of each.

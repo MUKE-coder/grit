@@ -406,7 +406,7 @@ export function HubTile({
       </div>
       <p className="mt-3 text-[15px] font-semibold text-foreground">{title}</p>
       <p className="mt-1 flex-1 text-[13px] text-text-secondary">{description}</p>
-      <span className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-accent">
+      <span className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-accent-text">
         Open
         <ArrowRight className="h-3.5 w-3.5 transition-grit group-hover:translate-x-0.5" />
       </span>

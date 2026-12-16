@@ -228,7 +228,7 @@ function LoginForm() {
             <a
               href="/forgot-password"
               className="rounded text-sm underline-offset-4 hover:underline"
-              style={{ color: "var(--auth-primary)" }}
+              style={{ color: "var(--auth-primary-text)" }}
             >
               Forgot your password?
             </a>
@@ -633,7 +633,7 @@ export default function ForgotPasswordPage() {
             <button
               type="button"
               onClick={() => setSubmitted(false)}
-              className="rounded font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+              className="rounded font-medium text-accent-text underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
             >
               Try a different one
             </button>

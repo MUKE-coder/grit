@@ -1642,7 +1642,7 @@ function LoginPage() {
             <button
               type="button"
               onClick={() => { setUseBackup(!useBackup); setCode(""); }}
-              className="text-accent hover:underline"
+              className="text-accent-text hover:underline"
             >
               {useBackup ? "Use your authenticator app" : "Use a backup code"}
             </button>
@@ -4156,7 +4156,7 @@ function SyncPage() {
               className={
                 "px-3 py-2 text-[13px] font-medium border-b-2 -mb-px transition-colors " +
                 (tab === t.key
-                  ? "border-accent text-accent"
+                  ? "border-accent text-accent-text"
                   : "border-transparent text-foreground-secondary hover:text-foreground")
               }
             >

@@ -313,7 +313,7 @@ export default function DashboardPage() {
                 {!step.done && step.href ? (
                   <Link
                     href={step.href}
-                    className="inline-flex shrink-0 items-center gap-1 rounded text-sm font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    className="inline-flex shrink-0 items-center gap-1 rounded text-sm font-medium text-accent-text underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                   >
                     Open <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>

@@ -132,6 +132,8 @@ func themePaletteCSS() string {
   /* 4.70:1 on white is a pass, but 4.38 on --bg-secondary and 4.00 on an
      accent wash are not, and a nav item sits on both. */
   --accent-text: #9f1239;
+  /* #be123c, the fill's hover, is 3.54:1 on a 10% accent wash. */
+  --accent-text-hover: #881337;
   --accent-hover: #be123c;
   --accent-fg: #ffffff;
   --success: #059669;
@@ -156,6 +158,9 @@ func themePaletteCSS() string {
   /* 2.15:1 as text on white. A mid yellow cannot be a text colour at any
      weight, so the text role gets a brown of the same hue family. */
   --accent-text: #92400e;
+  /* 9.07:1 on white, against #d97706's 3.19. The fill's hover goes lighter
+     towards the page and the text's hover has to go the other way. */
+  --accent-text-hover: #78350f;
   --accent-hover: #d97706;
   --accent-fg: #0f1111;
   --success: #047857;
@@ -258,6 +263,9 @@ func themePaletteCSS() string {
      the two roles cannot share one value: sky needed darkening for the same
      reason midnight needs lightening. */
   --accent-text: #9c8ef5;
+  /* The only palette block whose surfaces are already dark, so its hover
+     goes lighter rather than darker: #7c6cf7 is 3.59:1 on a wash over a card. */
+  --accent-text-hover: #b7acf9;
   --accent-hover: #7c6cf7;
   --accent-fg: #ffffff;
   --success: #00b894;
@@ -462,6 +470,12 @@ const themeTokenMap = `  --color-background: var(--bg-primary);
      already reads as text declares nothing, and a project with a hand-written
      theme keeps working after an upgrade (grit#330). */
   --color-accent-text: var(--accent-text, var(--accent));
+  /* And the same question for the hover. A text link that darkens on hover
+     is darkening a value already chosen to read on the surface, and the
+     fill's hover is not that value: amber's #d97706 measures 3.19:1 as text
+     on white. Falls back to --accent-hover, so every theme keeps the hover
+     it already has and only a theme that needs one declares it. */
+  --color-accent-text-hover: var(--accent-text-hover, var(--accent-hover));
   --color-success: var(--success);
   --color-danger: var(--danger);
   --color-warning: var(--warning);

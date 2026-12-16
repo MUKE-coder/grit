@@ -424,7 +424,7 @@ function BlogList() {
                       {blog.excerpt}
                     </p>
                   )}
-                  <span className="mt-4 inline-block text-xs font-medium text-accent group-hover:text-accent-hover transition-colors">
+                  <span className="mt-4 inline-block text-xs font-medium text-accent-text group-hover:text-accent-text-hover transition-colors">
                     Read more &rarr;
                   </span>
                 </div>
@@ -577,7 +577,7 @@ export default async function BlogListPage({
                       {blog.excerpt}
                     </p>
                   )}
-                  <span className="mt-4 inline-block text-xs font-medium text-accent group-hover:text-accent-hover transition-colors">
+                  <span className="mt-4 inline-block text-xs font-medium text-accent-text group-hover:text-accent-text-hover transition-colors">
                     Read more &rarr;
                   </span>
                 </div>
@@ -863,7 +863,7 @@ export default async function BlogDetailPage({ params }: Props) {
       <div className="mt-16 pt-8 border-t border-border/50">
         <Link
           href="/blog"
-          className="inline-flex items-center gap-1.5 text-sm text-accent hover:text-accent-hover transition-colors font-medium"
+          className="inline-flex items-center gap-1.5 text-sm text-accent-text hover:text-accent-text-hover transition-colors font-medium"
         >
           <ArrowLeft className="h-4 w-4" />
           All posts

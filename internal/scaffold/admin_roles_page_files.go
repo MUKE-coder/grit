@@ -547,7 +547,7 @@ function RoleEditor({
 
 				{superGrant ? (
 					<p className="px-4 py-6 text-sm text-text-secondary">
-						This role holds the <code className="font-mono text-accent">*</code> grant:
+						This role holds the <code className="font-mono text-accent-text">*</code> grant:
 						every permission there is, including any added by a future release. Untick the
 						box above to choose permissions one by one, starting from everything this role
 						holds today.

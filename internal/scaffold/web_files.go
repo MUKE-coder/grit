@@ -1905,7 +1905,7 @@ export default function LoginPage() {
           </div>
 
           <div className="flex items-center justify-end">
-            <Link href="/forgot-password" className="text-sm text-accent hover:text-accent-hover transition-colors">
+            <Link href="/forgot-password" className="text-sm text-accent-text hover:text-accent-text-hover transition-colors">
               Forgot password?
             </Link>
           </div>
@@ -1957,7 +1957,7 @@ export default function LoginPage() {
 
         <p className="text-center text-sm text-text-secondary">
           Don&apos;t have an account?{" "}
-          <Link href="/register" className="text-accent hover:text-accent-hover font-medium transition-colors">
+          <Link href="/register" className="text-accent-text hover:text-accent-text-hover font-medium transition-colors">
             Create one
           </Link>
         </p>
@@ -2177,7 +2177,7 @@ export default function RegisterPage() {
 
         <p className="text-center text-sm text-text-secondary">
           Already have an account?{" "}
-          <Link href="/login" className="text-accent hover:text-accent-hover font-medium transition-colors">
+          <Link href="/login" className="text-accent-text hover:text-accent-text-hover font-medium transition-colors">
             Sign in
           </Link>
         </p>
@@ -2271,7 +2271,7 @@ export default function ForgotPasswordPage() {
 
         <p className="text-center text-sm text-text-secondary">
           Remember your password?{" "}
-          <Link href="/login" className="text-accent hover:text-accent-hover font-medium transition-colors">
+          <Link href="/login" className="text-accent-text hover:text-accent-text-hover font-medium transition-colors">
             Sign in
           </Link>
         </p>

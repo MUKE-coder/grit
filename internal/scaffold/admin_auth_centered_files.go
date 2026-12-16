@@ -105,7 +105,7 @@ export default function LoginPage() {
                 </label>
                 <Link
                   href="/forgot-password"
-                  className="text-[12px] font-medium text-accent hover:underline"
+                  className="text-[12px] font-medium text-accent-text hover:underline"
                 >
                   Forgot password?
                 </Link>
@@ -183,7 +183,7 @@ export default function LoginPage() {
           {/* Footer link */}
           <p className="mt-7 text-center text-[13px] text-text-secondary">
             Don&apos;t have an account?{" "}
-            <Link href="/sign-up" className="font-medium text-accent hover:underline">
+            <Link href="/sign-up" className="font-medium text-accent-text hover:underline">
               Sign up
             </Link>
           </p>
@@ -408,7 +408,7 @@ export default function SignUpPage() {
 
           <p className="mt-7 text-center text-[13px] text-text-secondary">
             Already have an account?{" "}
-            <Link href="/login" className="font-medium text-accent hover:underline">
+            <Link href="/login" className="font-medium text-accent-text hover:underline">
               Sign in
             </Link>
           </p>
@@ -513,7 +513,7 @@ export default function ForgotPasswordPage() {
                 Didn&apos;t get an email?{" "}
                 <button
                   onClick={() => setSent(false)}
-                  className="font-medium text-accent hover:underline"
+                  className="font-medium text-accent-text hover:underline"
                 >
                   Try again
                 </button>
@@ -566,7 +566,7 @@ export default function ForgotPasswordPage() {
 
               <p className="mt-7 text-center text-[13px] text-text-secondary">
                 Remembered it?{" "}
-                <Link href="/login" className="font-medium text-accent hover:underline">
+                <Link href="/login" className="font-medium text-accent-text hover:underline">
                   Back to sign in
                 </Link>
               </p>

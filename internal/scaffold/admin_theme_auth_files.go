@@ -401,6 +401,7 @@ export function PulseAuthShell({ theme, mode, title, subtitle, children, errorMe
         ["--auth-muted" as string]: t.muted,
         ["--auth-primary" as string]: t.primary,
         ["--auth-primary-fg" as string]: t.primaryFg,
+        ["--auth-primary-text" as string]: t.primaryText ?? t.primary,
         ["--auth-accent" as string]: t.accent,
         ["--auth-radius" as string]: theme.radius,
       } as React.CSSProperties}

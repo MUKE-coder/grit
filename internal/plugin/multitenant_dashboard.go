@@ -91,7 +91,7 @@ export function TeamCard() {
       action={
         <Link
           href="/organization"
-          className="-mr-2 rounded-lg px-2 py-1.5 text-sm font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="-mr-2 rounded-lg px-2 py-1.5 text-sm font-medium text-accent-text underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
         >
           Invite someone
         </Link>
@@ -141,7 +141,7 @@ export function TeamCard() {
           and {members.length - 5} more.{" "}
           <Link
             href="/organization"
-            className="rounded font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            className="rounded font-medium text-accent-text underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           >
             See everybody
           </Link>

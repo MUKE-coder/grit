@@ -352,7 +352,7 @@ export function NotificationBell() {
                 type="button"
                 onClick={() => markAllRead.mutate()}
                 disabled={markAllRead.isPending}
-                className="text-xs font-medium text-accent hover:text-accent-hover disabled:opacity-50"
+                className="text-xs font-medium text-accent-text hover:text-accent-text-hover disabled:opacity-50"
               >
                 Mark all read
               </button>
@@ -415,7 +415,7 @@ export function NotificationBell() {
             <Link
               href="/system/notifications"
               onClick={() => setOpen(false)}
-              className="inline-flex min-h-[24px] items-center text-xs font-medium text-accent hover:text-accent-hover"
+              className="inline-flex min-h-[24px] items-center text-xs font-medium text-accent-text hover:text-accent-text-hover"
             >
               View all notifications
             </Link>
@@ -1510,6 +1510,13 @@ func adminDarkModeCSSAddon() string {
   --accent-fg: #0a0a0f;
 }
 
+/* And the hover for that text, where it is not already readable. A fill's
+ * hover goes towards the page so the button lifts under the cursor, which on a
+ * dark canvas means DARKER, and that is the wrong direction for text sitting
+ * on it. Six themes declared a dark --accent-text and no dark --accent-hover,
+ * so a link here hovered to the light block's fill hover: sky dropped to
+ * 2.61:1, emerald to 2.57, mono to 1.31. Each value below is one step lighter
+ * than that theme's own dark --accent-text. */
 .dark[data-theme="aurora"],
 [data-theme-mode="dark"][data-theme="aurora"] {
   /* Apple-dark greys, kept dark enough that the white button label reads. */
@@ -1520,6 +1527,7 @@ func adminDarkModeCSSAddon() string {
      canvas, which is the clearest case in the set for why the two roles
      cannot share a value. 10.74:1 as text. */
   --accent-text: #d1d1d6;
+  --accent-text-hover: #e5e5ea;
 }
 
 .dark[data-theme="pulse"],
@@ -1543,6 +1551,7 @@ func adminDarkModeCSSAddon() string {
 [data-theme-mode="dark"][data-theme="coral"] {
   /* 6.03:1, against #9f1239's 2.46 inherited from the light block. */
   --accent-text: #fb7185;
+  --accent-text-hover: #fda4af;
 }
 
 .dark[data-theme="amber"],
@@ -1551,12 +1560,14 @@ func adminDarkModeCSSAddon() string {
      to #92400e to survive a white page, and that is 2.79 on this one: the
      largest swing of any theme in the set, 9.20 down to 2.79. */
   --accent-text: #f59e0b;
+  --accent-text-hover: #fbbf24;
 }
 
 .dark[data-theme="sky"],
 [data-theme-mode="dark"][data-theme="sky"] {
   /* 7.48:1, against #075985's 2.61. */
   --accent-text: #38bdf8;
+  --accent-text-hover: #7dd3fc;
 }
 
 .dark[data-theme="mono"],
@@ -1564,6 +1575,7 @@ func adminDarkModeCSSAddon() string {
   /* mono declares no --accent-text at all, so text-accent-text resolves to
      the near-black fill: 1.00:1, the same colour as the page. */
   --accent-text: #d4d4d4;
+  --accent-text-hover: #f5f5f5;
 }
 
 .dark[data-theme="emerald"],
@@ -1571,6 +1583,7 @@ func adminDarkModeCSSAddon() string {
   /* 8.33:1, against #065f46's 2.57. This is the theme grit#330 was filed
      against, and the light fix for it is what made the dark side worse. */
   --accent-text: #34d399;
+  --accent-text-hover: #6ee7b7;
 }
 
 /* Form controls + selection still need the dark hint or the browser

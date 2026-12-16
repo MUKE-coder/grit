@@ -494,7 +494,7 @@ export default function AdminDashboard() {
                     <td className="px-4 py-3 text-right">
                       <a
                         href={%s/resources/${r.slug}%s}
-                        className="text-xs font-medium text-accent hover:text-accent-hover transition-colors"
+                        className="text-xs font-medium text-accent-text hover:text-accent-text-hover transition-colors"
                       >
                         Manage
                       </a>

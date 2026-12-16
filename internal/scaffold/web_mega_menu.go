@@ -292,7 +292,7 @@ export function MegaMenu() {
                         render={
                           <Link
                             href={entry.feature.href}
-                            className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-hover"
+                            className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-accent-text hover:text-accent-text-hover"
                           />
                         }
                       >

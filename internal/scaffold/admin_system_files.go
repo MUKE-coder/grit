@@ -870,7 +870,7 @@ export default function JobsPage() {
             onClick={() => setActiveTab(status)}
             className={` + "`" + `px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
               activeTab === status
-                ? "border-accent text-accent"
+                ? "border-accent text-accent-text"
                 : "border-transparent text-text-secondary hover:text-foreground"
             }` + "`" + `}
           >
@@ -1041,7 +1041,7 @@ export default function FilesPage() {
           Drag & drop files here, or{" "}
           <button
             onClick={() => fileInputRef.current?.click()}
-            className="text-accent hover:underline"
+            className="text-accent-text hover:underline"
           >
             browse
           </button>
@@ -1267,7 +1267,7 @@ export default function CronPage() {
           <p className="text-sm text-text-secondary">
             <span className="font-medium text-foreground">Cron is off</span> because Redis
             is not configured, so nothing below will run.{" "}
-            <Link href="/system/health" className="font-medium text-accent hover:underline">
+            <Link href="/system/health" className="font-medium text-accent-text hover:underline">
               See what that needs
             </Link>
             .
@@ -1298,7 +1298,7 @@ export default function CronPage() {
                     <span className="text-sm font-medium text-foreground">{task.name}</span>
                   </td>
                   <td className="px-4 py-3">
-                    <code className="rounded-md bg-bg-tertiary px-2 py-1 text-xs font-mono text-accent">
+                    <code className="rounded-md bg-bg-tertiary px-2 py-1 text-xs font-mono text-accent-text">
                       {task.schedule}
                     </code>
                   </td>
@@ -1565,7 +1565,7 @@ export default function SecurityPage() {
       <div className="rounded-xl border border-border bg-bg-secondary overflow-hidden">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <h2 className="text-sm font-semibold text-foreground">Recent threats</h2>
-          <a href={` + "`${API_URL}/sentinel/ui/threats`" + `} target="_blank" rel="noopener noreferrer" className="text-xs text-accent hover:underline">View all</a>
+          <a href={` + "`${API_URL}/sentinel/ui/threats`" + `} target="_blank" rel="noopener noreferrer" className="text-xs text-accent-text hover:underline">View all</a>
         </div>
         <div className="divide-y divide-border">
           {(data?.threats?.data ?? []).slice(0, 8).map((t) => (

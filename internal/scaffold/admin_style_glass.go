@@ -116,7 +116,7 @@ export default function LoginPage() {
                 <input type="checkbox" className="h-4 w-4 rounded border-white/10 bg-white/5 accent-accent" />
                 Remember me
               </label>
-              <Link href="/forgot-password" className="text-sm text-accent hover:text-accent-hover transition-colors">
+              <Link href="/forgot-password" className="text-sm text-accent-text hover:text-accent-text-hover transition-colors">
                 Forgot password?
               </Link>
             </div>
@@ -133,7 +133,7 @@ export default function LoginPage() {
           {/* Footer link */}
           <p className="mt-6 text-center text-sm text-foreground/60">
             Don&apos;t have an account?{" "}
-            <Link href="/sign-up" className="text-accent hover:text-accent-hover font-medium transition-colors">
+            <Link href="/sign-up" className="text-accent-text hover:text-accent-text-hover font-medium transition-colors">
               Create one
             </Link>
           </p>
@@ -335,7 +335,7 @@ export default function SignUpPage() {
           {/* Footer link */}
           <p className="mt-6 text-center text-sm text-foreground/60">
             Already have an account?{" "}
-            <Link href="/login" className="text-accent hover:text-accent-hover font-medium transition-colors">
+            <Link href="/login" className="text-accent-text hover:text-accent-text-hover font-medium transition-colors">
               Sign in
             </Link>
           </p>
@@ -434,7 +434,7 @@ export default function ForgotPasswordPage() {
               </p>
               <Link
                 href="/login"
-                className="inline-block text-accent hover:text-accent-hover font-medium text-sm transition-colors"
+                className="inline-block text-accent-text hover:text-accent-text-hover font-medium text-sm transition-colors"
               >
                 Back to login
               </Link>
@@ -469,7 +469,7 @@ export default function ForgotPasswordPage() {
 
           {/* Footer link */}
           <p className="mt-6 text-center text-sm text-foreground/60">
-            <Link href="/login" className="text-accent hover:text-accent-hover font-medium transition-colors">
+            <Link href="/login" className="text-accent-text hover:text-accent-text-hover font-medium transition-colors">
               Back to login
             </Link>
           </p>

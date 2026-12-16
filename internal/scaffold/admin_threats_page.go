@@ -220,7 +220,7 @@ export default function ThreatsPage() {
                       <button
                         type="button"
                         onClick={() => setSearch(b.key)}
-                        className="truncate text-left font-mono text-xs text-accent hover:underline"
+                        className="truncate text-left font-mono text-xs text-accent-text hover:underline"
                       >
                         {b.key}
                       </button>
@@ -309,7 +309,7 @@ export default function ThreatsPage() {
                           <button
                             type="button"
                             onClick={() => setSearch(t.sha256)}
-                            className="font-mono text-accent hover:underline"
+                            className="font-mono text-accent-text hover:underline"
                             title="Find every attempt with these exact bytes"
                           >
                             {t.sha256.slice(0, 12)}
@@ -325,7 +325,7 @@ export default function ThreatsPage() {
                         <button
                           type="button"
                           onClick={() => setSearch(t.fingerprint)}
-                          className="font-mono text-accent hover:underline"
+                          className="font-mono text-accent-text hover:underline"
                           title="Find everything this client tried"
                         >
                           {t.fingerprint.slice(0, 12)}

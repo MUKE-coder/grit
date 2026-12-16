@@ -158,7 +158,7 @@ function LoginPage() {
           </form>
           <p className="text-center text-sm text-text-secondary mt-4">
             {"Don't have an account? "}
-            <Link to="/register" className="text-accent hover:underline">Create one</Link>
+            <Link to="/register" className="text-accent-text hover:underline">Create one</Link>
           </p>
           <p className="text-center text-xs text-text-muted mt-2">Default: admin@example.com / admin123</p>
         </div>
@@ -311,7 +311,7 @@ function RegisterPage() {
           </form>
           <p className="text-center text-sm text-text-secondary mt-4">
             {"Already have an account? "}
-            <Link to="/login" className="text-accent hover:underline">Sign in</Link>
+            <Link to="/login" className="text-accent-text hover:underline">Sign in</Link>
           </p>
         </div>
       </div>

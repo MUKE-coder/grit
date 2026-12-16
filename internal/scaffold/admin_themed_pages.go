@@ -210,7 +210,7 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => { setUseBackup(!useBackup); setCode(""); }}
-              style={{ color: "var(--auth-primary)" }}
+              style={{ color: "var(--auth-primary-text)" }}
             >
               {useBackup ? "Use your authenticator app" : "Use a backup code"}
             </button>
@@ -282,7 +282,7 @@ export default function LoginPage() {
             <input type="checkbox" className="h-4 w-4 rounded border-[var(--auth-border)]" />
             Remember me
           </label>
-          <Link href="/forgot-password" style={{ color: "var(--auth-primary)" }}>
+          <Link href="/forgot-password" style={{ color: "var(--auth-primary-text)" }}>
             Forgot password?
           </Link>
         </div>
@@ -344,7 +344,7 @@ export default function LoginPage() {
               onClick={sendMagicLink}
               disabled={linkState === "sending"}
               className="underline disabled:opacity-50"
-              style={{ color: "var(--auth-primary)" }}
+              style={{ color: "var(--auth-primary-text)" }}
             >
               {linkState === "sending" ? "Sending a link..." : "Email me a sign-in link instead"}
             </button>

@@ -162,7 +162,7 @@ function OnboardingForm() {
           Been invited to one instead?{" "}
           <a
             href="/invitations/accept"
-            className="rounded font-medium text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            className="rounded font-medium text-accent-text underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
           >
             Accept your invitation
           </a>
