@@ -179,6 +179,12 @@ const SECTIONS: EnvSection[] = [
     blurb: "One key, hundreds of models, through the Vercel AI Gateway.",
   },
   {
+    id: "outbound-pacing",
+    name: "Outbound pacing",
+    blurb:
+      "What this application will send a provider per second, so a rate limit is kept rather than discovered as a 429. These are the provider's own numbers, off its plan page, not settings of this application, and nothing set means unpaced. Per process, so divide by the replica count if you run several. Mail waits, because nobody is watching a queue worker and a message that leaves a second later still arrives; an AI completion is refused with the wait on it, because somebody is watching their browser.",
+  },
+  {
     id: "two-factor-authentication",
     name: "Two-factor authentication",
     blurb: "What an authenticator app shows beside the account.",
@@ -1265,6 +1271,34 @@ const SETTINGS: EnvSetting[] = [
     section: "AI",
     value: "",
     doc: "Cloudflare only: sent as cf-aig-gateway-id. Workers AI models require it; third-party models fall back to the account's default gateway when it is empty.",
+  },
+  {
+    key: "MAIL_RPS",
+    section: "Outbound pacing",
+    value: "",
+    commented: true,
+    doc: "Mail sends a second. The queue worker waits rather than refusing, so a send is delayed and never dropped. Unset means unpaced.",
+  },
+  {
+    key: "MAIL_BURST",
+    section: "Outbound pacing",
+    value: "",
+    commented: true,
+    doc: "How many mail sends may go at once before pacing starts. Defaults to one second's worth, which is the shape a provider's own limit usually has.",
+  },
+  {
+    key: "AI_GATEWAY_RPS",
+    section: "Outbound pacing",
+    value: "",
+    commented: true,
+    doc: "Gateway calls a second. A completion waits up to two seconds and anything longer is answered as a 429 with a Retry-After computed from the bucket, because there is a person at the other end of it. The message names this variable rather than blaming the gateway, which never saw the request.",
+  },
+  {
+    key: "AI_GATEWAY_BURST",
+    section: "Outbound pacing",
+    value: "",
+    commented: true,
+    doc: "How many gateway calls may go at once before pacing starts. Defaults to one second's worth.",
   },
   {
     key: "TOTP_ISSUER",

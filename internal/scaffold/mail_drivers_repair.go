@@ -46,7 +46,10 @@ const mailerInitNew = `	// Email. MAIL_MAILER picks the transport: smtp, resend,
 		log.Fatalf("Email: %v", mailErr)
 	}
 	if mailer != nil {
-		log.Printf("Email: sending with %s", mailer.Driver())
+		// The pacing says itself, including when there is none: "not paced"
+		// is the fact an operator wants on the day the provider starts
+		// answering 429 (grit#333).
+		log.Printf("Email: sending with %s, %s", mailer.Driver(), mailer.Pace().Describe())
 	} else {
 		log.Println("Warning: no mail driver configured (emails disabled). Set MAIL_MAILER, or RESEND_API_KEY for Resend.")
 	}

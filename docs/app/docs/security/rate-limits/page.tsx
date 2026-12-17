@@ -229,6 +229,40 @@ Retry-After: 7
           <code>*:craete</code> is not a class, a rule with a limit and no window never resets, and
           two rules with the same label and audience mean the second can never be reached.
         </p>
+
+        <h2>The other direction: pacing what you send out</h2>
+        <p>
+          Everything above is inbound. The thing being stopped there is an automated client making
+          hundreds of attempts, so the limiter refuses and a fixed window is the right shape for it.
+          Outbound, the thing being stopped is you: there is no attacker to discourage, only a job
+          that should have gone slightly slower, and refusing your own work achieves nothing. So
+          they are different limiters. <code>internal/pace</code> is the outbound one, and it waits.
+        </p>
+        <p>
+          The numbers come from the provider rather than from you, so they are read per provider
+          from <code>.env</code>, and nothing set means unpaced:
+        </p>
+        <CodeBlock
+          language="bash"
+          code={`MAIL_RPS=2            # what your mail plan allows, per second
+MAIL_BURST=2          # optional; defaults to one second's worth
+AI_GATEWAY_RPS=5
+AI_GATEWAY_BURST=5`}
+        />
+        <p>
+          Mail waits, because nobody is watching a queue worker and a message that leaves a second
+          later still arrives. A completion does not: somebody is watching their browser, so a wait
+          under two seconds is taken and anything longer is answered as a 429 with a{' '}
+          <code>Retry-After</code> computed from the bucket. The message says it was your own limit
+          and names the variable, because being told the gateway is rate limiting a key it never saw
+          sends you to look in the wrong place.
+        </p>
+        <p>
+          Per process, the same way the inbound table is: three replicas each pacing to the
+          provider&apos;s full limit send three times it, so divide by the replica count if you run
+          several. A held call logs itself once it is held for longer than 250ms, which is what
+          turns &quot;stuck&quot; into &quot;paced&quot; for whoever is watching a bulk send.
+        </p>
       </div>
 
       <div className="flex items-center justify-between mt-12 pt-8 border-t border-border/40">

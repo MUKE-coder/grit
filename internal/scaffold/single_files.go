@@ -339,7 +339,7 @@ func main() {
 				AccountID: cfg.AICloudflareAccountID,
 				GatewayID: cfg.AICloudflareGatewayID,
 			})
-			log.Printf("AI service configured via %s (%s)", aiService.Describe(), cfg.AIGatewayModel)
+			log.Printf("AI service configured via %s (%s), %s", aiService.Describe(), cfg.AIGatewayModel, aiService.Pace().Describe())
 		}
 	}
 

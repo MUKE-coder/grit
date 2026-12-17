@@ -319,6 +319,12 @@ AI_GATEWAY_URL=
 AI_CLOUDFLARE_ACCOUNT_ID=
 AI_CLOUDFLARE_GATEWAY_ID=
 
+# ─── Outbound pacing ──────────────────────────────────────────────────
+# MAIL_RPS=
+# MAIL_BURST=
+# AI_GATEWAY_RPS=
+# AI_GATEWAY_BURST=
+
 # ─── Two-factor authentication ────────────────────────────────────────
 TOTP_ISSUER=%s
 
@@ -482,6 +488,12 @@ GORM_STUDIO_DISABLE_SQL=true
 AI_GATEWAY_API_KEY=your-gateway-key
 AI_GATEWAY_MODEL=anthropic/claude-sonnet-5.5
 AI_GATEWAY_URL=https://ai-gateway.vercel.sh/v1
+
+# ─── Outbound pacing ──────────────────────────────────────────────────
+# MAIL_RPS=
+# MAIL_BURST=
+# AI_GATEWAY_RPS=
+# AI_GATEWAY_BURST=
 
 # ─── Two-factor authentication ────────────────────────
 TOTP_ISSUER=%s

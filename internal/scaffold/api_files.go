@@ -354,6 +354,10 @@ require (
 	golang.org/x/crypto v0.57.0
 	// singleflight, which collapses concurrent cache misses in middleware/cache.go.
 	golang.org/x/sync v0.23.0
+	// rate, which internal/pace uses to pace outbound calls to a provider's
+	// own limit. The leaky bucket is computed lazily on each call, so an idle
+	// limiter runs no goroutine and no ticker (grit#333).
+	golang.org/x/time v0.16.0
 	// Sentinel now ships a proper /v2 module path, so we track real tags.
 	// v2.1.1 is the minimum safe release for WAF.Mode = ModeBlock: v2.1.0
 	// fixed the SSRF rule matching "0.0.0.0" inside a Chrome User-Agent
@@ -654,7 +658,7 @@ func main() {
 				AccountID: cfg.AICloudflareAccountID,
 				GatewayID: cfg.AICloudflareGatewayID,
 			})
-			log.Printf("AI service configured via %s (%s)", aiService.Describe(), cfg.AIGatewayModel)
+			log.Printf("AI service configured via %s (%s), %s", aiService.Describe(), cfg.AIGatewayModel, aiService.Pace().Describe())
 		}
 	}
 

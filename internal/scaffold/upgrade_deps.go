@@ -73,6 +73,13 @@ var frameworkDeps = []FrameworkDep{
 	// is below it on the patch number, and a future tagged v1.5.4 sorts ABOVE a
 	// pre-release of itself, so this never downgrades somebody who got there
 	// first. Replace it with v1.5.4 when upstream cuts the tag.
+	// Present indirectly on most projects already, at the 2019 pseudo-version
+	// goth pulls in, so this needs a floor and not only a requirement:
+	// addFrameworkRequires skips a module go.mod already names, indirect or
+	// not, which would leave internal/pace compiling against x/time/rate as it
+	// was seven years ago.
+	{"golang.org/x/time", "v0.16.0",
+		"golang.org/x/time/rate, which internal/pace uses to pace outbound calls to a provider's own limit (grit#333); goth's indirect requirement is from 2019"},
 	{"github.com/gorilla/websocket", "v1.5.4-0.20240701034025-d67f41855da4",
 		"GO-2026-6278: the WebSocket mask key came from math/rand, reintroduced in v1.5.3 and fixed upstream on master without a release, so the advisory's own fixed version is this commit"},
 }
@@ -98,6 +105,8 @@ var frameworkRequires = []struct {
 	{"go.opentelemetry.io/otel/trace", "v1.47.0", "internal/tracing/tracing.go", "the span API"},
 	{"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp", "v1.47.0",
 		"internal/tracing/tracing.go", "the OTLP/HTTP exporter"},
+	{"golang.org/x/time", "v0.16.0", "internal/pace/pace.go",
+		"golang.org/x/time/rate, which internal/pace paces outbound calls with"},
 }
 
 // addFrameworkRequires puts a module in go.mod when the framework file that

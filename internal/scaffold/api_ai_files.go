@@ -33,12 +33,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"{{MODULE}}/internal/pace"
 )
 
 // Message represents a chat message.
@@ -118,6 +121,12 @@ type Options struct {
 	// GatewayID names a Cloudflare gateway. Workers AI models require it;
 	// third-party models fall back to the account's "default" gateway.
 	GatewayID string
+	// RPS paces calls to the gateway, to stay inside the limit it enforces
+	// instead of discovering it as a 429. Zero reads AI_GATEWAY_RPS from the
+	// environment, and nothing set there means unpaced, which is what every
+	// project had before (grit#333).
+	RPS   float64
+	Burst int
 }
 
 // AI provides text generation through an OpenAI-compatible gateway.
@@ -128,6 +137,7 @@ type AI struct {
 	baseURL  string
 	headers  map[string]string
 	client   *http.Client
+	pace     *pace.Limiter
 }
 
 // New creates a service backed by Vercel AI Gateway.
@@ -158,6 +168,11 @@ func NewWithOptions(o Options) *AI {
 		headers["cf-aig-gateway-id"] = strings.TrimSpace(o.GatewayID)
 	}
 
+	limiter := pace.New("the AI gateway", o.RPS, o.Burst)
+	if limiter == nil {
+		limiter = pace.FromEnv("the AI gateway", "AI_GATEWAY_RPS", "AI_GATEWAY_BURST")
+	}
+
 	return &AI{
 		provider: provider,
 		apiKey:   o.APIKey,
@@ -165,7 +180,47 @@ func NewWithOptions(o Options) *AI {
 		baseURL:  baseURL,
 		headers:  headers,
 		client:   &http.Client{Timeout: 120 * time.Second},
+		pace:     limiter,
 	}
+}
+
+// Pace is the outbound limiter, for a startup line that says what it is set
+// to. Nil means unpaced, and Describe says so.
+func (a *AI) Pace() *pace.Limiter { return a.pace }
+
+// pacingBudget is how long a completion may be held to stay inside our own
+// outbound limit before the caller is told instead.
+//
+// Two seconds because that is roughly where a person stops reading a spinner
+// as "working" and starts reading it as "broken", and a completion is usually
+// several seconds anyway, so two more is inside the noise. Past it, the honest
+// answer is the number: see paceOut. A variable so a test need not wait.
+var pacingBudget = 2 * time.Second
+
+// paceOut holds this call inside the application's own outbound limit, or
+// refuses it when the wait would be long enough that a person would rather be
+// told how long.
+//
+// The refusal is reported as *RateLimited, the same type a provider's 429
+// produces, because to everything downstream it is the same fact: too many
+// calls, and here is how long to leave it. The difference is that the gateway
+// was never asked, which is the point of pacing, and that the number is
+// computed from our own bucket rather than read off a header.
+func (a *AI) paceOut(ctx context.Context) error {
+	err := a.pace.Within(ctx, pacingBudget)
+	if err == nil {
+		return nil
+	}
+	var delayed *pace.Delayed
+	if errors.As(err, &delayed) {
+		return &RateLimited{
+			Provider:   a.Describe(),
+			Body:       delayed.Error(),
+			RetryAfter: delayed.RetryAfter,
+			Local:      true,
+		}
+	}
+	return err
 }
 
 func defaultBaseURL(provider, accountID string) string {
@@ -243,6 +298,14 @@ type RateLimited struct {
 	// Retry-After at all. Zero means "the provider did not say", which is why
 	// a caller checks for it rather than printing it.
 	RetryAfter time.Duration
+
+	// Local marks a refusal by this application's own outbound limiter rather
+	// than by the gateway, which was never asked. The same type on purpose,
+	// because downstream it is the same fact and answers the same 429, but an
+	// operator told "the gateway is rate limiting this key" about a limit they
+	// set themselves goes and looks in the wrong place, which is the dishonesty
+	// this whole feature exists to remove (grit#333).
+	Local bool
 }
 
 func (e *RateLimited) Error() string {
@@ -323,6 +386,13 @@ func (a *AI) Complete(ctx context.Context, req CompletionRequest) (*CompletionRe
 
 	a.apply(httpReq)
 
+	// Inside our own outbound limit before the gateway's. Refuses rather than
+	// waits past pacingBudget, because there is a person at the other end of a
+	// completion and a 429 with a real number beats a spinner (grit#333).
+	if err := a.paceOut(ctx); err != nil {
+		return nil, err
+	}
+
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("calling %s: %w", a.Describe(), err)
@@ -398,6 +468,13 @@ func (a *AI) Stream(ctx context.Context, req CompletionRequest, handler StreamHa
 	}
 
 	a.apply(httpReq)
+
+	// Inside our own outbound limit before the gateway's. Refuses rather than
+	// waits past pacingBudget, because there is a person at the other end of a
+	// completion and a 429 with a real number beats a spinner (grit#333).
+	if err := a.paceOut(ctx); err != nil {
+		return err
+	}
 
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
@@ -497,6 +574,24 @@ func isUnreachable(msg string) bool {
 	return false
 }
 
+// pacedLocally reports a refusal by this application's own outbound limiter,
+// with how long it would have waited. The wait is always set on one of these,
+// because it is computed from our own bucket rather than read off a header.
+// localWait is pacedLocally as a predicate, for the switch above: a case that
+// calls a two-result function cannot also bind its first result.
+func localWait(err error) bool {
+	_, ok := pacedLocally(err)
+	return ok
+}
+
+func pacedLocally(err error) (time.Duration, bool) {
+	var limited *ai.RateLimited
+	if errors.As(err, &limited) && limited.Local {
+		return limited.RetryAfter, true
+	}
+	return 0, false
+}
+
 // retryAfterOf reports what the gateway asked for, when it was a 429 and it
 // said. False covers both "not a rate limit" and "it did not say", because
 // there is nothing to print in either case.
@@ -529,6 +624,19 @@ func aiFailure(c *gin.Context, op string, err error) {
 		// meets first, and "rejected the key" sends people to look in the
 		// wrong place.
 		respond.Fail(c, respond.CodeAIForbidden, "The AI gateway accepted the key but refused the request. This is " + "usually the plan not covering AI_GATEWAY_MODEL. The server log has " + "the gateway's own words.")
+	case localWait(err):
+		// Our own limiter, not theirs. Answered as 429 with a Retry-After
+		// because that is what it is, and worded so nobody goes to check a
+		// gateway that never saw the request.
+		wait, _ := pacedLocally(err)
+		secs := int((wait + time.Second - 1) / time.Second)
+		if secs < 1 {
+			secs = 1
+		}
+		c.Header("Retry-After", strconv.Itoa(secs))
+		respond.Fail(c, respond.CodeAIRateLimited, fmt.Sprintf(
+			"This application is pacing its own calls to the AI gateway and is at its limit. "+
+				"Try again in %d seconds, or raise AI_GATEWAY_RPS in .env.", secs))
 	case strings.Contains(msg, "(429)"):
 		// The gateway usually says how long to wait, and its own number beats
 		// "shortly". AI_RATE_LIMITED answers 429, so Retry-After on the way
@@ -629,6 +737,14 @@ func pingDetail(err error) string {
 	case strings.Contains(msg, "(404)"):
 		return "The gateway does not know that model. Check AI_GATEWAY_MODEL against the " +
 			"provider's own list."
+	case localWait(err):
+		// The ping never left this process, so nothing about the gateway was
+		// established. Saying it is configured correctly here would be a claim
+		// the check did not make.
+		wait, _ := pacedLocally(err)
+		return fmt.Sprintf("This application paced the check and did not send it: it is at the "+
+			"AI_GATEWAY_RPS limit set in .env. Try again in %d seconds.",
+			int((wait+time.Second-1)/time.Second))
 	case strings.Contains(msg, "(429)"):
 		if wait, ok := retryAfterOf(err); ok {
 			return fmt.Sprintf("The gateway is rate limiting this key. It is configured correctly; "+

@@ -91,6 +91,128 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.636.0 */}
+            <div className="mb-12" id="v3.636.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.636.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 17, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A limit you keep, instead of one you discover</h3>
+
+                <p>
+                  Grit rate limited what came in and had nothing for what went
+                  out, so a provider&apos;s 429 was translated into English and
+                  handed to the end user as advice. v3.633.0 honoured{' '}
+                  <code>Retry-After</code> on the way back, which handles a 429
+                  gracefully after the fact. This is the half that avoids it:{' '}
+                  <code>internal/pace</code>, a new package in every generated
+                  project, and the last open issue on the tracker (grit#333).
+                </p>
+
+                <p>
+                  <strong>Inbound and outbound want opposite things from a
+                  limit, and that is the whole design.</strong>{' '}
+                  <code>internal/ratelimit</code> refuses, and a fixed window is
+                  right for it: the thing being stopped is an automated client
+                  making hundreds of attempts. Outbound the thing being stopped
+                  is us. There is no attacker to discourage, only a job that
+                  should have gone slightly slower, and refusing our own send
+                  turns a rate limit into a lost email. So this one{' '}
+                  <strong>waits</strong>, on <code>golang.org/x/time/rate</code>,
+                  whose bucket is computed lazily on each call: an idle limiter
+                  runs no goroutine and no ticker.
+                </p>
+
+                <h3>Interactive and background want opposite things from a wait</h3>
+
+                <p>
+                  Mail waits because nobody is watching a queue worker. A
+                  completion does not, because somebody is watching their
+                  browser, and holding it open for twenty seconds is worse than
+                  telling them the truth. So there are two methods.{' '}
+                  <code>Wait</code> blocks, and <code>Within</code> takes a wait
+                  under two seconds and hands anything longer back as a computed
+                  number. A guard fails if either package reaches for the other
+                  one&apos;s method.
+                </p>
+
+                <p>
+                  The refusal is reported as the same type a real 429 produces,
+                  because downstream it is the same fact, but it carries{' '}
+                  <code>Local</code>. Being told &quot;the gateway is rate
+                  limiting this key&quot; about a limit you set yourself sends
+                  you to look in the wrong place, which is the same dishonesty
+                  this feature exists to remove. The answer names{' '}
+                  <code>AI_GATEWAY_RPS</code> instead, and{' '}
+                  <code>grit doctor</code>&apos;s gateway ping no longer reports
+                  a configuration it never checked as correct.
+                </p>
+
+                <h3>The three questions the issue was filed on, answered</h3>
+
+                <p>
+                  <strong>Where the numbers live:</strong> <code>.env</code>, per
+                  provider. <code>MAIL_RPS</code>, <code>MAIL_BURST</code>,{' '}
+                  <code>AI_GATEWAY_RPS</code>, <code>AI_GATEWAY_BURST</code>, and
+                  nothing set means unpaced, which is how every project ran
+                  before. These are facts about a plan somebody bought, not
+                  settings of the application, and{' '}
+                  <code>internal/ai</code> does not import{' '}
+                  <code>internal/config</code> at all.
+                </p>
+                <p>
+                  <strong>Per process or shared:</strong> per process, and said
+                  out loud as a floor rather than a ceiling, the same way the
+                  inbound table already is. Sharing one budget would put Redis on
+                  the path of every outbound call, and a call that could not
+                  reach Redis would then have to choose between sending unpaced
+                  and not sending at all.
+                </p>
+                <p>
+                  <strong>Whether a paced job says so:</strong> yes, past 250ms,
+                  through an <code>OnPaced</code> callback that logs by default.
+                  A limiter nobody can see is the version of this feature that
+                  gets reported as a hang. The startup line says what each
+                  provider is set to, including &quot;not paced&quot;, which is
+                  the fact an operator wants on the day a provider starts
+                  answering 429.
+                </p>
+
+                <h3>What is guarded, and what a real project measured</h3>
+
+                <p>
+                  Eight guards in{' '}
+                  <code>internal/scaffold/outbound_pace_test.go</code>, every one
+                  mutation checked, plus fourteen in the package itself that ship
+                  into every project. The one worth naming reads{' '}
+                  <strong>positionally</strong>: every{' '}
+                  <code>a.client.Do</code> in the emitted AI client must have a
+                  pace check above it. A fourth outbound call added beside the
+                  three is the natural way this stops working, and it would stop
+                  working without a single test going red.
+                </p>
+
+                <p>
+                  Measured on a generated project rather than on fixtures: three
+                  sends at two a second took 1.0003s and{' '}
+                  <strong>all three arrived</strong>; a completion past the
+                  budget was refused in 0s after exactly one gateway call, asking
+                  for 3.998s; one inside it was held 100ms and sent. The upgrade
+                  found what only a real project could:{' '}
+                  <code>golang.org/x/time</code> was already in that go.mod at a
+                  2019 pseudo-version goth pulls in, which{' '}
+                  <code>addFrameworkRequires</code> skips because go.mod already
+                  names it. It needed a floor as well as a requirement, and the
+                  upgrade raised it from{' '}
+                  <code>v0.0.0-20190308202827</code> to <code>v0.16.0</code>.
+                </p>
+              </div>
+            </div>
+
             {/* v3.635.0 */}
             <div className="mb-12" id="v3.635.0">
               <div className="flex items-center gap-3 mb-4">

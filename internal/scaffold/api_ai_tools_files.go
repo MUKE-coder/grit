@@ -165,6 +165,13 @@ func (a *AI) Converse(ctx context.Context, messages []WireMessage, tools []Tool,
 	// one that does not work on Cloudflare.
 	a.apply(httpReq)
 
+	// Inside our own outbound limit before the gateway's. Refuses rather than
+	// waits past pacingBudget, because there is a person at the other end of a
+	// completion and a 429 with a real number beats a spinner (grit#333).
+	if err := a.paceOut(ctx); err != nil {
+		return nil, err
+	}
+
 	resp, err := a.client.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("calling %s: %w", a.Describe(), err)

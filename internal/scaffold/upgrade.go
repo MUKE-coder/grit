@@ -185,6 +185,12 @@ func Upgrade(uOpts UpgradeOptions) error {
 		// as a problem with your key all stayed broken in the projects that
 		// already had the feature. Same shape as the media pipeline below, and
 		// for the same reason.
+		// Before the AI client and before internal/mail's rewrite, because
+		// both import it and both are rewritten wholesale here: a project that
+		// got them without this package would not compile (grit#333).
+		if err := writePaceFiles(root, opts); err != nil {
+			return fmt.Errorf("adding the outbound pace limiter: %w", err)
+		}
 		if err := writeAgentFiles(root, opts); err != nil {
 			return fmt.Errorf("updating the MCP server and assistant: %w", err)
 		}
@@ -865,6 +871,12 @@ func Upgrade(uOpts UpgradeOptions) error {
 		if err := repairMailDrivers(root, opts); err != nil {
 			fmt.Printf("  ⚠ adding the mail drivers: %v\n", err)
 		}
+		// The four pacing keys in .env.example. Separate from the mail
+		// repair because that one returns early on an edited mailer.go and
+		// this applies either way: internal/pace is delivered regardless.
+		if err := repairOutboundPace(root, opts); err != nil {
+			fmt.Printf("  ⚠ documenting the outbound pacing keys: %v\n", err)
+		}
 		// Storage behind a Disk interface, and STORAGE_DRIVER=local: files on
 		// this machine, the default outside production when MinIO has no
 		// credentials.
@@ -1030,6 +1042,12 @@ func Upgrade(uOpts UpgradeOptions) error {
 		fileExists(filepath.Join(root, "internal", "config", "config.go")) {
 		if err := repairMailDrivers(root, opts); err != nil {
 			fmt.Printf("  ⚠ adding the mail drivers: %v\n", err)
+		}
+		// The four pacing keys in .env.example. Separate from the mail
+		// repair because that one returns early on an edited mailer.go and
+		// this applies either way: internal/pace is delivered regardless.
+		if err := repairOutboundPace(root, opts); err != nil {
+			fmt.Printf("  ⚠ documenting the outbound pacing keys: %v\n", err)
 		}
 		if err := repairInfraHygiene(root, opts); err != nil {
 			fmt.Printf("  ⚠ updating images, pnpm, seeds and MinIO: %v\n", err)

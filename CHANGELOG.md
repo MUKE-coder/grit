@@ -23,6 +23,35 @@ Also worth knowing:
 ---
 
 
+## v3.636.0 - December 17, 2026
+
+### A limit you keep, instead of one you discover
+
+Grit rate limited what came in and had nothing for what went out, so a provider's 429 was translated into English and handed to the end user as advice. v3.633.0 honoured `Retry-After` on the way back, which handles a 429 gracefully after the fact. This is the half that avoids it: `internal/pace`, a new package in every generated project, and the last open issue on the tracker (grit#333).
+
+**Inbound and outbound want opposite things from a limit, and that is the whole design.** `internal/ratelimit` refuses, and a fixed window is right for it: the thing being stopped is an automated client making hundreds of attempts. Outbound the thing being stopped is us. There is no attacker to discourage, only a job that should have gone slightly slower, and refusing our own send turns a rate limit into a lost email. So this one **waits**, on `golang.org/x/time/rate`, whose bucket is computed lazily on each call: an idle limiter runs no goroutine and no ticker.
+
+### Interactive and background want opposite things from a wait
+
+Mail waits because nobody is watching a queue worker. A completion does not, because somebody is watching their browser, and holding it open for twenty seconds is worse than telling them the truth. So there are two methods. `Wait` blocks, and `Within` takes a wait under two seconds and hands anything longer back as a computed number. A guard fails if either package reaches for the other one's method.
+
+The refusal is reported as the same type a real 429 produces, because downstream it is the same fact, but it carries `Local`. Being told "the gateway is rate limiting this key" about a limit you set yourself sends you to look in the wrong place, which is the same dishonesty this feature exists to remove. The answer names `AI_GATEWAY_RPS` instead, and `grit doctor`'s gateway ping no longer reports a configuration it never checked as correct.
+
+### The three questions the issue was filed on, answered
+
+**Where the numbers live:** `.env`, per provider. `MAIL_RPS`, `MAIL_BURST`, `AI_GATEWAY_RPS`, `AI_GATEWAY_BURST`, and nothing set means unpaced, which is how every project ran before. These are facts about a plan somebody bought, not settings of the application, and `internal/ai` does not import `internal/config` at all.
+
+**Per process or shared:** per process, and said out loud as a floor rather than a ceiling, the same way the inbound table already is. Sharing one budget would put Redis on the path of every outbound call, and a call that could not reach Redis would then have to choose between sending unpaced and not sending at all.
+
+**Whether a paced job says so:** yes, past 250ms, through an `OnPaced` callback that logs by default. A limiter nobody can see is the version of this feature that gets reported as a hang. The startup line says what each provider is set to, including "not paced", which is the fact an operator wants on the day a provider starts answering 429.
+
+### What is guarded, and what a real project measured
+
+Eight guards in `internal/scaffold/outbound_pace_test.go`, every one mutation checked, plus fourteen in the package itself that ship into every project. The one worth naming reads **positionally**: every `a.client.Do` in the emitted AI client must have a pace check above it. A fourth outbound call added beside the three is the natural way this stops working, and it would stop working without a single test going red.
+
+Measured on a generated project rather than on fixtures: three sends at two a second took 1.0003s and **all three arrived**; a completion past the budget was refused in 0s after exactly one gateway call, asking for 3.998s; one inside it was held 100ms and sent. The upgrade found what only a real project could: `golang.org/x/time` was already in that go.mod at a 2019 pseudo-version goth pulls in, which `addFrameworkRequires` skips because go.mod already names it. It needed a floor as well as a requirement, and the upgrade raised it from `v0.0.0-20190308202827` to `v0.16.0`.
+
+
 ## v3.635.0 - December 17, 2026
 
 ### The same contrast fault, in the three places nobody had measured

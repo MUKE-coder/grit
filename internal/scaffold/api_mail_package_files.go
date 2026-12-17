@@ -40,6 +40,8 @@ import (
 	"fmt"
 	"html/template"
 	"time"
+
+	"{{MODULE}}/internal/pace"
 )
 
 // Mailer sends email through a Transport. FromConfig picks the transport once
@@ -48,6 +50,11 @@ import (
 type Mailer struct {
 	transport Transport
 	from      string
+
+	// pace holds a send back to stay inside the provider's own rate limit.
+	// Nil unless FromConfig set one, and a nil *pace.Limiter is a working
+	// unpaced one, so New and the mailtest fake stay instant (grit#333).
+	pace *pace.Limiter
 }
 
 // New returns a Mailer that sends through Resend. It keeps the signature it
@@ -62,6 +69,22 @@ func New(apiKey, from string) *Mailer {
 func NewWithTransport(t Transport, from string) *Mailer {
 	return &Mailer{transport: t, from: from}
 }
+
+// WithPace sets the outbound limiter and returns the Mailer, so FromConfig can
+// build and pace one in a single expression.
+//
+// Pacing is configuration rather than a property of the Mailer, which is why
+// it is not a constructor argument: New keeps the signature projects call, and
+// a test against the mailtest fake is not slowed down by a provider's limit it
+// is not talking to. FromConfig is the one caller that sets it.
+func (m *Mailer) WithPace(l *pace.Limiter) *Mailer {
+	m.pace = l
+	return m
+}
+
+// Pace is the limiter this Mailer sends under, for a startup line that says
+// what it is set to. Nil means unpaced, and Describe says so.
+func (m *Mailer) Pace() *pace.Limiter { return m.pace }
 
 // Driver names the transport: "smtp", "resend", "failover(smtp,log)" and so on.
 func (m *Mailer) Driver() string {
@@ -117,6 +140,23 @@ func (m *Mailer) SendMessage(ctx context.Context, msg *Message) error {
 		out.From = m.from
 	}
 	if err := out.Validate(); err != nil {
+		return err
+	}
+
+	// Paced here rather than inside a transport, because this is the one place
+	// every send passes through: Send, SendRaw, the queue worker and the
+	// second attempt a failover transport makes all arrive here. A limiter per
+	// transport would pace resend and not smtp, and would count a failover's
+	// two attempts against two separate budgets.
+	//
+	// After Validate, so a message that was never going to be sent does not
+	// spend a place in the bucket, and before the transport, so the wait
+	// happens while nothing is open to the provider.
+	//
+	// This WAITS rather than refusing. A queue worker has nobody watching it,
+	// and a message that leaves a second later still arrives; refusing our own
+	// send would turn a rate limit into a lost email (grit#333).
+	if err := m.pace.Wait(ctx); err != nil {
 		return err
 	}
 	return m.transport.Send(ctx, &out)
@@ -468,6 +508,7 @@ import (
 	"strings"
 
 	"{{MODULE}}/internal/config"
+	"{{MODULE}}/internal/pace"
 )
 
 // Drivers lists every value MAIL_MAILER accepts.
@@ -504,7 +545,8 @@ func FromConfig(cfg *config.Config) (*Mailer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewWithTransport(t, fromAddress(cfg)), nil
+	return NewWithTransport(t, fromAddress(cfg)).WithPace(
+		pace.FromEnv("mail", "MAIL_RPS", "MAIL_BURST")), nil
 }
 
 func transportFor(cfg *config.Config, driver string) (Transport, error) {
