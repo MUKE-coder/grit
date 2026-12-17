@@ -865,10 +865,10 @@ export function setStatusVariants(extra: Record<string, StatusVariant>) {
 }
 
 const VARIANT_CLASSES: Record<StatusVariant, string> = {
-  success: "bg-success/15 text-success",
-  warning: "bg-warning/15 text-warning",
-  danger:  "bg-danger/15 text-danger",
-  info:    "bg-info/15 text-info",
+  success: "bg-success/15 text-success-text",
+  warning: "bg-warning/15 text-warning-text",
+  danger:  "bg-danger/15 text-danger-text",
+  info:    "bg-info/15 text-info-text",
   muted:   "bg-surface-2 text-foreground-muted",
   accent:  "bg-accent/15 text-accent-text",
 };
@@ -1125,7 +1125,7 @@ function SidebarUserMenu({ collapsed }: { collapsed: boolean }) {
               <button onClick={() => { setOpen(false); navigate({ to: "/app/settings" }); }} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] text-foreground-secondary hover:bg-surface-hover hover:text-foreground">
                 <Settings className="h-4 w-4" /> Settings
               </button>
-              <button onClick={() => { setOpen(false); logout(undefined, { onSuccess: () => navigate({ to: "/auth/login" }) }); }} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] text-danger hover:bg-danger/10">
+              <button onClick={() => { setOpen(false); logout(undefined, { onSuccess: () => navigate({ to: "/auth/login" }) }); }} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] text-danger-text hover:bg-danger/10">
                 <LogOut className="h-4 w-4" /> Log out
               </button>
             </div>

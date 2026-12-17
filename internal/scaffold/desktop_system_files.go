@@ -18,10 +18,10 @@ type Tone = "default" | "success" | "warning" | "danger" | "info";
 
 const toneChip: Record<Tone, string> = {
   default: "bg-accent/10 text-accent-text",
-  success: "bg-success/10 text-success",
-  warning: "bg-warning/10 text-warning",
-  danger: "bg-danger/10 text-danger",
-  info: "bg-info/10 text-info",
+  success: "bg-success/10 text-success-text",
+  warning: "bg-warning/10 text-warning-text",
+  danger: "bg-danger/10 text-danger-text",
+  info: "bg-info/10 text-info-text",
 };
 
 export function SystemStat({
@@ -504,10 +504,10 @@ interface Notification {
 }
 
 const sevTone: Record<Notification["severity"], string> = {
-  critical: "bg-danger/10 text-danger",
-  high: "bg-danger/10 text-danger",
-  medium: "bg-warning/10 text-warning",
-  low: "bg-info/10 text-info",
+  critical: "bg-danger/10 text-danger-text",
+  high: "bg-danger/10 text-danger-text",
+  medium: "bg-warning/10 text-warning-text",
+  low: "bg-info/10 text-info-text",
   info: "bg-accent/10 text-accent-text",
 };
 
@@ -673,7 +673,7 @@ function SystemHealthPage() {
         description="Live status of your infrastructure"
         actions={
           <div className="flex items-center gap-3">
-            <span className={cn("rounded-full px-3 py-1 text-[12px] font-semibold", ok ? "bg-success/10 text-success" : "bg-warning/10 text-warning")}>
+            <span className={cn("rounded-full px-3 py-1 text-[12px] font-semibold", ok ? "bg-success/10 text-success-text" : "bg-warning/10 text-warning-text")}>
               {ok ? "All systems operational" : "Degraded"}
             </span>
             <button
@@ -874,7 +874,7 @@ function SystemSecurityPage() {
                     <p className="truncate text-[12px] text-foreground-muted">{b.reason}</p>
                   </div>
                   <div className="text-right">
-                    {b.level != null && <span className="rounded-full bg-danger/10 px-2 py-0.5 text-[11px] text-danger">L{b.level}</span>}
+                    {b.level != null && <span className="rounded-full bg-danger/10 px-2 py-0.5 text-[11px] text-danger-text">L{b.level}</span>}
                     {b.expires_at && <p className="mt-0.5 text-[11px] text-foreground-muted">{relTime(b.expires_at)}</p>}
                   </div>
                 </li>
@@ -892,7 +892,7 @@ function SystemSecurityPage() {
                 <li key={i} className="flex items-center justify-between px-5 py-3 text-[13px]">
                   <span className="font-mono text-foreground">{l.ip}</span>
                   <div className="text-right">
-                    <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[11px] text-warning">{l.hits} hits</span>
+                    <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[11px] text-warning-text">{l.hits} hits</span>
                     <p className="mt-0.5 text-[11px] text-foreground-muted">{relTime(l.last_hit)}</p>
                   </div>
                 </li>

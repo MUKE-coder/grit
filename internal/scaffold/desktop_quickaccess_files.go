@@ -282,7 +282,7 @@ export function QuickAccessSettings() {
               <div className="truncate text-[13px] font-medium text-foreground">{a.label}</div>
               <div className="truncate text-[11px] text-foreground-muted">{a.description}</div>
             </div>
-            <button onClick={() => removeTile(a.key)} title="Remove tile" className="rounded-md p-1.5 text-foreground-muted hover:bg-danger/10 hover:text-danger">
+            <button onClick={() => removeTile(a.key)} title="Remove tile" className="rounded-md p-1.5 text-foreground-muted hover:bg-danger/10 hover:text-danger-text">
               <X className="h-4 w-4" />
             </button>
           </li>

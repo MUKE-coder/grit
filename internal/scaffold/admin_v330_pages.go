@@ -49,9 +49,9 @@ const SEVERITIES = ["all", "info", "warn", "critical"] as const;
 type Severity = (typeof SEVERITIES)[number];
 
 const severityClass: Record<ActivityRow["severity"], string> = {
-  info: "bg-info/10 text-info",
-  warn: "bg-warning/10 text-warning",
-  critical: "bg-danger/10 text-danger",
+  info: "bg-info/10 text-info-text",
+  warn: "bg-warning/10 text-warning-text",
+  critical: "bg-danger/10 text-danger-text",
 };
 
 const severityIcon: Record<ActivityRow["severity"], typeof Info> = {
@@ -252,9 +252,9 @@ interface ListResponse {
 
 const priorityClass: Record<Ticket["priority"], string> = {
   low: "bg-bg-hover text-text-secondary",
-  medium: "bg-info/10 text-info",
-  high: "bg-warning/10 text-warning",
-  critical: "bg-danger/10 text-danger",
+  medium: "bg-info/10 text-info-text",
+  high: "bg-warning/10 text-warning-text",
+  critical: "bg-danger/10 text-danger-text",
 };
 
 export default function SupportPage() {
@@ -428,7 +428,7 @@ function NewTicketSheet({ open, onClose }: { open: boolean; onClose: () => void 
         className="space-y-4"
       >
         {error && (
-          <div className="rounded-lg border border-danger/20 bg-danger/10 px-3 py-2 text-sm text-danger">{error}</div>
+          <div className="rounded-lg border border-danger/20 bg-danger/10 px-3 py-2 text-sm text-danger-text">{error}</div>
         )}
 
         <Field label="Subject" required>
@@ -524,9 +524,9 @@ type Ticket = Omit<TicketRow, "status" | "priority" | "user" | "replies"> & {
 
 const priorityClass: Record<Ticket["priority"], string> = {
   low: "bg-bg-hover text-text-secondary",
-  medium: "bg-info/10 text-info",
-  high: "bg-warning/10 text-warning",
-  critical: "bg-danger/10 text-danger",
+  medium: "bg-info/10 text-info-text",
+  high: "bg-warning/10 text-warning-text",
+  critical: "bg-danger/10 text-danger-text",
 };
 
 // The boundary is what lets the build prerender this route. In a static
@@ -642,7 +642,7 @@ function TicketThread() {
 
       {/* Meta chips */}
       <div className="mb-6 flex flex-wrap items-center gap-2">
-        <span className={"inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium uppercase " + (ticket.status === "open" ? "bg-success/10 text-success" : "bg-text-muted/10 text-text-muted")}>
+        <span className={"inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium uppercase " + (ticket.status === "open" ? "bg-success/10 text-success-text" : "bg-text-muted/10 text-text-muted")}>
           {ticket.status}
         </span>
         <span className={"inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium capitalize " + priorityClass[ticket.priority]}>

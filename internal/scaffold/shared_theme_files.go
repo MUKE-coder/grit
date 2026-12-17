@@ -247,6 +247,17 @@ export interface ThemeColors {
   heroBg: string;
   /** Hero panel foreground. */
   heroFg: string;
+  /**
+   * Hero panel foreground for the secondary copy under the tagline.
+   *
+   * A VALUE, not an opacity. These lines used to be heroFg under an
+   * opacity-50 to opacity-80 utility, which is applied after the colour is
+   * chosen, so no contrast guard could see it: white at 60% on atlas's
+   * indigo panel renders 3.29:1 and every test in the repo was green
+   * (grit#340). Each value here is heroFg composited at 80% over heroBg,
+   * which is what the honest sites already rendered, and it is measured.
+   */
+  heroMuted: string;
 }
 
 export interface ThemeTokens {
@@ -284,6 +295,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       // accent: the whole point of the split is the contrast between them.
       heroBg: "#08090b",
       heroFg: "#edeef0",
+      heroMuted: "#bfc0c2",
     },
     radius: "0.625rem",
     authLayout: "split-static",
@@ -307,6 +319,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       accent: "#4f46e5",
       heroBg: "#4f46e5",
       heroFg: "#ffffff",
+      heroMuted: "#dcdafa",
     },
     radius: "0.625rem",
     authLayout: "split-static",
@@ -323,7 +336,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       fg: "#1d1d1f",
       card: "#ffffff",
       border: "#d2d2d7",
-      muted: "#86868b",
+      muted: "#727276",
       primary: "#1d1d1f",
       primaryFg: "#ffffff",
       accent: "#1d1d1f",
@@ -331,6 +344,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       // wallpaper — Apple's light section grey.
       heroBg: "#f5f5f7",
       heroFg: "#1d1d1f",
+      heroMuted: "#48484a",
     },
     radius: "0.75rem",
     authLayout: "centered",
@@ -347,7 +361,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       fg: "#1d1f26",
       card: "#ffffff",
       border: "#e0e4e9",
-      muted: "#8a94a6",
+      muted: "#68707e",
       primary: "#0051c3",
       primaryFg: "#ffffff",
       accent: "#f6821f",
@@ -355,6 +369,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       // white text.
       heroBg: "#003682",
       heroFg: "#ffffff",
+      heroMuted: "#ccd7e6",
     },
     radius: "0.5rem",
     authLayout: "split-carousel",
@@ -382,6 +397,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       accent: "#f43f5e",
       heroBg: "#fff1f2",
       heroFg: "#222222",
+      heroMuted: "#4e4b4c",
     },
     radius: "0.75rem",
     authLayout: "modal",
@@ -408,6 +424,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       accent: "#b45309",
       heroBg: "#fffbeb",
       heroFg: "#0f1111",
+      heroMuted: "#3f403d",
     },
     radius: "0.375rem",
     authLayout: "boxed",
@@ -433,6 +450,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       accent: "#0ea5e9",
       heroBg: "#e0f2fe",
       heroFg: "#0b1521",
+      heroMuted: "#36414d",
     },
     radius: "0.5rem",
     authLayout: "banner",
@@ -457,6 +475,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       accent: "#404040",
       heroBg: "#fafafa",
       heroFg: "#0a0a0a",
+      heroMuted: "#3a3a3a",
     },
     radius: "0.5rem",
     authLayout: "showcase",
@@ -482,6 +501,7 @@ export const themes: Record<ThemeName, ThemeTokens> = {
       accent: "#10b981",
       heroBg: "#ecfdf5",
       heroFg: "#064e3b",
+      heroMuted: "#347160",
     },
     radius: "0.5rem",
     authLayout: "quote",

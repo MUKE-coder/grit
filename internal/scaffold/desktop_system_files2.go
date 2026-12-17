@@ -87,7 +87,7 @@ function SystemBlogsPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <p className="truncate text-[14px] font-semibold text-foreground">{b.title}</p>
-                  <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + (b.published ? "bg-success/10 text-success" : "bg-surface-2 text-foreground-muted")}>
+                  <span className={"rounded-full px-2 py-0.5 text-[11px] font-medium " + (b.published ? "bg-success/10 text-success-text" : "bg-surface-2 text-foreground-muted")}>
                     {b.published ? "Published" : "Draft"}
                   </span>
                 </div>
@@ -193,7 +193,7 @@ function SystemBlogDetailPage() {
         description="Update this blog post"
         actions={
           <div className="flex items-center gap-2">
-            <button onClick={() => { if (confirm("Delete this post?")) remove.mutate(); }} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-[13px] text-danger hover:bg-danger/10">
+            <button onClick={() => { if (confirm("Delete this post?")) remove.mutate(); }} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-[13px] text-danger-text hover:bg-danger/10">
               <Trash2 className="h-4 w-4" /> Delete
             </button>
             <button onClick={() => save.mutate()} disabled={save.isPending} className="flex items-center gap-2 rounded-lg bg-accent px-3 py-2 text-[13px] font-semibold text-white hover:bg-accent-hover disabled:opacity-50">
@@ -250,9 +250,9 @@ interface Ticket {
 
 const prio: Record<Ticket["priority"], string> = {
   low: "bg-surface-2 text-foreground-muted",
-  medium: "bg-info/10 text-info",
-  high: "bg-warning/10 text-warning",
-  critical: "bg-danger/10 text-danger",
+  medium: "bg-info/10 text-info-text",
+  high: "bg-warning/10 text-warning-text",
+  critical: "bg-danger/10 text-danger-text",
 };
 
 function SystemSupportPage() {

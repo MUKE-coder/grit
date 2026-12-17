@@ -88,9 +88,9 @@ const METHODS: ReadonlyArray<{ value: AuditMethod; label: string }> = [
 ];
 
 function statusTone(status: number): string {
-  if (status >= 500) return "text-danger";
-  if (status >= 400) return "text-warning";
-  return "text-success";
+  if (status >= 500) return "text-danger-text";
+  if (status >= 400) return "text-warning-text";
+  return "text-success-text";
 }
 
 // A reseal trusts every entry from the break onward as it stands now, so it
@@ -131,10 +131,10 @@ function ResealPanel({ fromId, onDone }: { fromId?: string; onDone: () => void }
         </Button>
       </div>
       {reseal.isError && (
-        <p className="mt-2 text-xs text-danger">{failure ?? "Could not reseal the chain."}</p>
+        <p className="mt-2 text-xs text-danger-text">{failure ?? "Could not reseal the chain."}</p>
       )}
       {reseal.isSuccess && (
-        <p className="mt-2 text-xs text-success">
+        <p className="mt-2 text-xs text-success-text">
           Resealed {reseal.data.data.resealed.toLocaleString()} entries.
         </p>
       )}
@@ -211,8 +211,8 @@ export default function AuditLogPage() {
                 (!result || empty
                   ? "bg-accent-soft text-accent-text"
                   : result.valid
-                    ? "bg-success-soft text-success"
-                    : "bg-danger-soft text-danger")
+                    ? "bg-success-soft text-success-text"
+                    : "bg-danger-soft text-danger-text")
               }
               aria-hidden="true"
             >
@@ -271,7 +271,7 @@ export default function AuditLogPage() {
           )}
 
           {verify.isError && (
-            <p className="mt-3 text-sm text-danger">
+            <p className="mt-3 text-sm text-danger-text">
               Could not run the check. Very large logs can exceed the 60-second limit, so run it
               from a cron job instead.
             </p>

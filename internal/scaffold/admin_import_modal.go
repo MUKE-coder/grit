@@ -290,12 +290,12 @@ function PreviewStage({
         <p className="text-sm font-medium text-foreground flex-1 truncate">
           {fileName}
         </p>
-        <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-0.5 text-xs font-medium text-success">
+        <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-0.5 text-xs font-medium text-success-text">
           <CheckCircle className="h-3 w-3" />
           {validCount} valid
         </span>
         {invalidCount > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2.5 py-0.5 text-xs font-medium text-danger">
+          <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2.5 py-0.5 text-xs font-medium text-danger-text">
             <AlertCircle className="h-3 w-3" />
             {invalidCount} invalid
           </span>
@@ -304,7 +304,7 @@ function PreviewStage({
 
       {parsed.unknownHeaders.length > 0 && (
         <div className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3">
-          <p className="text-xs font-semibold text-warning mb-1">
+          <p className="text-xs font-semibold text-warning-text mb-1">
             Unknown columns ignored
           </p>
           <p className="text-xs text-text-secondary">
@@ -364,7 +364,7 @@ function PreviewRow({ row, fieldKeys }: { row: ParsedImportRow; fieldKeys: strin
       </td>
       <td className="px-3 py-2">
         {hasError ? (
-          <span title={row.errors.join("; ")} className="inline-flex items-center gap-1 text-xs text-danger">
+          <span title={row.errors.join("; ")} className="inline-flex items-center gap-1 text-xs text-danger-text">
             <AlertCircle className="h-3 w-3" />
             {row.errors[0]}
           </span>
@@ -412,7 +412,7 @@ function DoneStage({ summary }: { summary: SubmitSummary }) {
       </div>
       {summary.failed.length > 0 && (
         <div className="rounded-lg border border-danger/30 bg-danger/5 p-4">
-          <p className="text-sm font-semibold text-danger mb-2">
+          <p className="text-sm font-semibold text-danger-text mb-2">
             {summary.failed.length} failed
           </p>
           <ul className="space-y-1 max-h-48 overflow-y-auto">

@@ -373,7 +373,7 @@ export function PortalSkeleton({ rows = 3 }: { rows?: number }) {
 
 export function PortalError({ message }: { message?: string }) {
   return (
-    <div className="rounded-xl border border-danger/30 bg-danger/5 p-6 text-sm text-danger">
+    <div className="rounded-xl border border-danger/30 bg-danger/5 p-6 text-sm text-danger-text">
       {message ?? "That did not load. Try again in a moment."}
     </div>
   );
@@ -559,7 +559,7 @@ function PortalUpload({
         className="block w-full text-sm text-text-secondary file:mr-3 file:rounded-lg file:border-0 file:bg-bg-secondary file:px-3 file:py-2 file:text-sm file:text-foreground"
       />
       {busy ? <p className="text-xs text-text-secondary">Uploading...</p> : null}
-      {failed ? <p className="text-xs text-danger">{failed}</p> : null}
+      {failed ? <p className="text-xs text-danger-text">{failed}</p> : null}
       {current?.url ? (
         <a
           href={current.url}

@@ -132,6 +132,13 @@ const config: Config = {
         "accent-text": "var(--accent-text)",
         success: "color-mix(in srgb, var(--success) calc(<alpha-value> * 100%), transparent)",
         danger: "color-mix(in srgb, var(--danger) calc(<alpha-value> * 100%), transparent)",
+        // The status colours as text (grit#339). Plain var, like accent-text,
+        // because text is painted at full opacity; the color-mix wrappers
+        // above exist for the fills that are used at /10 and /20.
+        "success-text": "var(--success-text)",
+        "warning-text": "var(--warning-text)",
+        "danger-text": "var(--danger-text)",
+        "info-text": "var(--info-text)",
       },
       fontFamily: {
         sans: ["Onest", "system-ui", "sans-serif"],
@@ -242,11 +249,11 @@ func desktopIndexCSS() string {
   --bg-hover: #2a2a38;
   --border: #2a2a3a;
   --foreground: #e8e8f0;
-  --text-secondary: #9090a8;
+  --text-secondary: #a0a0b4;
   /* Was #606078: 3.24:1 on the page and 2.31:1 on --bg-hover. The admin
      replaced this exact value for this exact reason; this file was never
      read by the test that guards it. */
-  --text-muted: #9898b0;
+  --text-muted: #a0a0b6;
   --accent: #6c5ce7;
   --accent-hover: #7d6ff0;
   --accent-fg: #ffffff;
@@ -255,6 +262,12 @@ func desktopIndexCSS() string {
   --success: #00b894;
   --danger: #ff6b6b;
   --warning: #fdcb6e;
+  /* Each fill as text: #00b894 is 4.05:1 and #ff6b6b 3.76:1 on a /20 wash of
+     itself over --bg-hover, and this file has no --info at all (grit#339). */
+  --success-text: #6ee7b7;
+  --danger-text: #fca5a5;
+  --warning-text: #fcd34d;
+  --info-text: #7dd3fc;
 }
 
 .light {
@@ -274,6 +287,12 @@ func desktopIndexCSS() string {
   --success: #00b894;
   --danger: #ff6b6b;
   --warning: #fdcb6e;
+  /* The fills are a dark-mode set used on a light page, the same fault the
+     muted text above had: #fdcb6e as words is 1.25:1 here. */
+  --success-text: #065f46;
+  --danger-text: #991b1b;
+  --warning-text: #92400e;
+  --info-text: #075985;
 }
 
 body {

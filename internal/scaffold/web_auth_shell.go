@@ -135,7 +135,7 @@ function ErrorBanner({ message }: { message?: string }) {
   return (
     <div
       role="alert"
-      className="mt-6 rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger"
+      className="mt-6 rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-text"
     >
       {message}
     </div>

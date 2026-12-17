@@ -965,7 +965,7 @@ export function UpdateModal({ update, onClose }: Props) {
           )}
 
           {progress.status === 'downloaded' && (
-            <div className="flex items-center gap-2 text-sm text-success">
+            <div className="flex items-center gap-2 text-sm text-success-text">
               <Check className="h-4 w-4" />
               <span>Downloaded — ready to install.</span>
             </div>

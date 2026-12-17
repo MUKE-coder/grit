@@ -51,7 +51,7 @@ const readings = [
     value: "Confirmed",
     hint: "you@example.com",
     icon: BadgeCheck,
-    tone: "bg-success/10 text-success",
+    tone: "bg-success/10 text-success-text",
   },
   {
     label: "Profile",

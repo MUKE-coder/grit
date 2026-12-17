@@ -225,7 +225,7 @@ export default function WebhooksPage() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="truncate font-mono text-sm text-foreground">{s.url}</span>
-                    <span className={"rounded-full px-2 py-0.5 text-[10px] font-medium " + (s.active ? "bg-success/15 text-success" : "bg-bg-hover text-text-muted")}>
+                    <span className={"rounded-full px-2 py-0.5 text-[10px] font-medium " + (s.active ? "bg-success/15 text-success-text" : "bg-bg-hover text-text-muted")}>
                       {s.active ? "active" : "paused"}
                     </span>
                   </div>
@@ -297,7 +297,7 @@ function DeliveryLog({ subscriptionId }: { subscriptionId: number }) {
               <tr key={d.id} className="border-b border-border/50 last:border-0">
                 <td className="py-1.5 font-mono text-xs text-foreground">{d.event_type}</td>
                 <td className="py-1.5">
-                  <span className={"rounded-full px-2 py-0.5 text-[10px] font-medium " + (d.status === "success" ? "bg-success/15 text-success" : d.status === "failed" ? "bg-danger/15 text-danger" : "bg-warning/15 text-warning")}>
+                  <span className={"rounded-full px-2 py-0.5 text-[10px] font-medium " + (d.status === "success" ? "bg-success/15 text-success-text" : d.status === "failed" ? "bg-danger/15 text-danger-text" : "bg-warning/15 text-warning-text")}>
                     {d.status}
                   </span>
                 </td>

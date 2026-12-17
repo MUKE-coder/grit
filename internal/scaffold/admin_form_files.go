@@ -1875,7 +1875,7 @@ export function TextField({ field, value, onChange, error, onGenerate }: TextFie
       {field.description && !error && (
         <p className="text-xs text-text-muted">{field.description}</p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -1914,7 +1914,7 @@ export function TextareaField({ field, value, onChange, error }: TextareaFieldPr
       {field.description && !error && (
         <p className="text-xs text-text-muted">{field.description}</p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -2098,7 +2098,7 @@ export function NumberField({ field, value, onChange, error, onGenerate }: Numbe
       {field.description && !error && (
         <p className="text-xs text-text-muted">{field.description}</p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -2385,7 +2385,7 @@ export function SelectField({ field, value, onChange, error }: SelectFieldProps)
       {field.description && !error && (
         <p className="text-xs text-text-muted">{field.description}</p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -2780,7 +2780,7 @@ export function DateField({ field, value, onChange, error }: DateFieldProps) {
       {field.description && !error && (
         <p className="text-xs text-text-muted">{field.description}</p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -2826,7 +2826,7 @@ export function ToggleField({ field, value, onChange, error }: ToggleFieldProps)
       {field.description && !error && (
         <p className="text-xs text-text-muted">{field.description}</p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -2875,7 +2875,7 @@ export function CheckboxField({ field, value, onChange, error }: CheckboxFieldPr
           )}
         </span>
       </button>
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -2987,7 +2987,7 @@ export function RadioField({ field, value, onChange, error }: RadioFieldProps) {
       {field.description && !error && (
         <p className="text-xs text-text-muted">{field.description}</p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -3108,7 +3108,7 @@ export function CheckboxGroupField({ field, value, onChange, error }: CheckboxGr
       {field.description && !error && (
         <p className="text-xs text-text-muted">{field.description}</p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -3260,7 +3260,7 @@ export function LineItemsField({ field, value, onChange, error }: LineItemsField
         </table>
       </div>
       {field.description && !error && <p className="text-xs text-text-muted">{field.description}</p>}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -4432,7 +4432,7 @@ export function MultiRelationshipSelectField({
               type="button"
               onClick={() => toggleItem(id)}
               aria-label={"Remove " + label}
-              className="ml-0.5 rounded-full p-0.5 hover:bg-danger/20 hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="ml-0.5 rounded-full p-0.5 hover:bg-danger/20 hover:text-danger-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X className="h-3 w-3" aria-hidden="true" />
             </button>
@@ -4824,7 +4824,7 @@ export function MoneyField({ field, value, onChange, error }: MoneyFieldProps) {
           {currency} has no minor unit, so this is a whole number.
         </p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }

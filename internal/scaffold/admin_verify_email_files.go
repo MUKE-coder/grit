@@ -229,7 +229,7 @@ export function EmailVerifiedBanner() {
         </p>
 
         {sent && !devLink ? (
-          <span className="inline-flex items-center gap-1.5 text-sm text-success">
+          <span className="inline-flex items-center gap-1.5 text-sm text-success-text">
             <Check className="h-3.5 w-3.5" />
             Sent, check your inbox
           </span>

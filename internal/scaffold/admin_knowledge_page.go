@@ -185,7 +185,7 @@ export default function KnowledgePage() {
                       remove.mutate(doc.id);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-danger transition-colors hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-danger-text transition-colors hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Remove
@@ -305,7 +305,7 @@ function AddDocument({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
         <span className="text-xs text-text-muted">{SUPPORTED_LABEL}</span>
       </div>
 
-      {trouble ? <p className="text-sm leading-relaxed text-warning">{trouble}</p> : null}
+      {trouble ? <p className="text-sm leading-relaxed text-warning-text">{trouble}</p> : null}
 
       <div>
         <label htmlFor="kb-text" className="mb-1 block text-sm font-medium text-foreground">
@@ -328,7 +328,7 @@ function AddDocument({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
       </div>
 
       {save.isError ? (
-        <p className="text-sm text-warning">
+        <p className="text-sm text-warning-text">
           That could not be saved. It may be larger than the knowledge base takes
           in one piece.
         </p>

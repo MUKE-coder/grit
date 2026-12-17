@@ -315,7 +315,7 @@ export function AskComposer({
         </ul>
       ) : null}
 
-      {trouble ? <p className="mb-2 text-xs leading-relaxed text-warning">{trouble}</p> : null}
+      {trouble ? <p className="mb-2 text-xs leading-relaxed text-warning-text">{trouble}</p> : null}
 
       {/* One bordered box holding the text and its controls, rather than a
           field with buttons beside it: the controls belong to the message. */}
@@ -369,7 +369,7 @@ export function AskComposer({
               className={
                 "inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 " +
                 (listening
-                  ? "bg-danger/10 text-danger"
+                  ? "bg-danger/10 text-danger-text"
                   : "text-text-muted hover:bg-bg-hover hover:text-foreground")
               }
             >

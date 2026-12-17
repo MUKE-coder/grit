@@ -436,7 +436,7 @@ export default function SystemHealthPage() {
       />
 
       {isError && (
-        <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger">
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-danger-line bg-danger-soft px-4 py-3 text-sm text-danger-text">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
             The API did not answer /api/health. Nothing can be reported about the
@@ -458,9 +458,9 @@ export default function SystemHealthPage() {
                 className={
                   "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg " +
                   (overall === "ok"
-                    ? "bg-success-soft text-success"
+                    ? "bg-success-soft text-success-text"
                     : overall === "degraded"
-                      ? "bg-danger-soft text-danger"
+                      ? "bg-danger-soft text-danger-text"
                       : "bg-bg-hover text-text-muted")
                 }
               >
@@ -580,8 +580,8 @@ function HealthGroup({ title, cards }: { title: string; cards: Card[] }) {
 // without Redis should not show a red card: that is how an operator learns to
 // ignore this page.
 const TONES: Record<HealthState, { card: string; icon: string }> = {
-  ok: { card: "border-success/30 bg-success/5", icon: "text-success" },
-  degraded: { card: "border-danger/30 bg-danger/5", icon: "text-danger" },
+  ok: { card: "border-success/30 bg-success/5", icon: "text-success-text" },
+  degraded: { card: "border-danger/30 bg-danger/5", icon: "text-danger-text" },
   off: { card: "border-border bg-bg-elevated", icon: "text-text-muted" },
   unknown: { card: "border-border bg-bg-elevated", icon: "text-text-muted" },
 };

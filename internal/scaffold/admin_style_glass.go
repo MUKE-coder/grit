@@ -66,7 +66,7 @@ export default function LoginPage() {
           {/* Form */}
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
             {serverError && (
-              <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger">
+              <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger-text">
                 {(serverError as unknown as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message || "Invalid credentials"}
               </div>
             )}
@@ -84,7 +84,7 @@ export default function LoginPage() {
                 placeholder="you@example.com"
                 autoFocus
               />
-              {errors.email && <p className="text-sm text-danger">{errors.email.message}</p>}
+              {errors.email && <p className="text-sm text-danger-text">{errors.email.message}</p>}
             </div>
 
             <div className="space-y-2">
@@ -108,7 +108,7 @@ export default function LoginPage() {
                   {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
               </div>
-              {errors.password && <p className="text-sm text-danger">{errors.password.message}</p>}
+              {errors.password && <p className="text-sm text-danger-text">{errors.password.message}</p>}
             </div>
 
             <div className="flex items-center justify-between">
@@ -221,7 +221,7 @@ export default function SignUpPage() {
           {/* Form */}
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
             {serverError && (
-              <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger">
+              <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger-text">
                 {(serverError as unknown as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message || "Registration failed"}
               </div>
             )}
@@ -239,7 +239,7 @@ export default function SignUpPage() {
                   placeholder="John"
                   autoFocus
                 />
-                {errors.firstName && <p className="text-sm text-danger">{errors.firstName.message}</p>}
+                {errors.firstName && <p className="text-sm text-danger-text">{errors.firstName.message}</p>}
               </div>
               <div className="space-y-2">
                 <label htmlFor="lastName" className="block text-sm font-medium text-foreground/80">
@@ -252,7 +252,7 @@ export default function SignUpPage() {
                   className={errors.lastName ? errorInputClass : inputClass}
                   placeholder="Doe"
                 />
-                {errors.lastName && <p className="text-sm text-danger">{errors.lastName.message}</p>}
+                {errors.lastName && <p className="text-sm text-danger-text">{errors.lastName.message}</p>}
               </div>
             </div>
 
@@ -268,7 +268,7 @@ export default function SignUpPage() {
                 className={errors.email ? errorInputClass : inputClass}
                 placeholder="you@example.com"
               />
-              {errors.email && <p className="text-sm text-danger">{errors.email.message}</p>}
+              {errors.email && <p className="text-sm text-danger-text">{errors.email.message}</p>}
             </div>
 
             <div className="space-y-2">
@@ -292,7 +292,7 @@ export default function SignUpPage() {
                   {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
               </div>
-              {errors.password && <p className="text-sm text-danger">{errors.password.message}</p>}
+              {errors.password && <p className="text-sm text-danger-text">{errors.password.message}</p>}
               <PasswordStrength
                 value={watch("password") ?? ""}
                 about={[watch("email") ?? "", watch("firstName") ?? "", watch("lastName") ?? ""]}
@@ -320,7 +320,7 @@ export default function SignUpPage() {
                   {showConfirmPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
               </div>
-              {errors.confirmPassword && <p className="text-sm text-danger">{errors.confirmPassword.message}</p>}
+              {errors.confirmPassword && <p className="text-sm text-danger-text">{errors.confirmPassword.message}</p>}
             </div>
 
             <button
@@ -454,7 +454,7 @@ export default function ForgotPasswordPage() {
                   placeholder="you@example.com"
                   autoFocus
                 />
-                {errors.email && <p className="text-sm text-danger">{errors.email.message}</p>}
+                {errors.email && <p className="text-sm text-danger-text">{errors.email.message}</p>}
               </div>
 
               <button
@@ -558,7 +558,7 @@ export default function AdminDashboard() {
                 <p className="text-xs text-foreground/50 mt-0.5">Resources</p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/5 backdrop-blur-xl px-5 py-3 text-center">
-                <p className="text-2xl font-bold text-success">OK</p>
+                <p className="text-2xl font-bold text-success-text">OK</p>
                 <p className="text-xs text-foreground/50 mt-0.5">Status</p>
               </div>
             </div>
@@ -621,7 +621,7 @@ export default function AdminDashboard() {
             className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/5 backdrop-blur-sm px-4 py-3 hover:border-accent/20 hover:bg-white/10 transition-grit group"
           >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-info/10 border border-info/20">
-              <span className="text-info text-sm font-bold">DB</span>
+              <span className="text-info-text text-sm font-bold">DB</span>
             </div>
             <div>
               <p className="text-sm font-medium text-foreground group-hover:text-accent transition-colors">GORM Studio</p>
@@ -635,7 +635,7 @@ export default function AdminDashboard() {
             className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/5 backdrop-blur-sm px-4 py-3 hover:border-accent/20 hover:bg-white/10 transition-grit group"
           >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success/10 border border-success/20">
-              <span className="text-success text-sm font-bold">OK</span>
+              <span className="text-success-text text-sm font-bold">OK</span>
             </div>
             <div>
               <p className="text-sm font-medium text-foreground group-hover:text-accent transition-colors">API Health</p>
@@ -647,7 +647,7 @@ export default function AdminDashboard() {
             className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/5 backdrop-blur-sm px-4 py-3 hover:border-accent/20 hover:bg-white/10 transition-grit group"
           >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning/10 border border-warning/20">
-              <span className="text-warning text-sm font-bold">Q</span>
+              <span className="text-warning-text text-sm font-bold">Q</span>
             </div>
             <div>
               <p className="text-sm font-medium text-foreground group-hover:text-accent transition-colors">Job Queue</p>

@@ -432,7 +432,7 @@ function Instructions({ current }: { current: string }) {
       />
 
       {save.isError ? (
-        <p className="mt-2 text-sm text-warning">
+        <p className="mt-2 text-sm text-warning-text">
           That could not be saved. You may not have permission to change settings.
         </p>
       ) : null}
@@ -534,7 +534,7 @@ function ConnectedAgents({
                       revoke.mutate(agent.id);
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-danger transition-colors hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-danger-text transition-colors hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Revoke
@@ -784,7 +784,7 @@ function GrantRow({
             </span>
           ))}
           {grant.writes ? (
-            <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[0.6875rem] font-semibold text-warning">
+            <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[0.6875rem] font-semibold text-warning-text">
               Makes changes
             </span>
           ) : null}

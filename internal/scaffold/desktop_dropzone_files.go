@@ -132,12 +132,12 @@ export function FileDropzone({ value, onChange, multiple, accept, label }: FileD
               )}
               <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">{f.name}</span>
               {isPending(f) && (
-                <span className="shrink-0 rounded-full bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning">Pending</span>
+                <span className="shrink-0 rounded-full bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning-text">Pending</span>
               )}
               <button
                 type="button"
                 onClick={() => removeAt(i)}
-                className="rounded p-1 text-foreground-muted hover:bg-danger/10 hover:text-danger"
+                className="rounded p-1 text-foreground-muted hover:bg-danger/10 hover:text-danger-text"
                 title="Remove"
               >
                 <X className="h-3.5 w-3.5" />

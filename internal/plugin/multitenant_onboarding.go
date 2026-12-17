@@ -132,7 +132,7 @@ function OnboardingForm() {
             }
           />
           {error ? (
-            <p id="organization-error" role="alert" className="mt-2 text-sm text-danger">
+            <p id="organization-error" role="alert" className="mt-2 text-sm text-danger-text">
               {error}
             </p>
           ) : (

@@ -342,9 +342,9 @@ import { safeHref } from "@/lib/safe-href";
 import { apiClient } from "@/lib/api-client";
 
 const severityClass: Record<Notification["severity"], string> = {
-  critical: "bg-danger/10 text-danger",
-  high:     "bg-warning/10 text-warning",
-  medium:   "bg-info/10 text-info",
+  critical: "bg-danger/10 text-danger-text",
+  high:     "bg-warning/10 text-warning-text",
+  medium:   "bg-info/10 text-info-text",
   low:      "bg-bg-hover text-text-secondary",
   info:     "bg-bg-hover text-text-secondary",
 };

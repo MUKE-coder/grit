@@ -103,7 +103,7 @@ export default function TrashPage() {
       />
 
       {error && (
-        <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
+        <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger-text">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </div>
@@ -137,7 +137,7 @@ export default function TrashPage() {
           <button
             type="button"
             onClick={() => setConfirm({ kind: "empty" })}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-danger/30 px-3 py-1.5 text-sm text-danger transition-colors hover:bg-danger/10"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-danger/30 px-3 py-1.5 text-sm text-danger-text transition-colors hover:bg-danger/10"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             Empty {humanise(active).toLowerCase()}
@@ -193,7 +193,7 @@ export default function TrashPage() {
                       <button
                         type="button"
                         onClick={() => setConfirm({ kind: "purge", item })}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1 text-xs text-danger transition-colors hover:bg-danger/10"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1 text-xs text-danger-text transition-colors hover:bg-danger/10"
                       >
                         <Trash2 className="h-3 w-3" aria-hidden="true" />
                         Delete forever

@@ -1750,7 +1750,7 @@ function PendingRow({
         {entry.HasConflict && onResolve && (
           <button
             onClick={onResolve}
-            className="shrink-0 h-7 px-2.5 rounded-md bg-warning/10 hover:bg-warning/20 text-warning text-[11.5px] font-medium"
+            className="shrink-0 h-7 px-2.5 rounded-md bg-warning/10 hover:bg-warning/20 text-warning-text text-[11.5px] font-medium"
           >
             Resolve
           </button>

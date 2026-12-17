@@ -240,10 +240,10 @@ func adminAtlasAuthShell() string {
           >
             {brand.tagline}
           </h1>
-          <p className="text-lg opacity-80">{brand.description}</p>
+          <p className="text-lg" style={{ color: t.heroMuted }}>{brand.description}</p>
         </div>
 
-        <p className="text-sm opacity-60">Built with Grit: Go + React framework</p>
+        <p className="text-sm" style={{ color: t.heroMuted }}>Built with Grit: Go + React framework</p>
       </div>
 
       {/* Right form panel. main, not div: this is the page's content, and
@@ -450,12 +450,12 @@ export function PulseAuthShell({ theme, mode, title, subtitle, children, errorMe
       </div>
 
       {/* Right hero carousel */}
-      <PulseHeroCarousel accent={t.accent} fg={t.heroFg} bg={t.heroBg} fontDisplay={f.display} />
+      <PulseHeroCarousel accent={t.accent} fg={t.heroFg} muted={t.heroMuted} bg={t.heroBg} fontDisplay={f.display} />
     </div>
   );
 }
 
-function PulseHeroCarousel({ accent, fg, bg, fontDisplay }: { accent: string; fg: string; bg: string; fontDisplay: string }) {
+function PulseHeroCarousel({ accent, fg, muted, bg, fontDisplay }: { accent: string; fg: string; muted: string; bg: string; fontDisplay: string }) {
   const images = brand.hero.images.filter(Boolean);
   const [idx, setIdx] = useState(0);
 
@@ -484,7 +484,7 @@ function PulseHeroCarousel({ accent, fg, bg, fontDisplay }: { accent: string; fg
             <h3 className="text-2xl font-bold whitespace-pre-line" style={{ fontFamily: fontDisplay }}>
               {brand.tagline}
             </h3>
-            <p className="text-sm opacity-70">{brand.description}</p>
+            <p className="text-sm" style={{ color: muted }}>{brand.description}</p>
           </div>
         </div>
       )}

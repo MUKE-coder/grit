@@ -200,7 +200,9 @@ func classListSources(t *testing.T) []string {
 	t.Helper()
 
 	var sources []string
-	for _, tree := range []string{".", filepath.Join("..", "plugin")} {
+	// internal/generate writes the portal pages and the desktop resource
+	// screens, and a sweep is blind to the directories it does not walk.
+	for _, tree := range []string{".", filepath.Join("..", "plugin"), filepath.Join("..", "generate")} {
 		err := filepath.WalkDir(tree, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -222,7 +224,7 @@ func classListSources(t *testing.T) []string {
 			t.Fatal(err)
 		}
 	}
-	if len(sources) < 400 {
+	if len(sources) < 450 {
 		t.Fatalf("only read %d sources, so the sweep is looking in the wrong place", len(sources))
 	}
 	tmpl := 0

@@ -251,7 +251,7 @@ export function TwoFactorCard() {
           className={
             "ml-auto shrink-0 rounded-full px-2.5 py-1 text-xs font-medium " +
             (status?.enabled
-              ? "bg-success/15 text-success"
+              ? "bg-success/15 text-success-text"
               : "bg-bg-tertiary text-text-muted")
           }
         >
@@ -261,7 +261,7 @@ export function TwoFactorCard() {
 
       <div className="mt-5 space-y-5">
         {error && (
-          <p className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
+          <p className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger-text">{error}</p>
         )}
 
         {codes && <BackupCodes codes={codes} onDone={() => setCodes(null)} />}
@@ -395,7 +395,7 @@ export function TwoFactorCard() {
                   <button
                     type="button"
                     onClick={() => revoke.mutate(undefined)}
-                    className="text-xs text-danger hover:underline"
+                    className="text-xs text-danger-text hover:underline"
                   >
                     Revoke all
                   </button>
@@ -473,7 +473,7 @@ export function TwoFactorCard() {
                 <button
                   type="button"
                   onClick={() => setDisabling(true)}
-                  className="text-sm text-danger hover:underline"
+                  className="text-sm text-danger-text hover:underline"
                 >
                   Turn off two-factor authentication
                 </button>

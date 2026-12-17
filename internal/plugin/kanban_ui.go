@@ -402,7 +402,7 @@ function Column({ boardId, column }: { boardId: string; column: BoardColumn }) {
         <span
           className={
             "rounded-full px-2 py-0.5 text-xs tabular-nums " +
-            (atLimit ? "bg-warning/15 text-warning" : "bg-bg-tertiary text-muted")
+            (atLimit ? "bg-warning/15 text-warning-text" : "bg-bg-tertiary text-muted")
           }
           title={column.wip_limit > 0 ? "Work-in-progress limit: " + column.wip_limit : undefined}
         >
@@ -549,7 +549,7 @@ export function CardComposer({
 
   if (disabled) {
     return (
-      <p className="border-t border-border px-3 py-2 text-xs text-warning">
+      <p className="border-t border-border px-3 py-2 text-xs text-warning-text">
         At its work-in-progress limit
       </p>
     );
@@ -778,7 +778,7 @@ export default function BoardDetailPage() {
   const { data: board, isLoading, error } = useBoard(id);
 
   if (isLoading) return <p className="p-6 text-sm text-muted">Loading board</p>;
-  if (error || !board) return <p className="p-6 text-sm text-danger">That board could not be loaded.</p>;
+  if (error || !board) return <p className="p-6 text-sm text-danger-text">That board could not be loaded.</p>;
 
   return (
     <div className="space-y-5 p-6">
@@ -812,7 +812,7 @@ export default function BoardDetailPage() {
   const { data: board, isLoading, error } = useBoard(id);
 
   if (isLoading) return <p className="p-6 text-sm text-muted">Loading board</p>;
-  if (error || !board) return <p className="p-6 text-sm text-danger">That board could not be loaded.</p>;
+  if (error || !board) return <p className="p-6 text-sm text-danger-text">That board could not be loaded.</p>;
 
   return (
     <div className="space-y-5 p-6">

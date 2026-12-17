@@ -234,7 +234,7 @@ export function DataGrid({
                       onClick={() => onRemoveRow(row.key)}
                       disabled={disabled || rows.length === 1}
                       aria-label={"Remove row " + (rowIndex + 1)}
-                      className="rounded p-1.5 text-text-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-30"
+                      className="rounded p-1.5 text-text-muted transition-colors hover:bg-danger/10 hover:text-danger-text disabled:opacity-30"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -250,7 +250,7 @@ export function DataGrid({
               <tr key={row.key + "-error"}>
                 <td />
                 <td colSpan={columns.length + (onRemoveRow ? 1 : 0)} className="border-b border-border px-2 py-1">
-                  <p role="alert" className="text-xs text-danger">
+                  <p role="alert" className="text-xs text-danger-text">
                     Row {rowIndex + 1}: {rowErrors[row.key]}
                   </p>
                 </td>
@@ -716,7 +716,7 @@ function UploadCell({
         <span
           role="alert"
           title={failed}
-          className="shrink-0 text-xs font-medium text-danger"
+          className="shrink-0 text-xs font-medium text-danger-text"
         >
           Failed
         </span>
@@ -902,7 +902,7 @@ export function GridDialog({
         </header>
 
         {error && (
-          <p role="alert" className="border-b border-danger/30 bg-danger/10 px-5 py-2.5 text-sm text-danger">
+          <p role="alert" className="border-b border-danger/30 bg-danger/10 px-5 py-2.5 text-sm text-danger-text">
             {error}
           </p>
         )}

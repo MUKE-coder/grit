@@ -799,7 +799,7 @@ function Fields({ tool, fields }: { tool: string; fields: FieldNote[] }) {
           <li key={field.name} className="flex items-baseline gap-3 px-3.5 py-1.5">
             <span className="font-mono text-xs text-foreground">{field.name}</span>
             <span className="text-xs text-text-muted">{field.type}</span>
-            {field.required ? <span className="text-xs text-warning">required</span> : null}
+            {field.required ? <span className="text-xs text-warning-text">required</span> : null}
           </li>
         ))}
       </ul>

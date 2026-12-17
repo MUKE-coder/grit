@@ -484,8 +484,8 @@ const accentTextClass: Record<StatTileProps["accent"], string> = {
 };
 
 const sublabelClass: Record<NonNullable<StatTileProps["sublabelTone"]>, string> = {
-  success: "text-success",
-  danger: "text-danger",
+  success: "text-success-text",
+  danger: "text-danger-text",
   muted: "text-text-muted",
 };
 
@@ -668,19 +668,19 @@ type Tab = (typeof TABS)[number];
 // generic activity icon when an action doesn't match any known prefix.
 function actionChip(action: string): { label: string; icon: React.ReactNode; tone: string } {
   if (action.startsWith("auth.login_failed") || action === "auth.login_blocked")
-    return { label: "Auth failed", icon: <Shield className="h-3.5 w-3.5" />, tone: "bg-danger/10 text-danger" };
+    return { label: "Auth failed", icon: <Shield className="h-3.5 w-3.5" />, tone: "bg-danger/10 text-danger-text" };
   if (action.startsWith("auth.login"))
-    return { label: "Sign-in", icon: <LogIn className="h-3.5 w-3.5" />, tone: "bg-success/10 text-success" };
+    return { label: "Sign-in", icon: <LogIn className="h-3.5 w-3.5" />, tone: "bg-success/10 text-success-text" };
   if (action.startsWith("auth.logout"))
     return { label: "Sign-out", icon: <LogOut className="h-3.5 w-3.5" />, tone: "bg-text-muted/10 text-text-secondary" };
   if (action.startsWith("auth.register"))
-    return { label: "Sign-up", icon: <UserPlus className="h-3.5 w-3.5" />, tone: "bg-info/10 text-info" };
+    return { label: "Sign-up", icon: <UserPlus className="h-3.5 w-3.5" />, tone: "bg-info/10 text-info-text" };
   if (action.startsWith("ticket"))
-    return { label: "Ticket", icon: <FileText className="h-3.5 w-3.5" />, tone: "bg-warning/10 text-warning" };
+    return { label: "Ticket", icon: <FileText className="h-3.5 w-3.5" />, tone: "bg-warning/10 text-warning-text" };
   if (action.startsWith("sale") || action.startsWith("order"))
     return { label: "Sale", icon: <ShoppingCart className="h-3.5 w-3.5" />, tone: "bg-accent/10 text-accent-text" };
   if (action.startsWith("user"))
-    return { label: "User", icon: <UsersIcon className="h-3.5 w-3.5" />, tone: "bg-info/10 text-info" };
+    return { label: "User", icon: <UsersIcon className="h-3.5 w-3.5" />, tone: "bg-info/10 text-info-text" };
   if (action.startsWith("settings"))
     return { label: "Settings", icon: <SettingsIcon className="h-3.5 w-3.5" />, tone: "bg-text-muted/10 text-text-secondary" };
   return { label: "Event", icon: <ActivityIcon className="h-3.5 w-3.5" />, tone: "bg-accent/10 text-accent-text" };
@@ -1018,7 +1018,7 @@ function SummaryCard({
   // rather than in the colour of the thing that is not happening.
   const hintClass =
     value === 0 && (tone === "warning" || tone === "danger")
-      ? "text-success"
+      ? "text-success-text"
       : "text-text-muted";
 
   return (

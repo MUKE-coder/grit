@@ -406,11 +406,11 @@ func adminMonoAuthShell() string {
           style={{ background: t.fg, color: t.bg }}
         >
           <p className="text-2xl font-semibold leading-snug">{brand.proof.headline}</p>
-          <p className="text-sm opacity-80">{brand.proof.subheadline}</p>
+          <p className="text-sm">{brand.proof.subheadline}</p>
         </div>
         <ul className="grid gap-3">
           {points.map((point: string) => (
-            <li key={point} className="flex items-center gap-3 text-sm" style={{ color: t.muted }}>
+            <li key={point} className="flex items-center gap-3 text-sm" style={{ color: t.heroMuted }}>
               <span aria-hidden="true" style={{ color: t.fg }}>&#10003;</span>
               {point}
             </li>

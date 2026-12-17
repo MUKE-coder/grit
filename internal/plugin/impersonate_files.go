@@ -237,7 +237,7 @@ export function ImpersonationBanner() {
       <button
         onClick={() => stop.mutate()}
         disabled={stop.isPending}
-        className="shrink-0 rounded-lg border border-warning/40 bg-bg-elevated px-3 py-1.5 text-xs font-medium text-warning hover:bg-warning/10 disabled:opacity-50"
+        className="shrink-0 rounded-lg border border-warning/40 bg-bg-elevated px-3 py-1.5 text-xs font-medium text-warning-text hover:bg-warning/10 disabled:opacity-50"
       >
         {stop.isPending ? "Returning…" : "Return to your account"}
       </button>

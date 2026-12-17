@@ -3076,7 +3076,7 @@ export default function AdminDashboard() {
               className="flex items-center gap-3 rounded-lg border border-border bg-bg-tertiary px-4 py-3 hover:border-accent/30 hover:bg-bg-hover transition-grit group"
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-info/10">
-                <span className="text-info text-sm font-bold">DB</span>
+                <span className="text-info-text text-sm font-bold">DB</span>
               </div>
               <div>
                 <p className="text-sm font-medium text-foreground group-hover:text-accent transition-colors">GORM Studio</p>
@@ -3090,7 +3090,7 @@ export default function AdminDashboard() {
               className="flex items-center gap-3 rounded-lg border border-border bg-bg-tertiary px-4 py-3 hover:border-accent/30 hover:bg-bg-hover transition-grit group"
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-success/10">
-                <span className="text-success text-sm font-bold">OK</span>
+                <span className="text-success-text text-sm font-bold">OK</span>
               </div>
               <div>
                 <p className="text-sm font-medium text-foreground group-hover:text-accent transition-colors">API Health</p>
@@ -3102,7 +3102,7 @@ export default function AdminDashboard() {
               className="flex items-center gap-3 rounded-lg border border-border bg-bg-tertiary px-4 py-3 hover:border-accent/30 hover:bg-bg-hover transition-grit group"
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-warning/10">
-                <span className="text-warning text-sm font-bold">Q</span>
+                <span className="text-warning-text text-sm font-bold">Q</span>
               </div>
               <div>
                 <p className="text-sm font-medium text-foreground group-hover:text-accent transition-colors">Job Queue</p>
@@ -3339,7 +3339,7 @@ export function BulkActionBar({
   const base =
     "inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
   const neutral = base + " border-border bg-bg-secondary text-foreground hover:bg-bg-hover";
-  const danger = base + " border-danger/40 bg-transparent text-danger hover:bg-danger/10";
+  const danger = base + " border-danger/40 bg-transparent text-danger-text hover:bg-danger/10";
 
   return (
     <section

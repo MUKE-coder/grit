@@ -268,7 +268,7 @@ export default function AccessReviewPage() {
           </div>
 
           {openM.isError && (
-            <p className="text-sm text-danger">Could not start the review. Please try again.</p>
+            <p className="text-sm text-danger-text">Could not start the review. Please try again.</p>
           )}
         </div>
       </ResponsiveSheet>
@@ -447,7 +447,7 @@ export default function AccessReviewPage() {
                                 type="button"
                                 onClick={() => decideM.mutate({ itemId: it.id, decision: "approved" })}
                                 disabled={decideM.isPending}
-                                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-[13px] text-text-secondary transition-grit hover:border-success-line hover:bg-success-soft hover:text-success disabled:opacity-40"
+                                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-[13px] text-text-secondary transition-grit hover:border-success-line hover:bg-success-soft hover:text-success-text disabled:opacity-40"
                               >
                                 <Check className="h-3.5 w-3.5" aria-hidden="true" /> Keep
                               </button>
@@ -455,7 +455,7 @@ export default function AccessReviewPage() {
                                 type="button"
                                 onClick={() => decideM.mutate({ itemId: it.id, decision: "revoked" })}
                                 disabled={decideM.isPending}
-                                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-[13px] text-text-secondary transition-grit hover:border-danger-line hover:bg-danger-soft hover:text-danger disabled:opacity-40"
+                                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-[13px] text-text-secondary transition-grit hover:border-danger-line hover:bg-danger-soft hover:text-danger-text disabled:opacity-40"
                               >
                                 <X className="h-3.5 w-3.5" aria-hidden="true" /> Revoke
                               </button>

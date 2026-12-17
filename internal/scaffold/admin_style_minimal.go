@@ -48,7 +48,7 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             {serverError && (
-              <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger">
+              <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger-text">
                 {(serverError as unknown as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message || "Invalid credentials"}
               </div>
             )}
@@ -66,7 +66,7 @@ export default function LoginPage() {
                 placeholder="you@example.com"
                 autoFocus
               />
-              {errors.email && <p className="text-sm text-danger">{errors.email.message}</p>}
+              {errors.email && <p className="text-sm text-danger-text">{errors.email.message}</p>}
             </div>
 
             <div className="space-y-1.5">
@@ -90,7 +90,7 @@ export default function LoginPage() {
                   {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
               </div>
-              {errors.password && <p className="text-sm text-danger">{errors.password.message}</p>}
+              {errors.password && <p className="text-sm text-danger-text">{errors.password.message}</p>}
             </div>
 
             <div className="flex justify-end">
@@ -175,7 +175,7 @@ export default function SignUpPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             {serverError && (
-              <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger">
+              <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger-text">
                 {(serverError as unknown as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message || "Registration failed"}
               </div>
             )}
@@ -193,7 +193,7 @@ export default function SignUpPage() {
                   placeholder="John"
                   autoFocus
                 />
-                {errors.firstName && <p className="text-sm text-danger">{errors.firstName.message}</p>}
+                {errors.firstName && <p className="text-sm text-danger-text">{errors.firstName.message}</p>}
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="lastName" className="block text-sm text-text-secondary">
@@ -206,7 +206,7 @@ export default function SignUpPage() {
                   className={errors.lastName ? errorInputClass : inputClass}
                   placeholder="Doe"
                 />
-                {errors.lastName && <p className="text-sm text-danger">{errors.lastName.message}</p>}
+                {errors.lastName && <p className="text-sm text-danger-text">{errors.lastName.message}</p>}
               </div>
             </div>
 
@@ -222,7 +222,7 @@ export default function SignUpPage() {
                 className={errors.email ? errorInputClass : inputClass}
                 placeholder="you@example.com"
               />
-              {errors.email && <p className="text-sm text-danger">{errors.email.message}</p>}
+              {errors.email && <p className="text-sm text-danger-text">{errors.email.message}</p>}
             </div>
 
             <div className="space-y-1.5">
@@ -246,7 +246,7 @@ export default function SignUpPage() {
                   {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
               </div>
-              {errors.password && <p className="text-sm text-danger">{errors.password.message}</p>}
+              {errors.password && <p className="text-sm text-danger-text">{errors.password.message}</p>}
               <PasswordStrength
                 value={watch("password") ?? ""}
                 about={[watch("email") ?? "", watch("firstName") ?? "", watch("lastName") ?? ""]}
@@ -274,7 +274,7 @@ export default function SignUpPage() {
                   {showConfirmPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
               </div>
-              {errors.confirmPassword && <p className="text-sm text-danger">{errors.confirmPassword.message}</p>}
+              {errors.confirmPassword && <p className="text-sm text-danger-text">{errors.confirmPassword.message}</p>}
             </div>
 
             <button
@@ -387,7 +387,7 @@ export default function ForgotPasswordPage() {
                   placeholder="you@example.com"
                   autoFocus
                 />
-                {errors.email && <p className="text-sm text-danger">{errors.email.message}</p>}
+                {errors.email && <p className="text-sm text-danger-text">{errors.email.message}</p>}
               </div>
 
               <button

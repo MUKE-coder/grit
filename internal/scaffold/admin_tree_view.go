@@ -348,7 +348,7 @@ export function ResourceTree({ resource, onEdit, onAddChild }: ResourceTreeProps
 
   if (error) {
     return (
-      <div className="rounded-xl border border-border bg-bg-secondary p-6 text-sm text-danger">
+      <div className="rounded-xl border border-border bg-bg-secondary p-6 text-sm text-danger-text">
         Could not load the tree.
       </div>
     );

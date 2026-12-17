@@ -111,7 +111,7 @@ export function useUnsavedGuard(dirty: boolean) {
 export function UnsavedBadge({ dirty }: { dirty: boolean }) {
   if (!dirty) return null;
   return (
-    <span role="status" className="mr-auto flex items-center gap-2 text-xs text-warning">
+    <span role="status" className="mr-auto flex items-center gap-2 text-xs text-warning-text">
       <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
       Unsaved changes
     </span>

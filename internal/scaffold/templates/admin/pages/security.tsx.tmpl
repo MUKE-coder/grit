@@ -223,7 +223,7 @@ export default function SecurityPage() {
               className={"rounded-lg border px-3 py-2 text-center " + bandClass(g.tone)}
             >
               <p className="text-sm font-bold">{g.band}</p>
-              <p className="mt-0.5 text-xs opacity-80">{g.label}</p>
+              <p className="mt-0.5 text-xs">{g.label}</p>
             </div>
           ))}
         </div>
@@ -316,7 +316,7 @@ export default function SecurityPage() {
             </ul>
           )}
           {banOffenders.data ? (
-            <p className="border-t border-border px-5 py-2 text-xs font-semibold text-danger">
+            <p className="border-t border-border px-5 py-2 text-xs font-semibold text-danger-text">
               {banOffenders.data.message}
             </p>
           ) : null}
@@ -545,7 +545,7 @@ function BanForm({ onBan, pending }: { onBan: (ip: string) => void; pending: boo
 function DegradedBanner({ degraded }: { degraded?: string[] }) {
   if (!degraded || degraded.length === 0) return null;
   return (
-    <div className="mt-4 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-warning">
+    <div className="mt-4 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-warning-text">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <span>
         Sentinel did not answer for {degraded.join(", ")}. Those panels are empty rather than zero.
@@ -635,16 +635,16 @@ function scoreTone(score: number): "default" | "success" | "warning" | "danger" 
 
 function bandClass(tone: "success" | "warning" | "danger") {
   return {
-    success: "border-success/30 bg-success/5 text-success",
-    warning: "border-warning/30 bg-warning/5 text-warning",
-    danger: "border-danger/30 bg-danger/5 text-danger",
+    success: "border-success/30 bg-success/5 text-success-text",
+    warning: "border-warning/30 bg-warning/5 text-warning-text",
+    danger: "border-danger/30 bg-danger/5 text-danger-text",
   }[tone];
 }
 
 function severityClass(severity: string) {
   switch (severity.toLowerCase()) {
-    case "critical": return "bg-danger/15 text-danger";
-    case "high": return "bg-warning/15 text-warning";
+    case "critical": return "bg-danger/15 text-danger-text";
+    case "high": return "bg-warning/15 text-warning-text";
     case "medium": return "bg-accent/10 text-accent-text";
     default: return "bg-bg-hover text-text-secondary";
   }

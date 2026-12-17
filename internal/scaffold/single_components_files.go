@@ -934,10 +934,10 @@ import { cn } from "@/lib/utils"
 export type StatusTone = "success" | "warning" | "danger" | "info" | "neutral"
 
 const TONE_CLASSES: Record<StatusTone, string> = {
-  success: "bg-success/15 text-success border-success/30",
-  warning: "bg-warning/15 text-warning border-warning/30",
-  danger: "bg-danger/15 text-danger border-danger/30",
-  info: "bg-info/15 text-info border-info/30",
+  success: "bg-success/15 text-success-text border-success/30",
+  warning: "bg-warning/15 text-warning-text border-warning/30",
+  danger: "bg-danger/15 text-danger-text border-danger/30",
+  info: "bg-info/15 text-info-text border-info/30",
   neutral: "bg-bg-hover text-text-secondary border-border",
 }
 

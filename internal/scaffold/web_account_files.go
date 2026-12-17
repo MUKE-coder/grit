@@ -419,7 +419,7 @@ export default function AccountProfilePage() {
           </button>
           {saved ? <span className="text-sm text-text-secondary">Saved.</span> : null}
           {save.isError ? (
-            <span className="text-sm text-danger">
+            <span className="text-sm text-danger-text">
               {(save.error as { response?: { data?: { error?: { message?: string } } } } | null)?.response?.data?.error
                 ?.message ?? "That did not save. Check the fields and try again."}
             </span>

@@ -217,7 +217,7 @@ export default function ProfilePage() {
                   className={personalForm.formState.errors.first_name ? errorInputClass : inputClass}
                 />
                 {personalForm.formState.errors.first_name && (
-                  <p className="text-xs text-danger">{personalForm.formState.errors.first_name.message}</p>
+                  <p className="text-xs text-danger-text">{personalForm.formState.errors.first_name.message}</p>
                 )}
               </div>
               <div className="space-y-1.5">
@@ -227,7 +227,7 @@ export default function ProfilePage() {
                   className={personalForm.formState.errors.last_name ? errorInputClass : inputClass}
                 />
                 {personalForm.formState.errors.last_name && (
-                  <p className="text-xs text-danger">{personalForm.formState.errors.last_name.message}</p>
+                  <p className="text-xs text-danger-text">{personalForm.formState.errors.last_name.message}</p>
                 )}
               </div>
             </div>
@@ -240,12 +240,12 @@ export default function ProfilePage() {
                 className={personalForm.formState.errors.email ? errorInputClass : inputClass}
               />
               {personalForm.formState.errors.email && (
-                <p className="text-xs text-danger">{personalForm.formState.errors.email.message}</p>
+                <p className="text-xs text-danger-text">{personalForm.formState.errors.email.message}</p>
               )}
             </div>
             <div className="flex items-center justify-between">
               {updateProfile.isSuccess && (
-                <p className="text-sm text-success">Profile updated successfully.</p>
+                <p className="text-sm text-success-text">Profile updated successfully.</p>
               )}
               <div className="ml-auto">
                 <button
@@ -328,7 +328,7 @@ export default function ProfilePage() {
                 className={passwordForm.formState.errors.current_password ? errorInputClass : inputClass}
               />
               {passwordForm.formState.errors.current_password && (
-                <p className="text-xs text-danger">{passwordForm.formState.errors.current_password.message}</p>
+                <p className="text-xs text-danger-text">{passwordForm.formState.errors.current_password.message}</p>
               )}
             </div>
             <div className="space-y-1.5">
@@ -342,7 +342,7 @@ export default function ProfilePage() {
                 className={passwordForm.formState.errors.password ? errorInputClass : inputClass}
               />
               {passwordForm.formState.errors.password && (
-                <p className="text-xs text-danger">{passwordForm.formState.errors.password.message}</p>
+                <p className="text-xs text-danger-text">{passwordForm.formState.errors.password.message}</p>
               )}
               <PasswordStrength
                 value={passwordForm.watch("password") ?? ""}
@@ -359,15 +359,15 @@ export default function ProfilePage() {
                 className={passwordForm.formState.errors.confirm_password ? errorInputClass : inputClass}
               />
               {passwordForm.formState.errors.confirm_password && (
-                <p className="text-xs text-danger">{passwordForm.formState.errors.confirm_password.message}</p>
+                <p className="text-xs text-danger-text">{passwordForm.formState.errors.confirm_password.message}</p>
               )}
             </div>
             <div className="flex items-center justify-between">
               {changePassword.isSuccess && (
-                <p className="text-sm text-success">Password updated successfully.</p>
+                <p className="text-sm text-success-text">Password updated successfully.</p>
               )}
               {changePassword.isError && (
-                <p className="text-sm text-danger">{(changePassword.error as { response?: { data?: { error?: { message?: string } } } } | null)?.response?.data?.error?.message ?? "That did not save. Try again."}</p>
+                <p className="text-sm text-danger-text">{(changePassword.error as { response?: { data?: { error?: { message?: string } } } } | null)?.response?.data?.error?.message ?? "That did not save. Try again."}</p>
               )}
               <div className="ml-auto">
                 <button
@@ -406,7 +406,7 @@ export default function ProfilePage() {
               </div>
               <button
                 onClick={() => setShowDeleteDialog(true)}
-                className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-2 text-sm font-medium text-danger hover:bg-danger/20 transition-colors"
+                className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-2 text-sm font-medium text-danger-text hover:bg-danger/20 transition-colors"
               >
                 Delete account
               </button>

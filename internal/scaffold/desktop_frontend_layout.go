@@ -146,7 +146,7 @@ export default function Sidebar() {
         )}
         <button
           onClick={handleLogout}
-          className="flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm text-text-secondary hover:bg-bg-hover hover:text-danger transition-colors"
+          className="flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm text-text-secondary hover:bg-bg-hover hover:text-danger-text transition-colors"
         >
           <LogOut size={18} />
           {!collapsed && <span>Sign Out</span>}

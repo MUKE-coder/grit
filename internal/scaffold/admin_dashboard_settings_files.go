@@ -941,7 +941,7 @@ function CustomChartsPanel({ resources, charts, onChange }: CustomChartsPanelPro
                 <button
                   type="button"
                   onClick={() => remove(chart.id)}
-                  className="rounded-md border border-border bg-bg-tertiary p-1.5 text-text-muted transition-grit hover:bg-danger-soft hover:text-danger"
+                  className="rounded-md border border-border bg-bg-tertiary p-1.5 text-text-muted transition-grit hover:bg-danger-soft hover:text-danger-text"
                   aria-label="Delete chart"
                 >
                   <Trash2 className="h-3.5 w-3.5" />

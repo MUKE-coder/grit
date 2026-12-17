@@ -255,11 +255,11 @@ interface RoutesResponse {
 }
 
 const METHOD_TONE: Record<string, string> = {
-  GET: "border-info/30 bg-info/10 text-info",
-  POST: "border-success/30 bg-success/10 text-success",
-  PUT: "border-warning/30 bg-warning/10 text-warning",
-  PATCH: "border-warning/30 bg-warning/10 text-warning",
-  DELETE: "border-danger/30 bg-danger/10 text-danger",
+  GET: "border-info/30 bg-info/10 text-info-text",
+  POST: "border-success/30 bg-success/10 text-success-text",
+  PUT: "border-warning/30 bg-warning/10 text-warning-text",
+  PATCH: "border-warning/30 bg-warning/10 text-warning-text",
+  DELETE: "border-danger/30 bg-danger/10 text-danger-text",
 };
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
@@ -285,7 +285,7 @@ function kindOf(route: Route): AccessKind {
 const ACCESS_TONE: Record<AccessKind, string> = {
   unknown: "border-dashed border-border text-text-muted",
   public: "border-border text-text-secondary",
-  session: "border-info/30 bg-info/10 text-info",
+  session: "border-info/30 bg-info/10 text-info-text",
   guarded: "border-accent/30 bg-accent/10 text-accent-text",
 };
 
@@ -477,7 +477,7 @@ export default function RoutesPage() {
           {groups.map(([group, rows]) => (
             <section key={group}>
               <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-muted">
-                {group} <span className="font-mono normal-case opacity-70">{rows.length}</span>
+                {group} <span className="font-mono normal-case">{rows.length}</span>
               </h2>
               <div className="overflow-x-auto rounded-xl border border-border">
                 <table className="w-full text-sm">
@@ -584,14 +584,14 @@ interface RunsResponse {
 }
 
 const STATUS_TONE: Record<string, string> = {
-  running: "border-info/30 bg-info/10 text-info",
-  compensating: "border-warning/30 bg-warning/10 text-warning",
-  done: "border-success/30 bg-success/10 text-success",
+  running: "border-info/30 bg-info/10 text-info-text",
+  compensating: "border-warning/30 bg-warning/10 text-warning-text",
+  done: "border-success/30 bg-success/10 text-success-text",
   compensated: "border-border bg-bg-elevated text-text-secondary",
-  stuck: "border-danger/30 bg-danger/10 text-danger",
+  stuck: "border-danger/30 bg-danger/10 text-danger-text",
   // Step statuses, which share the palette.
   pending: "border-border bg-bg-elevated text-text-muted",
-  failed: "border-danger/30 bg-danger/10 text-danger",
+  failed: "border-danger/30 bg-danger/10 text-danger-text",
 };
 
 // What each status means, in the words an operator needs rather than the words
@@ -615,7 +615,7 @@ function StatusChip({ status, count }: { status: string; count?: number }) {
       }
     >
       {status}
-      {count != null && <span className="font-mono opacity-70">{count}</span>}
+      {count != null && <span className="font-mono">{count}</span>}
     </span>
   );
 }
@@ -678,7 +678,7 @@ export default function SagasPage() {
       />
 
       {stuck > 0 && (
-        <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
+        <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger-text">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
             {stuck} run{stuck === 1 ? "" : "s"} could not be undone. Each one did something that was
@@ -755,7 +755,7 @@ export default function SagasPage() {
                         <button
                           onClick={() => retry.mutate(run.id)}
                           disabled={retry.isPending}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-xs font-semibold text-danger hover:bg-danger/20 disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-xs font-semibold text-danger-text hover:bg-danger/20 disabled:opacity-50"
                         >
                           <RefreshCw className="h-3.5 w-3.5" /> Retry
                         </button>
@@ -881,7 +881,7 @@ export default function JobsPage() {
         <div className="ml-auto">
           <button
             onClick={() => clearQueue.mutate("default")}
-            className="flex items-center gap-2 px-3 py-1.5 text-sm text-text-secondary hover:text-danger transition-colors"
+            className="flex items-center gap-2 px-3 py-1.5 text-sm text-text-secondary hover:text-danger-text transition-colors"
           >
             <Trash2 className="h-3.5 w-3.5" />
             Clear completed
@@ -920,7 +920,7 @@ export default function JobsPage() {
                   </td>
                   <td className="px-4 py-3 text-sm text-text-secondary">{job.queue}</td>
                   <td className="px-4 py-3 text-sm text-text-secondary">{job.retried}/{job.max_retry}</td>
-                  <td className="px-4 py-3 text-sm text-danger max-w-[200px] truncate">{job.last_error || "—"}</td>
+                  <td className="px-4 py-3 text-sm text-danger-text max-w-[200px] truncate">{job.last_error || "—"}</td>
                   <td className="px-4 py-3 text-right">
                     {(activeTab === "failed" || activeTab === "retry") && (
                       <button
@@ -1402,7 +1402,7 @@ export default function MailPage() {
       </div>
 
       {templates.isError && (
-        <div className="rounded-xl border border-warning/30 bg-warning/5 p-4 text-sm text-warning flex items-start gap-2">
+        <div className="rounded-xl border border-warning/30 bg-warning/5 p-4 text-sm text-warning-text flex items-start gap-2">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
           <span>The templates could not be loaded from the API.</span>
         </div>
@@ -1463,7 +1463,7 @@ export default function MailPage() {
               </div>
               <div className="p-4">
                 {preview.isError ? (
-                  <p className="text-sm text-warning">The preview could not be rendered.</p>
+                  <p className="text-sm text-warning-text">The preview could not be rendered.</p>
                 ) : shownPart === "text" ? (
                   <pre className="text-xs text-text-secondary font-mono bg-bg-tertiary rounded-lg p-4 whitespace-pre-wrap">
                     {preview.data ?? ""}
@@ -1544,7 +1544,7 @@ export default function SecurityPage() {
       </div>
 
       {err && !loading && (
-        <div className="rounded-xl border border-warning/30 bg-warning/5 p-4 text-sm text-warning flex items-start gap-2">
+        <div className="rounded-xl border border-warning/30 bg-warning/5 p-4 text-sm text-warning-text flex items-start gap-2">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
           <div>
             <strong>Couldn&apos;t reach Sentinel.</strong> Make sure <code className="px-1 py-0.5 rounded bg-bg-secondary text-xs font-mono">SENTINEL_ENABLED=true</code> and the API is running.
@@ -1656,9 +1656,9 @@ function Stat({ label, value }: { label: string; value: any }) {
 
 function SeverityChip({ severity, cvss }: { severity?: string; cvss?: number }) {
   const tone =
-    severity === "critical" ? "bg-danger/15 text-danger border-danger/30" :
-    severity === "high"     ? "bg-warning/15 text-warning border-warning/30" :
-    severity === "medium"   ? "bg-info/15 text-info border-info/30" :
+    severity === "critical" ? "bg-danger/15 text-danger-text border-danger/30" :
+    severity === "high"     ? "bg-warning/15 text-warning-text border-warning/30" :
+    severity === "medium"   ? "bg-info/15 text-info-text border-info/30" :
                               "bg-bg-elevated text-text-muted border-border";
   return (
     <span className={` + "`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono ${tone}`" + `}>

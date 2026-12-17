@@ -114,7 +114,7 @@ export default function BillingPage() {
       ) : null}
 
       {error ? (
-        <div className="rounded-xl border border-danger/30 bg-danger/5 p-6 text-sm text-danger">
+        <div className="rounded-xl border border-danger/30 bg-danger/5 p-6 text-sm text-danger-text">
           Your billing details did not load. Try again in a moment.
         </div>
       ) : null}
@@ -140,8 +140,8 @@ export default function BillingPage() {
                   className={
                     "rounded-full px-3 py-1 text-xs font-medium " +
                     (entitled
-                      ? "bg-success/10 text-success"
-                      : "bg-danger/10 text-danger")
+                      ? "bg-success/10 text-success-text"
+                      : "bg-danger/10 text-danger-text")
                   }
                 >
                   {entitled ? "Active" : "No access"}
@@ -174,7 +174,7 @@ export default function BillingPage() {
                       if (!confirm("Cancel at the end of this billing period?")) return;
                       cancel.mutate();
                     }}
-                    className="rounded-lg px-4 py-2 text-sm text-text-secondary transition-colors hover:text-danger disabled:opacity-60"
+                    className="rounded-lg px-4 py-2 text-sm text-text-secondary transition-colors hover:text-danger-text disabled:opacity-60"
                   >
                     Cancel
                   </button>
@@ -254,7 +254,7 @@ function ChosenPlan({
 }) {
   if (isFree(plan)) {
     return (
-      <div className="flex items-start gap-3 rounded-xl border border-success-line bg-success-soft p-5 text-sm text-success">
+      <div className="flex items-start gap-3 rounded-xl border border-success-line bg-success-soft p-5 text-sm text-success-text">
         <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <span>
           You are set up on the {plan.name} plan. There is nothing to pay.

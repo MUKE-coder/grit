@@ -200,8 +200,8 @@ interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 const variantClasses: Record<Variant, string> = {
   default: "bg-accent/20 text-accent-text",
   secondary: "bg-bg-hover text-text-secondary",
-  success: "bg-success/20 text-success",
-  danger: "bg-danger/20 text-danger",
+  success: "bg-success/20 text-success-text",
+  danger: "bg-danger/20 text-danger-text",
   outline: "border border-border text-text-secondary bg-transparent",
 };
 
@@ -361,7 +361,7 @@ export function DropdownMenuItem({
       className={cn(
         "flex w-full items-center px-3 py-2 text-sm transition-colors",
         destructive
-          ? "text-danger hover:bg-danger/10"
+          ? "text-danger-text hover:bg-danger/10"
           : "text-text-secondary hover:bg-bg-hover hover:text-foreground",
         className
       )}

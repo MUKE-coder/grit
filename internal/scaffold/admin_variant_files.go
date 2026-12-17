@@ -559,7 +559,7 @@ export function VariantMatrix<T>({
             className={
               "inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors " +
               ((draft?.active ?? variant.active)
-                ? "border-success/40 bg-success/10 text-success"
+                ? "border-success/40 bg-success/10 text-success-text"
                 : "border-border text-text-muted hover:text-foreground")
             }
           >

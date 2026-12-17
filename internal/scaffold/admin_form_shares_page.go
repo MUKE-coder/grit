@@ -268,7 +268,7 @@ function ShareRow({ share }: { share: FormShare }) {
                 remove();
               }
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg-elevated px-2 py-1 text-xs text-danger hover:bg-danger/10"
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg-elevated px-2 py-1 text-xs text-danger-text hover:bg-danger/10"
             title="Delete share"
           >
             <Trash2 className="h-3 w-3" />
@@ -434,7 +434,7 @@ function CreateShareModal({ onClose }: { onClose: () => void }) {
                   {fields.map((f) => {
                     const isHidden = hiddenFields.has(f.key);
                     return (
-                      <li key={f.key} className={"flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm transition-colors " + (isHidden ? "border-border bg-bg-secondary opacity-60" : "border-border bg-bg-elevated")}>
+                      <li key={f.key} className={"flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm transition-colors " + (isHidden ? "border-border bg-bg-secondary" : "border-border bg-bg-elevated")}>
                         <div className="min-w-0">
                           <p className="truncate text-foreground">{f.label}{f.required && <span className="ml-1 text-danger">*</span>}</p>
                           <p className="text-[11px] text-text-muted">
@@ -455,7 +455,7 @@ function CreateShareModal({ onClose }: { onClose: () => void }) {
                 </ul>
               )}
               {fields && fields.length === 0 && !fieldsLoading && (
-                <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-warning">
+                <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-warning-text">
                   This resource has no public-form fields registered. Regenerate it to pick up the field schema.
                 </p>
               )}
@@ -574,7 +574,7 @@ function EditShareModal({ share, onClose }: { share: FormShare; onClose: () => v
                 {fields.map((f) => {
                   const isHidden = hiddenFields.has(f.key);
                   return (
-                    <li key={f.key} className={"flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm transition-colors " + (isHidden ? "border-border bg-bg-secondary opacity-60" : "border-border bg-bg-elevated")}>
+                    <li key={f.key} className={"flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm transition-colors " + (isHidden ? "border-border bg-bg-secondary" : "border-border bg-bg-elevated")}>
                       <div className="min-w-0">
                         <p className="truncate text-foreground">{f.label}{f.required && <span className="ml-1 text-danger">*</span>}</p>
                         <p className="text-[11px] text-text-muted">
@@ -629,7 +629,7 @@ function EditShareModal({ share, onClose }: { share: FormShare; onClose: () => v
  autoComplete="off" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New password" className={inputClasses()} />
             )}
             {passwordMode === "remove" && (
-              <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-warning">
+              <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-warning-text">
                 Removing the password makes the form open to anyone with the link.
               </p>
             )}

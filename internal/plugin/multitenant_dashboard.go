@@ -100,7 +100,7 @@ export function TeamCard() {
       {isLoading ? <PanelRowSkeleton /> : null}
 
       {isError ? (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-danger-text">
           The team did not load. Refresh the page and try again.
         </p>
       ) : null}

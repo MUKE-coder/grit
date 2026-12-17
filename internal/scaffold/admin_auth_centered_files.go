@@ -76,7 +76,7 @@ export default function LoginPage() {
           {/* Form */}
           <form onSubmit={handleSubmit(onSubmit)} className="mt-7 space-y-5">
             {error && (
-              <div className="rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] text-danger">
+              <div className="rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] text-danger-text">
                 {(error as Error).message || "Invalid email or password"}
               </div>
             )}
@@ -272,7 +272,7 @@ export default function SignUpPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="mt-7 space-y-5">
             {error && (
-              <div className="rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] text-danger">
+              <div className="rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] text-danger-text">
                 {(error as Error).message || "Registration failed"}
               </div>
             )}

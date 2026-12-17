@@ -28,8 +28,8 @@ export type StatTone = "neutral" | "good" | "attention";
 
 const toneRing: Record<StatTone, string> = {
   neutral: "bg-bg-tertiary text-text-secondary",
-  good: "bg-success/10 text-success",
-  attention: "bg-warning/10 text-warning",
+  good: "bg-success/10 text-success-text",
+  attention: "bg-warning/10 text-warning-text",
 };
 
 export interface StatTileProps {

@@ -595,10 +595,10 @@ export interface StatCard {
 
 const colorClasses: Record<string, { bg: string; text: string }> = {
   default: { bg: "bg-accent/10", text: "text-accent-text" },
-  success: { bg: "bg-success/10", text: "text-success" },
-  warning: { bg: "bg-warning/10", text: "text-warning" },
-  danger: { bg: "bg-danger/10", text: "text-danger" },
-  info: { bg: "bg-info/10", text: "text-info" },
+  success: { bg: "bg-success/10", text: "text-success-text" },
+  warning: { bg: "bg-warning/10", text: "text-warning-text" },
+  danger: { bg: "bg-danger/10", text: "text-danger-text" },
+  info: { bg: "bg-info/10", text: "text-info-text" },
 };
 
 // Reads a dotted path from an object. e.g. getPath(data, "meta.total") → data.meta.total
@@ -654,11 +654,11 @@ function StatCardItem({
 
   const hintClass =
     stat.hintTone === "good"
-      ? "text-success"
+      ? "text-success-text"
       : stat.hintTone === "warn"
-        ? "text-warning"
+        ? "text-warning-text"
         : stat.hintTone === "bad"
-          ? "text-danger"
+          ? "text-danger-text"
           : "text-text-muted";
 
   const body = (
@@ -683,7 +683,7 @@ function StatCardItem({
         {stat.trend && (
           <span
             className={` + "`" + `flex items-center gap-0.5 text-xs font-medium ${
-              stat.trend.direction === "up" ? "text-success" : "text-danger"
+              stat.trend.direction === "up" ? "text-success-text" : "text-danger-text"
             }` + "`" + `}
           >
             {stat.trend.direction === "up" ? (

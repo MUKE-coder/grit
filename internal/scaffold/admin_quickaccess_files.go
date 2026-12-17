@@ -241,7 +241,7 @@ function QuickAccessConfig({
             {config.custom.map((c, i) => (
               <div key={i} className="flex items-center justify-between rounded-lg border border-border bg-bg-tertiary px-3 py-2 text-[13px]">
                 <span className="min-w-0 truncate text-foreground">{c.label} <span className="text-text-muted">-&gt; {c.to}</span></span>
-                <button onClick={() => onChange({ ...config, custom: config.custom.filter((_, j) => j !== i) })} className="rounded p-1 text-text-muted hover:bg-danger/10 hover:text-danger">
+                <button onClick={() => onChange({ ...config, custom: config.custom.filter((_, j) => j !== i) })} className="rounded p-1 text-text-muted hover:bg-danger/10 hover:text-danger-text">
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>

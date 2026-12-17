@@ -327,7 +327,7 @@ function LoginPage() {
         </label>
 
         {login.isError ? (
-          <p className="text-sm text-danger">That email and password did not match.</p>
+          <p className="text-sm text-danger-text">That email and password did not match.</p>
         ) : null}
         {totp ? (
           <p className="text-sm text-text-secondary">
@@ -434,7 +434,7 @@ function RegisterPage() {
         </label>
 
         {register.isError ? (
-          <p className="text-sm text-danger">
+          <p className="text-sm text-danger-text">
             That did not work. The email may already be registered.
           </p>
         ) : null}
@@ -606,7 +606,7 @@ function ResetPasswordPage() {
         </label>
 
         {reset.isError ? (
-          <p className="text-sm text-danger">
+          <p className="text-sm text-danger-text">
             That link has expired or has already been used.
           </p>
         ) : null}
@@ -977,7 +977,7 @@ function AccountProfile() {
           </button>
           {saved ? <span className="text-sm text-text-secondary">Saved.</span> : null}
           {save.isError ? (
-            <span className="text-sm text-danger">
+            <span className="text-sm text-danger-text">
               That did not save. Check the fields and try again.
             </span>
           ) : null}

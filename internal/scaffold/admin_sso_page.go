@@ -225,7 +225,7 @@ export default function SSOPage() {
                   </td>
                   <td className="py-3">
                     {c.enabled ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-success">
+                      <span className="inline-flex items-center gap-1 text-xs text-success-text">
                         <Check className="h-3.5 w-3.5" /> Enabled
                       </span>
                     ) : (
@@ -233,7 +233,7 @@ export default function SSOPage() {
                         <AlertTriangle className="h-3.5 w-3.5" /> Disabled
                       </span>
                     )}
-                    {!c.has_secret && <span className="ml-2 text-xs text-danger">no secret</span>}
+                    {!c.has_secret && <span className="ml-2 text-xs text-danger-text">no secret</span>}
                   </td>
                   <td className="py-3 text-right">
                     <button
@@ -251,7 +251,7 @@ export default function SSOPage() {
                     </button>
                     <button
                       onClick={() => setPendingDelete(c)}
-                      className="inline-flex min-h-[24px] items-center text-xs text-text-secondary hover:text-danger"
+                      className="inline-flex min-h-[24px] items-center text-xs text-text-secondary hover:text-danger-text"
                     >
                       <Trash2 className="mr-1 inline h-3 w-3" />Delete
                     </button>

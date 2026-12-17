@@ -232,13 +232,13 @@ export function PasswordForm() {
           <PasswordStrength value={next} about={about} id="account-password-rules" />
 
           {changePassword.isError && (
-            <p role="alert" className="text-sm text-danger">
+            <p role="alert" className="text-sm text-danger-text">
               {(changePassword.error as { response?: { data?: { error?: { message?: string } } } } | null)
                 ?.response?.data?.error?.message ?? "That did not save. Try again."}
             </p>
           )}
           {changePassword.isSuccess && (
-            <p role="status" className="text-sm text-success">
+            <p role="status" className="text-sm text-success-text">
               Password changed. Every other device has been signed out.
             </p>
           )}

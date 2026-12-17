@@ -276,7 +276,7 @@ interface FormBuilderProps {
 const inputClasses =
   "w-full bg-background border border-border rounded-lg px-3 py-2 text-foreground text-sm placeholder:text-text-muted focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none transition-colors";
 
-const errorClasses = "text-xs text-danger mt-1";
+const errorClasses = "text-xs text-danger-text mt-1";
 
 function ToggleSwitch({ value, onChange }: { value: boolean; onChange: (val: boolean) => void }) {
   return (

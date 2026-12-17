@@ -475,7 +475,7 @@ function RowActions({
                     setOpen(false);
                     onDelete(id);
                   }}
-                  className={itemClass + "text-danger hover:bg-danger-soft"}
+                  className={itemClass + "text-danger-text hover:bg-danger-soft"}
                 >
                   {t("form.delete", "Delete")}
                 </button>
@@ -499,7 +499,7 @@ function RowActions({
                     role="menuitem"
                     href={a.href(row)}
                     onClick={() => setOpen(false)}
-                    className={itemClass + "text-danger hover:bg-danger-soft"}
+                    className={itemClass + "text-danger-text hover:bg-danger-soft"}
                   >
                     {a.label}
                   </Link>
@@ -512,7 +512,7 @@ function RowActions({
                       setOpen(false);
                       a.onClick?.(row);
                     }}
-                    className={itemClass + "text-danger hover:bg-danger-soft"}
+                    className={itemClass + "text-danger-text hover:bg-danger-soft"}
                   >
                     {a.label}
                   </button>
@@ -790,15 +790,15 @@ function BadgeCell({
 
   const colorMap: Record<string, string> = {
     accent: "bg-accent/10 text-accent-text",
-    success: "bg-success/10 text-success",
-    danger: "bg-danger/10 text-danger",
-    warning: "bg-warning/10 text-warning",
-    info: "bg-info/10 text-info",
+    success: "bg-success/10 text-success-text",
+    danger: "bg-danger/10 text-danger-text",
+    warning: "bg-warning/10 text-warning-text",
+    info: "bg-info/10 text-info-text",
     muted: "bg-bg-hover text-text-secondary",
-    green: "bg-success/10 text-success",
-    red: "bg-danger/10 text-danger",
-    yellow: "bg-warning/10 text-warning",
-    blue: "bg-info/10 text-info",
+    green: "bg-success/10 text-success-text",
+    red: "bg-danger/10 text-danger-text",
+    yellow: "bg-warning/10 text-warning-text",
+    blue: "bg-info/10 text-info-text",
   };
 
   const className = colorMap[badge.color] ?? "bg-bg-hover text-text-secondary";

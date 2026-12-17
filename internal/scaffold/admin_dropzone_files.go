@@ -341,7 +341,7 @@ function DropzoneRoot({
           <p className="text-xs text-text-muted">{description}</p>
         )}
         {(error || state.uploadError) && (
-          <p className="text-xs text-danger">{error || state.uploadError}</p>
+          <p className="text-xs text-danger-text">{error || state.uploadError}</p>
         )}
       </div>
     </DropzoneLabelContext.Provider>
@@ -467,7 +467,7 @@ function CompactBody({ progress }: { progress: ProgressVariant }) {
                 type="button"
                 onClick={(e) => { e.stopPropagation(); removeFile(i); }}
                 aria-label={` + "`" + `Remove ${file.name}` + "`" + `}
-                className="ml-1 rounded p-0.5 text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+                className="ml-1 rounded p-0.5 text-text-muted hover:text-danger-text hover:bg-danger/10 transition-colors"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -773,7 +773,7 @@ function FilePreview({ file, onRemove, index, total, reorderable, onMove }: File
         <p className="text-xs text-text-muted">
           {file.optimised && file.originalSize && file.originalSize > file.size ? (
             <>
-              <span className="line-through opacity-60">{formatSize(file.originalSize)}</span>
+              <span className="line-through">{formatSize(file.originalSize)}</span>
               {" -> "}
               <span className="text-success">{formatSize(file.size)}</span>
               {file.format ? <span className="uppercase"> {file.format}</span> : null}
@@ -815,7 +815,7 @@ function FilePreview({ file, onRemove, index, total, reorderable, onMove }: File
         type="button"
         onClick={onRemove}
         aria-label={` + "`" + `Remove ${fileLabel}` + "`" + `}
-        className="rounded-lg p-1.5 text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+        className="rounded-lg p-1.5 text-text-muted hover:text-danger-text hover:bg-danger/10 transition-colors"
       >
         <X className="h-4 w-4" />
       </button>

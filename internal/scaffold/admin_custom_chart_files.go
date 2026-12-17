@@ -431,7 +431,7 @@ export function ChartBuilderForm({ resources, initial, onSubmit, onCancel }: Pro
           }
         >
           {fieldList.length === 0 ? (
-            <p className="rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-xs text-warning">
+            <p className="rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-xs text-warning-text">
               No suitable columns on this resource. Try a different preset or resource.
             </p>
           ) : (

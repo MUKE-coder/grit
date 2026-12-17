@@ -32,9 +32,13 @@ func themePaletteCSS() string {
   --border: #e4e4e7;
   --text-primary: #0b0c0e;
   --text-secondary: #555b64;
-  /* 4.7:1 on white. #8a9099, which the mock uses for captions, is 2.9:1 and
-     would have shipped a caption nobody over forty can read. */
-  --text-muted: #6e747d;
+  /* Measured on the DARKEST surface this theme paints, not on white, which is
+     the mistake the previous value made: #6e747d is 4.71:1 on the page and
+     4.14:1 on --bg-tertiary, and the admin puts muted captions on cards and
+     on hover rows far more often than on the page. Eight of ten themes had
+     the same fault and pulse's muted was 2.70:1 (grit#341). #8a9099, which
+     the mock uses for captions, is 2.9:1 even on white. */
+  --text-muted: #60656d;
   --accent: #5b47e0;
   /* The default theme needs the override too: #5b47e0 as text is 5.31:1 on a
      bg-accent/10 wash and 4.03:1 on a bg-accent/20 one, and the templates use
@@ -47,6 +51,10 @@ func themePaletteCSS() string {
   --danger: #ef4444;
   --warning: #f59e0b;
   --info: #0ea5e9;
+  --success-text: #065f46;
+  --danger-text: #991b1b;
+  --warning-text: #92400e;
+  --info-text: #075985;
 }
 
 /* atlas */
@@ -59,7 +67,7 @@ func themePaletteCSS() string {
   --border: #e2e8f0;
   --text-primary: #0f172a;
   --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-muted: #59687d;
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
   --accent-fg: #ffffff;
@@ -70,6 +78,10 @@ func themePaletteCSS() string {
   --danger: #ef4444;
   --warning: #f59e0b;
   --info: #0ea5e9;
+  --success-text: #065f46;
+  --danger-text: #991b1b;
+  --warning-text: #92400e;
+  --info-text: #075985;
 }
 
 /* aurora — friendly, pastel, consumer SaaS */
@@ -85,7 +97,7 @@ func themePaletteCSS() string {
   --border: #d2d2d7;
   --text-primary: #1d1d1f;
   --text-secondary: #424245;
-  --text-muted: #86868b;
+  --text-muted: #626266;
   --accent: #1d1d1f;
   --accent-hover: #000000;
   --accent-fg: #ffffff;
@@ -93,6 +105,10 @@ func themePaletteCSS() string {
   --danger: #ef4444;
   --warning: #f59e0b;
   --info: #0071e3;
+  --success-text: #065f46;
+  --danger-text: #991b1b;
+  --warning-text: #92400e;
+  --info-text: #1e40af;
 }
 
 /* pulse — Cloudflare-inspired. Premium blue CTAs on a cool grey-blue canvas
@@ -106,7 +122,7 @@ func themePaletteCSS() string {
   --border: #e0e4e9;
   --text-primary: #1d1f26;
   --text-secondary: #4b5563;
-  --text-muted: #8a94a6;
+  --text-muted: #5c646f;
   --accent: #0051c3;
   --accent-hover: #003d99;
   --accent-fg: #ffffff;
@@ -114,6 +130,9 @@ func themePaletteCSS() string {
   --danger: #dc2626;
   --warning: #f6821f;
   --info: #0051c3;
+  --success-text: #166534;
+  --danger-text: #991b1b;
+  --warning-text: #9a3412;
 }
 
 /* coral - rose, warm neutrals. The marketplace palette: the accent is a
@@ -127,7 +146,7 @@ func themePaletteCSS() string {
   --border: #dddddd;
   --text-primary: #222222;
   --text-secondary: #494949;
-  --text-muted: #717171;
+  --text-muted: #636363;
   --accent: #e11d48;
   /* 4.70:1 on white is a pass, but 4.38 on --bg-secondary and 4.00 on an
      accent wash are not, and a nav item sits on both. */
@@ -140,6 +159,10 @@ func themePaletteCSS() string {
   --danger: #dc2626;
   --warning: #d97706;
   --info: #2563eb;
+  --success-text: #065f46;
+  --danger-text: #991b1b;
+  --warning-text: #92400e;
+  --info-text: #1e40af;
 }
 
 /* amber - the storefront palette. Dark text on the accent rather than white:
@@ -167,6 +190,10 @@ func themePaletteCSS() string {
   --danger: #b91c1c;
   --warning: #b45309;
   --info: #0369a1;
+  --success-text: #065f46;
+  --danger-text: #991b1b;
+  --warning-text: #92400e;
+  --info-text: #075985;
 }
 
 /* sky - crisp blue on cool greys. */
@@ -179,7 +206,7 @@ func themePaletteCSS() string {
   --border: #dbe3ec;
   --text-primary: #0b1521;
   --text-secondary: #3a4a5e;
-  --text-muted: #5b6b7f;
+  --text-muted: #58677b;
   /* Was #0284c7, which put its own white label at 4.10:1 and failed AA on
      every primary button in the theme. One step darker fixes the label (5.93)
      and makes the accent legible as text too, so sky needs no --accent-text
@@ -194,6 +221,10 @@ func themePaletteCSS() string {
   --danger: #dc2626;
   --warning: #d97706;
   --info: #0ea5e9;
+  --success-text: #065f46;
+  --danger-text: #991b1b;
+  --warning-text: #92400e;
+  --info-text: #075985;
 }
 
 /* mono - black and white. The accent is the text colour, which is the whole
@@ -207,7 +238,7 @@ func themePaletteCSS() string {
   --border: #e5e5e5;
   --text-primary: #0a0a0a;
   --text-secondary: #525252;
-  --text-muted: #737373;
+  --text-muted: #606060;
   --accent: #0a0a0a;
   --accent-hover: #262626;
   --accent-fg: #ffffff;
@@ -215,6 +246,9 @@ func themePaletteCSS() string {
   --danger: #b91c1c;
   --warning: #a16207;
   --info: #1d4ed8;
+  --success-text: #166534;
+  --danger-text: #991b1b;
+  --warning-text: #854d0e;
 }
 
 /* emerald - green on neutral greys. */
@@ -227,7 +261,7 @@ func themePaletteCSS() string {
   --border: #e5e7eb;
   --text-primary: #111827;
   --text-secondary: #4b5563;
-  --text-muted: #6b7280;
+  --text-muted: #606673;
   /* Was #059669: 3.77:1 under its own white label, so every primary button in
      the theme failed AA, and 3.33:1 as text on bg-accent/10, which is what
      grit#330 reported. Darkened to the old hover value, which puts the label
@@ -242,6 +276,10 @@ func themePaletteCSS() string {
   --danger: #dc2626;
   --warning: #d97706;
   --info: #2563eb;
+  --success-text: #065f46;
+  --danger-text: #991b1b;
+  --warning-text: #92400e;
+  --info-text: #1e40af;
 }
 
 /* midnight — legacy v3.27 dark look. Opt in by setting THEME=midnight or
@@ -255,7 +293,7 @@ func themePaletteCSS() string {
   --border: #2a2a3a;
   --text-primary: #e8e8f0;
   --text-secondary: #9090a8;
-  --text-muted: #7c7c96;
+  --text-muted: #9292a7;
   --accent: #6c5ce7;
   /* The one theme whose text accent is LIGHTER than its fill, because the
      surfaces underneath are dark: #6c5ce7 as text measures 4.07:1 on
@@ -480,6 +518,18 @@ const themeTokenMap = `  --color-background: var(--bg-primary);
   --color-danger: var(--danger);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  /* The same two-jobs problem as the accent, in its four siblings (grit#339).
+     A status colour is a FILL on the dot and the toast, judged against the
+     white label on it, and TEXT on the badge beside them, judged against the
+     surface under it. On a light theme both pull the same way, which is why
+     the fills look right and the text does not: 34 of 40 theme and role pairs
+     measured under AA as text, and the default theme printed green status
+     text at 2.54:1. Falls back to the fill, so a theme that already reads
+     declares nothing and a hand-written theme keeps working. */
+  --color-success-text: var(--success-text, var(--success));
+  --color-danger-text: var(--danger-text, var(--danger));
+  --color-warning-text: var(--warning-text, var(--warning));
+  --color-info-text: var(--info-text, var(--info));
 
   --color-surface-input: var(--surface-input);
   --color-bg-pressed: var(--bg-pressed);

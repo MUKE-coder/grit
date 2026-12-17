@@ -222,7 +222,7 @@ function BlogListPage() {
                   <td className="px-4 py-3 text-sm text-foreground font-medium">{blog.title}</td>
                   <td className="px-4 py-3 text-sm text-text-secondary">{blog.slug}</td>
                   <td className="px-4 py-3">
-                    <span className={"inline-flex items-center px-2 py-0.5 rounded text-xs font-medium " + (blog.published ? "bg-success/10 text-success" : "bg-warning/10 text-warning")}>
+                    <span className={"inline-flex items-center px-2 py-0.5 rounded text-xs font-medium " + (blog.published ? "bg-success/10 text-success-text" : "bg-warning/10 text-warning-text")}>
                       {blog.published ? "Published" : "Draft"}
                     </span>
                   </td>
@@ -239,7 +239,7 @@ function BlogListPage() {
                       </button>
                       <button
                         onClick={() => handleDelete(blog.id, blog.title)}
-                        className="p-1.5 rounded text-text-secondary hover:text-danger hover:bg-danger/10 transition-colors"
+                        className="p-1.5 rounded text-text-secondary hover:text-danger-text hover:bg-danger/10 transition-colors"
                       >
                         <Trash2 size={14} />
                       </button>
@@ -683,7 +683,7 @@ function ContactListPage() {
                       </button>
                       <button
                         onClick={() => handleDelete(contact.id, contact.name)}
-                        className="p-1.5 rounded text-text-secondary hover:text-danger hover:bg-danger/10 transition-colors"
+                        className="p-1.5 rounded text-text-secondary hover:text-danger-text hover:bg-danger/10 transition-colors"
                       >
                         <Trash2 size={14} />
                       </button>

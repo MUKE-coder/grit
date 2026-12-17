@@ -472,8 +472,8 @@ export function DataTable<T extends { id: string | number }>({
   ];
   const toneClass: Record<string, string> = {
     default: "bg-accent/10 text-accent-text",
-    success: "bg-success/10 text-success",
-    info: "bg-info/10 text-info",
+    success: "bg-success/10 text-success-text",
+    info: "bg-info/10 text-info-text",
   };
 
   return (
@@ -590,7 +590,7 @@ export function DataTable<T extends { id: string | number }>({
             {onBulkDelete && (
               <button
                 onClick={() => { onBulkDelete(selectedRows); setSelected(new Set()); }}
-                className="flex items-center gap-1.5 rounded-lg bg-danger/10 px-3 py-1.5 font-medium text-danger hover:bg-danger/20"
+                className="flex items-center gap-1.5 rounded-lg bg-danger/10 px-3 py-1.5 font-medium text-danger-text hover:bg-danger/20"
               >
                 <Trash2 className="h-4 w-4" /> Delete {selected.size}
               </button>
@@ -667,7 +667,7 @@ export function DataTable<T extends { id: string | number }>({
                           </button>
                         )}
                         {onDelete && (
-                          <button onClick={() => onDelete(row)} title="Delete" className="rounded p-1.5 text-foreground-secondary hover:bg-danger/10 hover:text-danger">
+                          <button onClick={() => onDelete(row)} title="Delete" className="rounded p-1.5 text-foreground-secondary hover:bg-danger/10 hover:text-danger-text">
                             <Trash2 className="h-4 w-4" />
                           </button>
                         )}

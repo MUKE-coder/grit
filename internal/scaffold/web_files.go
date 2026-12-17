@@ -1226,9 +1226,9 @@ const LINKS: DevLink[] = [
 
 const groupAccent: Record<DevLink["group"], string> = {
   app:  "text-accent-text bg-accent/10",
-  api:  "text-info bg-info/10",
-  data: "text-success bg-success/10",
-  ops:  "text-warning bg-warning/10",
+  api:  "text-info-text bg-info/10",
+  data: "text-success-text bg-success/10",
+  ops:  "text-warning-text bg-warning/10",
 };
 
 export function DevLinks() {
@@ -1857,7 +1857,7 @@ export default function LoginPage() {
 
         <form onSubmit={onSubmit} className="space-y-5">
           {error && (
-            <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger">
+            <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger-text">
               {error}
             </div>
           )}
@@ -2035,7 +2035,7 @@ export default function RegisterPage() {
 
         <form onSubmit={onSubmit} className="space-y-5">
           {error && (
-            <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger">
+            <div className="rounded-lg bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger-text">
               {error}
             </div>
           )}
@@ -2228,7 +2228,7 @@ export default function ForgotPasswordPage() {
         {sent ? (
           <div className="space-y-6">
             <div className="rounded-lg bg-success/10 border border-success/20 px-4 py-4 text-center">
-              <p className="text-sm text-success font-medium">Check your email</p>
+              <p className="text-sm text-success-text font-medium">Check your email</p>
               <p className="mt-1 text-xs text-text-secondary">
                 If an account exists with that email, we&apos;ve sent a password reset link.
               </p>

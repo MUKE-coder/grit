@@ -181,7 +181,7 @@ function RevealModal({ token, onClose }: { token: string; onClose: () => void })
       >
         <div className="flex items-start gap-3 border-b border-border px-5 py-4">
           <span
-            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning"
+            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning-text"
             aria-hidden="true"
           >
             <AlertTriangle className="h-4 w-4" />
@@ -585,7 +585,7 @@ export default function APIKeysPage() {
                           <button
                             type="button"
                             onClick={() => setPendingRevoke(k)}
-                            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-text-muted transition-grit hover:bg-danger-soft hover:text-danger"
+                            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-text-muted transition-grit hover:bg-danger-soft hover:text-danger-text"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                             Revoke

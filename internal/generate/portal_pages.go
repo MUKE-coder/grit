@@ -71,7 +71,7 @@ export function %[3]sForm({
         />
       ))}
 
-      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {error ? <p className="text-sm text-danger-text">{error}</p> : null}
 
       <div className="flex items-center gap-3 pt-2">
         <button
@@ -276,7 +276,7 @@ export default function %[3]sDetailPage() {
             if (!confirm("Delete this? That cannot be undone.")) return;
             remove.mutate(id, { onSuccess: () => router.push("/%[2]s") });
           }}
-          className="rounded-lg border border-danger/30 px-4 py-2 text-sm text-danger transition-colors hover:bg-danger/10"
+          className="rounded-lg border border-danger/30 px-4 py-2 text-sm text-danger-text transition-colors hover:bg-danger/10"
         >
           Delete
         </button>

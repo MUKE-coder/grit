@@ -154,7 +154,7 @@ export function RichTextField({ field, value, onChange, error }: RichTextFieldPr
         invalid={!!error}
       />
       {field.description && !error && <p className="text-xs text-text-muted">{field.description}</p>}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }

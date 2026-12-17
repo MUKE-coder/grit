@@ -1116,6 +1116,15 @@ export default {
         warning: "#D97706",
         danger: "#DC2626",
         info: "#2563EB",
+        // Each status colour as text, which is the same split as accent-fg
+        // against accent-text: the fills above carry a white label, and the
+        // same hex printed as words on a /10 wash of itself measures 2.31:1
+        // to 3.40:1 (grit#339). A Tailwind colour that is not declared
+        // renders nothing at all, so both desktop shapes list all four.
+        "success-text": "var(--success-text)",
+        "warning-text": "var(--warning-text)",
+        "danger-text": "var(--danger-text)",
+        "info-text": "var(--info-text)",
       },
       boxShadow: {
         xs: "0 1px 2px 0 rgba(0, 0, 0, 0.3)",
@@ -1256,7 +1265,7 @@ func desktopClientGlobalsCSS() string {
 
   --text-foreground: #18181B;
   --text-secondary: #52525B;
-  --text-muted: #71717A;
+  --text-muted: #65656E;
 
   --border: #E4E4E7;
   --border-subtle: #F4F4F5;
@@ -1266,6 +1275,13 @@ func desktopClientGlobalsCSS() string {
   --accent-fg: #FFFFFF;
   /* #6C5CE7 as text measures 3.44:1 on an accent wash over --bg-tertiary. */
   --accent-text: #4A3BC4;
+  /* The status colours as text on this app's light surfaces. The fills they
+     come from measure 2.30:1 to 3.48:1 here; these clear AA on the page, the
+     elevated card and a /10 or /20 wash of their own fill. */
+  --success-text: #065F46;
+  --warning-text: #92400E;
+  --danger-text: #991B1B;
+  --info-text: #075985;
 }
 
 .dark {
@@ -1279,7 +1295,7 @@ func desktopClientGlobalsCSS() string {
   --text-foreground: #e8e8f0;
   --text-secondary: #9090a8;
   /* 4.9:1 on bg-primary. The previous #606078 measured 3.1:1 and failed AA. */
-  --text-muted: #7c7c96;
+  --text-muted: #9292a7;
 
   --border: #2a2a3a;
   --border-subtle: #1a1a24;
@@ -1290,6 +1306,13 @@ func desktopClientGlobalsCSS() string {
   /* Lighter than the fill, because here the surfaces under the text are dark:
      #6c5ce7 as text measures 2.40:1 on an accent wash over --bg-hover. */
   --accent-text: #b4a7f9;
+  /* Light on dark, the opposite direction from the light block above: the
+     300-level values read from 6.54:1 up on every desktop surface, where the
+     fills they come from bottom out at 2.31:1. */
+  --success-text: #6ee7b7;
+  --warning-text: #fcd34d;
+  --danger-text: #fca5a5;
+  --info-text: #7dd3fc;
 }
 
 html, body, #app {
@@ -2197,14 +2220,14 @@ interface StatTileProps {
 
 const accentClass: Record<StatTileProps["accent"], string> = {
   default: "bg-accent/10 text-accent-text",
-  success: "bg-success/10 text-success",
-  warning: "bg-warning/10 text-warning",
-  danger: "bg-danger/10 text-danger",
+  success: "bg-success/10 text-success-text",
+  warning: "bg-warning/10 text-warning-text",
+  danger: "bg-danger/10 text-danger-text",
 };
 
 const sublabelClass: Record<NonNullable<StatTileProps["sublabelTone"]>, string> = {
-  success: "text-success",
-  danger: "text-danger",
+  success: "text-success-text",
+  danger: "text-danger-text",
   muted: "text-foreground-muted",
 };
 
@@ -2403,7 +2426,7 @@ function TwoFactorSection() {
       }
     >
       <div className="space-y-4">
-        {error && <p className="rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger">{error}</p>}
+        {error && <p className="rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger-text">{error}</p>}
 
         {codes && <BackupCodes codes={codes} onDone={() => setCodes(null)} />}
 
@@ -2677,7 +2700,7 @@ function ProfilePage() {
               <h3 className="text-[14px] font-semibold text-foreground">Delete account</h3>
               <p className="text-[12px] text-foreground-muted">Permanently remove your account and all associated data. This action cannot be undone.</p>
             </div>
-            <button onClick={async () => { if (await askConfirm({ title: "Delete account", message: "Permanently remove your account and all associated data. This action cannot be undone.", danger: true, confirmLabel: "Delete account" })) del.mutate(); }} className="flex shrink-0 items-center gap-2 rounded-lg border border-danger/40 px-4 py-2 text-[13px] font-semibold text-danger hover:bg-danger/10">
+            <button onClick={async () => { if (await askConfirm({ title: "Delete account", message: "Permanently remove your account and all associated data. This action cannot be undone.", danger: true, confirmLabel: "Delete account" })) del.mutate(); }} className="flex shrink-0 items-center gap-2 rounded-lg border border-danger/40 px-4 py-2 text-[13px] font-semibold text-danger-text hover:bg-danger/10">
               <Trash2 className="h-4 w-4" /> Delete account
             </button>
           </div>
@@ -3139,7 +3162,7 @@ function HeaderActions({ children }: { children?: React.ReactNode }) {
                 <button onClick={() => { setMenuOpen(false); navigate({ to: "/app/settings" }); }} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] text-foreground-secondary hover:bg-surface-hover hover:text-foreground">
                   <Settings className="h-4 w-4" /> Settings
                 </button>
-                <button onClick={() => { setMenuOpen(false); logout(undefined, { onSuccess: () => navigate({ to: "/auth/login" }) }); }} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] text-danger hover:bg-danger/10">
+                <button onClick={() => { setMenuOpen(false); logout(undefined, { onSuccess: () => navigate({ to: "/auth/login" }) }); }} className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] text-danger-text hover:bg-danger/10">
                   <LogOut className="h-4 w-4" /> Log out
                 </button>
               </div>
@@ -3153,9 +3176,9 @@ function HeaderActions({ children }: { children?: React.ReactNode }) {
 
 const colorClasses: Record<string, { bg: string; text: string }> = {
   default: { bg: "bg-accent/10", text: "text-accent-text" },
-  success: { bg: "bg-success/10", text: "text-success" },
-  warning: { bg: "bg-warning/10", text: "text-warning" },
-  danger: { bg: "bg-danger/10", text: "text-danger" },
+  success: { bg: "bg-success/10", text: "text-success-text" },
+  warning: { bg: "bg-warning/10", text: "text-warning-text" },
+  danger: { bg: "bg-danger/10", text: "text-danger-text" },
 };
 
 function StatCardItem({ stat }: { stat: StatCard }) {
@@ -3597,9 +3620,9 @@ const badgeVariants = cva(
     variants: {
       variant: {
         default: "bg-accent/10 text-accent-text",
-        success: "bg-success/10 text-success",
-        warning: "bg-warning/10 text-warning",
-        danger: "bg-danger/10 text-danger",
+        success: "bg-success/10 text-success-text",
+        warning: "bg-warning/10 text-warning-text",
+        danger: "bg-danger/10 text-danger-text",
         muted: "bg-surface-2 text-foreground-secondary",
       },
     },
@@ -4064,9 +4087,9 @@ function fieldSummary(data: Record<string, unknown> | null): { key: string; valu
 }
 
 const OP_META: Record<OutboxEntry["Op"], { label: string; icon: React.ElementType; cls: string }> = {
-  create: { label: "Created", icon: Plus, cls: "bg-success/10 text-success" },
-  update: { label: "Updated", icon: Pencil, cls: "bg-warning/10 text-warning" },
-  delete: { label: "Deleted", icon: Trash2, cls: "bg-danger/10 text-danger" },
+  create: { label: "Created", icon: Plus, cls: "bg-success/10 text-success-text" },
+  update: { label: "Updated", icon: Pencil, cls: "bg-warning/10 text-warning-text" },
+  delete: { label: "Deleted", icon: Trash2, cls: "bg-danger/10 text-danger-text" },
 };
 
 function OpBadge({ op }: { op: OutboxEntry["Op"] }) {
@@ -4230,7 +4253,7 @@ function SyncPage() {
               </button>
             </div>
             {status.last_error && (
-              <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger">Last error: {status.last_error}</p>
+              <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger-text">Last error: {status.last_error}</p>
             )}
           </div>
         </div>
@@ -4334,7 +4357,7 @@ function SyncPage() {
                           <td className="px-4 py-2.5">
                             <div className="flex items-center justify-end gap-1.5">
                               {p.HasConflict ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger-text">
                                   <AlertTriangle className="h-3 w-3" /> conflict
                                 </span>
                               ) : (
@@ -4352,7 +4375,7 @@ function SyncPage() {
                               <button
                                 onClick={() => doRevert(p)}
                                 disabled={rowBusy}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium text-foreground-secondary hover:bg-danger/10 hover:text-danger disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium text-foreground-secondary hover:bg-danger/10 hover:text-danger-text disabled:opacity-50"
                                 title="Discard this change"
                               >
                                 {rowBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Revert
@@ -4365,7 +4388,7 @@ function SyncPage() {
                             <td />
                             <td colSpan={5} className="px-4 py-3">
                               {p.HasConflict && p.ConflictMsg && (
-                                <p className="mb-2 rounded-md bg-danger/10 px-3 py-1.5 text-[12px] text-danger">{p.ConflictMsg}</p>
+                                <p className="mb-2 rounded-md bg-danger/10 px-3 py-1.5 text-[12px] text-danger-text">{p.ConflictMsg}</p>
                               )}
                               <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
                                 {fieldSummary(data).map((f) => (
@@ -5643,9 +5666,9 @@ function formatDate(iso?: string): string {
 }
 
 const STATUS: Record<Backup["status"], { cls: string; icon: React.ElementType }> = {
-  RUNNING: { cls: "bg-info/10 text-info", icon: Loader2 },
-  READY: { cls: "bg-success/10 text-success", icon: CheckCircle2 },
-  FAILED: { cls: "bg-danger/10 text-danger", icon: AlertCircle },
+  RUNNING: { cls: "bg-info/10 text-info-text", icon: Loader2 },
+  READY: { cls: "bg-success/10 text-success-text", icon: CheckCircle2 },
+  FAILED: { cls: "bg-danger/10 text-danger-text", icon: AlertCircle },
   PURGED: { cls: "bg-foreground-muted/10 text-foreground-muted", icon: Database },
 };
 
@@ -5800,7 +5823,7 @@ function DataBackupPage() {
             </div>
           </div>
           {generate.isError && (
-            <p className="mt-3 flex items-center gap-2 rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger">
+            <p className="mt-3 flex items-center gap-2 rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger-text">
               <AlertCircle className="h-4 w-4 shrink-0" />
               {(generate.error as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ?? "Failed to start the backup"}
             </p>

@@ -1202,9 +1202,9 @@ function SidebarLink({
 
   const badgeClass =
     badgeTone === "bad"
-      ? "bg-danger-soft text-danger"
+      ? "bg-danger-soft text-danger-text"
       : badgeTone === "warn"
-        ? "bg-warning-soft text-warning"
+        ? "bg-warning-soft text-warning-text"
         : "bg-bg-hover text-text-muted";
 
   return (
@@ -1376,7 +1376,7 @@ export function SessionWatchdog() {
     >
       <div className="w-full max-w-md rounded-2xl border border-border bg-bg-elevated p-6 shadow-2xl">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning-text">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
               <circle cx="12" cy="12" r="10" />
               <polyline points="12 6 12 12 16 14" />
@@ -1455,7 +1455,27 @@ func adminDarkModeCSSAddon() string {
   --border: #2a2a3a;
   --text-primary: #e8e8f0;
   --text-secondary: #9090a8;
-  --text-muted: #7c7c96;
+  /* Lifted from #7c7c96, which read 4.9:1 on the page and 3.48:1 on
+     --bg-hover: a muted caption on a hovered row is the commonest place this
+     token lands and the only place it was never measured (grit#341). */
+  --text-muted: #9292a7;
+
+  /* Status colours as TEXT on a near-black page. One set for every theme,
+     because the dark surfaces are shared: a 300-level value of each hue
+     measures 6.69:1 at worst across all ten themes, on the page, on a card
+     and on every wash the templates paint.
+
+     This is the half that was worse than the light one. Only aurola declared
+     any dark status colours at all, so every other theme inherited its LIGHT
+     ones onto this canvas: amber's danger was 2.40:1 here and pulse's info
+     2.15:1. Inheriting across the mode boundary is the same defect v3.632.0
+     fixed for --accent-text. The FILLS are deliberately left inherited: they
+     carry white labels on the toaster and on bg-danger/90, which is a
+     different question with a different answer, and nothing reported them. */
+  --success-text: #6ee7b7;
+  --danger-text: #fca5a5;
+  --warning-text: #fcd34d;
+  --info-text: #7dd3fc;
 }
 
 /* Per-theme accent lifts so blue/purple/black don't disappear on the
@@ -1481,8 +1501,10 @@ func adminDarkModeCSSAddon() string {
   --border: #23272d;
   --text-primary: #edeef0;
   --text-secondary: #a1a7b0;
-  /* 5.3:1 on #08090b. */
-  --text-muted: #7d848e;
+  /* 4.61:1 on --bg-hover, which is the surface that decides it. The previous
+     value was chosen against the page (5.3:1 on #08090b) and measured 3.97:1
+     on a hovered row (grit#341). */
+  --text-muted: #898f98;
   /* Lifted violet. The label on it is the canvas rather than white, because
      white on this is 2.1:1 and the brightness is the point. */
   --accent: #a99bff;

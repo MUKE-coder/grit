@@ -324,9 +324,9 @@ function RecordHistory({ resource, id }: { resource: ResourceDefinition; id: str
               className={
                 "mt-1 grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border " +
                 (entry.severity === "critical"
-                  ? "border-danger/40 bg-danger/10 text-danger"
+                  ? "border-danger/40 bg-danger/10 text-danger-text"
                   : entry.severity === "warn"
-                    ? "border-warning/40 bg-warning/10 text-warning"
+                    ? "border-warning/40 bg-warning/10 text-warning-text"
                     : "border-border bg-bg-tertiary text-text-muted")
               }
             >
@@ -458,7 +458,7 @@ function ResourceDetailView({ resource, id }: ResourceDetailPageProps) {
           <button
             disabled={isDeleting}
             onClick={() => setConfirmDelete(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-text-secondary hover:border-danger/40 hover:text-danger disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-text-secondary hover:border-danger/40 hover:text-danger-text disabled:opacity-50 transition-colors"
           >
             <Trash2 className="h-4 w-4" /> Delete
           </button>

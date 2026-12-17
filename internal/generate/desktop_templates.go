@@ -322,7 +322,7 @@ func (g *DesktopGenerator) writeDesktopListRoute(names Names) error {
 		switch format {
 		case "boolean":
 			bodyCells += "                  <td className=\"px-4 py-3\">\n"
-			bodyCells += "                    <span className={\"inline-flex items-center px-2 py-0.5 rounded text-xs font-medium \" + (item." + jsonName + " ? \"bg-success/10 text-success\" : \"bg-text-muted/10 text-text-muted\")}>\n"
+			bodyCells += "                    <span className={\"inline-flex items-center px-2 py-0.5 rounded text-xs font-medium \" + (item." + jsonName + " ? \"bg-success/10 text-success-text\" : \"bg-text-muted/10 text-text-muted\")}>\n"
 			bodyCells += "                      {item." + jsonName + " ? \"Yes\" : \"No\"}\n"
 			bodyCells += "                    </span>\n"
 			bodyCells += "                  </td>\n"
@@ -506,7 +506,7 @@ func (g *DesktopGenerator) writeDesktopListRoute(names Names) error {
 	content += "                      </button>\n"
 	content += "                      <button\n"
 	content += "                        onClick={() => handleDelete(item.id, item." + firstStringField + " || String(item.id))}\n"
-	content += "                        className=\"p-1.5 rounded text-text-secondary hover:text-danger hover:bg-danger/10 transition-colors\"\n"
+	content += "                        className=\"p-1.5 rounded text-text-secondary hover:text-danger-text hover:bg-danger/10 transition-colors\"\n"
 	content += "                      >\n"
 	content += "                        <Trash2 size={14} />\n"
 	content += "                      </button>\n"

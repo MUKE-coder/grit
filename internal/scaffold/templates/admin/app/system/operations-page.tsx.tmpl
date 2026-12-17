@@ -300,13 +300,13 @@ export default function OperationsPage() {
                       <td className="px-1 py-2 text-right text-text-secondary">{fmtInt(r.requests)}</td>
                       <td className="px-1 py-2 text-right text-text-secondary">{fmt(r.avg, 0)}</td>
                       <td className="px-1 py-2 text-right">{fmt(r.p95, 0)}</td>
-                      <td className={"px-1 py-2 text-right " + (r.p99 > 500 ? "text-warning" : "")}>
+                      <td className={"px-1 py-2 text-right " + (r.p99 > 500 ? "text-warning-text" : "")}>
                         {fmt(r.p99, 0)}
                       </td>
                       {/* Already a percentage, like errors.rate above it.
                           Multiplying by a hundred read 8571.4% on a route that
                           had failed 6 times in 7. */}
-                      <td className={"px-1 py-2 text-right " + (r.error_rate > 0 ? "text-danger" : "text-text-muted")}>
+                      <td className={"px-1 py-2 text-right " + (r.error_rate > 0 ? "text-danger-text" : "text-text-muted")}>
                         {fmt(r.error_rate, 1)}%
                       </td>
                     </tr>
@@ -401,7 +401,7 @@ export default function OperationsPage() {
               {(data?.n1_detections ?? []).slice(0, 8).map((n) => (
                 <li key={n.route} className="flex items-baseline justify-between gap-3 py-2">
                   <span className="truncate font-mono text-[12px]">{n.route}</span>
-                  <span className="shrink-0 text-sm tabular-nums text-warning">
+                  <span className="shrink-0 text-sm tabular-nums text-warning-text">
                     {fmtInt(n.query_count)} queries
                   </span>
                 </li>
@@ -511,8 +511,8 @@ const STAGE_STATE: Record<StageState, { icon: typeof CheckCircle; cls: string; l
 function Banner({ tone, children }: { tone: "warning" | "danger"; children: React.ReactNode }) {
   const cls =
     tone === "danger"
-      ? "border-danger/30 bg-danger/5 text-danger"
-      : "border-warning/30 bg-warning/5 text-warning";
+      ? "border-danger/30 bg-danger/5 text-danger-text"
+      : "border-warning/30 bg-warning/5 text-warning-text";
   return (
     <div className={"mb-4 flex items-start gap-2 rounded-lg border px-4 py-3 text-sm " + cls} role="status">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -531,9 +531,9 @@ function Section({
   pill?: { tone: "success" | "warning" | "danger"; label: string };
 }) {
   const pillCls = {
-    success: "border-success/30 bg-success/10 text-success",
-    warning: "border-warning/30 bg-warning/10 text-warning",
-    danger: "border-danger/30 bg-danger/10 text-danger",
+    success: "border-success/30 bg-success/10 text-success-text",
+    warning: "border-warning/30 bg-warning/10 text-warning-text",
+    danger: "border-danger/30 bg-danger/10 text-danger-text",
   };
   return (
     <div className="mb-3 mt-7 flex items-baseline gap-2.5">

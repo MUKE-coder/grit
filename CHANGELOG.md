@@ -23,6 +23,49 @@ Also worth knowing:
 ---
 
 
+## v3.635.0 - December 17, 2026
+
+### The same contrast fault, in the three places nobody had measured
+
+v3.634.0 closed the accent-as-text question with an axe pass at `THEME=amber`. This release ran the same pass at `THEME=aurola`, which is the **default** theme and the one no sweep had ever been pointed at, and it came back with three families nothing in the repo could see.
+
+The method is the point. One theme in one mode tells you which *elements* are real; arithmetic over every theme, every mode and every surface tells you which *values* fail. Each of the three below was found by the first and fixed by the second, and all three were already filed with their measurements before a line changed.
+
+### The four status roles as text (#339)
+
+`success`, `danger`, `warning` and `info` each had one value doing two jobs, which is exactly what the accent had. As a fill they carry a white label. As text on a 12% wash of themselves, which is what every status badge in the admin paints, they are judged against the surface underneath: **31 of 40 theme and role pairs measured under AA**, and the default theme shipped green status text at 2.54:1.
+
+Dark mode was worse, and for a reason worth writing down. Only one theme declared any dark status colours at all, so every other theme inherited its **light** ones onto a near-black page: amber's danger at 2.40:1, pulse's info at 2.15:1. Inheriting a colour across the mode boundary is the same fault grit#330's dark half had, in a second place nobody had looked.
+
+So there are four more tokens, `--success-text` through `--info-text`, each falling back to its own fill so a hand-written theme keeps working. 34 values in the light palette, one shared 300-level set in the dark addon, and the fills deliberately left alone because they carry white labels on the toaster and on a `bg-danger/90` button.
+
+360 class-list sites moved across, in three passes with three different rules. The first was the one a sweep can decide: a line that names a wash of a role and sets that role as text says out loud that it is the failing case. The second needed the axe run to name it, and the rule it named is a **text size class**: an icon gets `h-4 w-4` and no size, so a size plus a role colour is a node carrying words. 94 of those 123 sites are **form validation messages**, which only render after a failed submit, so no sweep of a loaded page could ever have seen the most important red text in the admin.
+
+The third pass came from re-running axe **after** the first two, which is the step worth keeping. Seventeen nodes survived, and all seventeen were a role colour chosen in a tone map on one line and pasted onto a text node forty lines away: the class list the browser ends up with exists in no single line of source, so neither sweep could see it. A p99 in an operations table was 2.00:1. The first guard written for it read whole files and immediately reported three false positives, all of them the stat tile's 14px inline icon, which is correctly left bare at the 3:1 non-text bar. There is no general rule here and the guard does not claim one: it is a regression test over the seven that were wrong, and the next one gets found the way these were.
+
+### An opacity utility nothing can measure (#340)
+
+Every other contrast guard here reads a hex out of the palette and does the arithmetic. `opacity` is applied *after* the token is chosen, by the browser, so the rendered colour is in no source file. `--text-muted` was deliberately moved from `#606078` to `#7c7c96` for measuring 3.1:1; putting `opacity-70` on it renders 3.42:1 and every test in the repo stayed green.
+
+The seven nodes axe found were a caption under a security grade and two counts in a route label. The arithmetic found more than axe could: the auth shells dim their hero copy with `opacity-50` to `opacity-80`, and the admin picks a different shell per theme, so a sweep of one project sees one shell. White at 60% on atlas's indigo panel is 3.29:1, emerald's 3.27, aurora's 4.35, and the project the sweep ran against used none of those three.
+
+So the theme table has a `heroMuted`: a value, not an opacity, which is that theme's hero foreground composited at 80% over its hero background. The honest sites render exactly as before and the dishonest ones stop lying. Elsewhere the opacity is simply dropped in favour of the token that meant what the dimming meant. Dimming a disabled control, an icon, a decorative glyph or a row mid-drag is left alone: that is a statement about the control, and the guard is narrow enough to say so.
+
+### `--text-muted` was measured against the page and used on the card (#341)
+
+The widest of the three, because that token is on nearly every screen. It passes on white and fails on everything above it: the admin puts muted captions on cards, on table headers and on hovered rows far more often than on the page, and the page is the only surface the value was ever measured against. **Eight of ten themes failed**, and two of them, pulse at 2.85:1 and aurora at 3.51:1, failed on the page as well, which means every caption in those themes had always been under AA.
+
+The surface that decides it is not an opaque one. A selected widget tile is `bg-accent-soft` and its description is a plain muted paragraph, so the pairing is parent and child rather than one class list and no sweep can find it. Only the arithmetic can, and it now measures every text token against every opaque surface *and* against a soft wash of each role over the two surfaces a card sits on.
+
+Each value is darkened, or for the two dark-first sets lightened, until it clears 4.6:1 on the worst of those, keeping the hue. `--text-secondary` and `--text-primary` clear AA everywhere in both modes in all ten themes; only the muted token was wrong. The auth table had it too, where aurora's subtitle colour was 3.51:1 on its own form panel.
+
+### What is guarded now
+
+Fourteen new guards across three files, every one mutation checked by putting the old value or the old class back and watching it fail by name with its own measurement. They cover the shared palette in light and in dark, both desktop shapes, the auth theme table, and both sweeps over all three template trees. The desktop guards matter for the ordinary reason: it carries its own colour map, and a Tailwind colour that is not declared renders nothing at all and reports no error.
+
+Verified on a real generated `--triple` project at `THEME=aurola`, built and served from its standalone output: 38 routes swept before, three families of failure, and the same sweep after the fix.
+
+
 ## v3.634.0 - December 17, 2026
 
 ### The accent as a link colour, settled by axe rather than by argument

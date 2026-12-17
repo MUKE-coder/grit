@@ -334,7 +334,7 @@ export function CountryField({ field, value, onChange, error }: CountryFieldProp
         placeholder={field.placeholder ?? "Search countries"}
       />
       {field.description && !error && <p className="text-xs text-text-muted">{field.description}</p>}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -481,7 +481,7 @@ export function PhoneField({ field, value, onChange, error }: PhoneFieldProps) {
       {field.description && !message && (
         <p id={hintId} className="text-xs text-text-muted">{field.description}</p>
       )}
-      {message && <p id={hintId} className="text-xs text-danger">{message}</p>}
+      {message && <p id={hintId} className="text-xs text-danger-text">{message}</p>}
     </div>
   );
 }
@@ -562,7 +562,7 @@ export function FormatTextField({ field, kind, value, onChange, error }: FormatT
         aria-describedby={error || field.description ? hintId : undefined}
       />
       {field.description && !error && <p id={hintId} className="text-xs text-text-muted">{field.description}</p>}
-      {error && <p id={hintId} className="text-xs text-danger">{error}</p>}
+      {error && <p id={hintId} className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -629,7 +629,7 @@ export function PercentField({ field, value, onChange, error }: PercentFieldProp
         </span>
       </div>
       {field.description && !error && <p className="text-xs text-text-muted">{field.description}</p>}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -687,7 +687,7 @@ export function ColorField({ field, value, onChange, error }: ColorFieldProps) {
         />
       </div>
       {field.description && !error && <p className="text-xs text-text-muted">{field.description}</p>}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -765,7 +765,7 @@ export function RatingField({ field, value, onChange, error }: RatingFieldProps)
         ) : null}
       </div>
       {field.description && !error && <p className="text-xs text-text-muted">{field.description}</p>}
-      {error && <p id={name + "-error"} className="text-xs text-danger">{error}</p>}
+      {error && <p id={name + "-error"} className="text-xs text-danger-text">{error}</p>}
     </fieldset>
   );
 }
@@ -863,7 +863,7 @@ export function JSONField({ field, value, onChange, error }: JSONFieldProps) {
         className={inputClasses({ multiline: true, invalid: !!message, className: "resize-y font-mono text-xs" })}
       />
       {field.description && !message && <p id={hintId} className="text-xs text-text-muted">{field.description}</p>}
-      {message && <p id={hintId} className="text-xs text-danger">{message}</p>}
+      {message && <p id={hintId} className="text-xs text-danger-text">{message}</p>}
     </div>
   );
 }

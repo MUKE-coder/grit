@@ -57,7 +57,7 @@ export default function PricingPage() {
       {error ? (
         <div
           role="alert"
-          className="mx-auto mt-14 flex max-w-md items-start gap-3 rounded-xl border border-danger-line bg-danger-soft p-5 text-sm text-danger"
+          className="mx-auto mt-14 flex max-w-md items-start gap-3 rounded-xl border border-danger-line bg-danger-soft p-5 text-sm text-danger-text"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
@@ -181,7 +181,7 @@ function PlanCard({ plan, signedIn, currentPriceID }: PlanCardProps) {
           somebody the tier they are already paying for is how a pricing page
           takes a second payment. */}
       {current ? (
-        <p className="mt-8 flex h-11 items-center justify-center gap-2 rounded-lg border border-success-line bg-success-soft text-sm font-medium text-success">
+        <p className="mt-8 flex h-11 items-center justify-center gap-2 rounded-lg border border-success-line bg-success-soft text-sm font-medium text-success-text">
           <Check className="h-4 w-4" aria-hidden="true" />
           Your current plan
         </p>
