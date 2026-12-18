@@ -174,7 +174,7 @@ def main() -> int:
 
     print(f"OK: {url} rendered in {took:.1f}s, {len(body)} bytes, contains {args.expect!r}")
     if args.budget and took > args.budget:
-        print(f"FAIL: {took:.1f}s is over the {args.budget:.0f}s budget for a first render")
+        print(f"FAIL: {took:.1f}s is over the {args.budget:g}s budget for a first render")
         return 1
     # A killed child can still hold the handle on Windows for a moment. The
     # log has nothing to say on success, so failing to delete it is not a

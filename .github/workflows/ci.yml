@@ -369,10 +369,25 @@ jobs:
       # standing guard over served HTML and never rendered. It also refuses to
       # run at all if the dev script has the cache wipe or --webpack back,
       # rather than passing quietly against the thing it exists to keep out.
+      #
+      # On the budget, and what it is actually for. The two known markers are
+      # caught by the precondition above, which reads the script's text, so the
+      # budget is not what defends against them coming back. It defends against
+      # the next thing: a heavy dependency, another barrel import, a
+      # next.config change that makes the dev server slow for a reason nobody
+      # connected to this step.
+      #
+      # 30s against a first render measured at 4.3s here, which is roughly 7x
+      # headroom. That is deliberately more headroom than a ceiling normally
+      # wants, for one honest reason: 4.3s is a SINGLE observation, and a
+      # ceiling set tight on one sample fails on a slow runner and teaches
+      # everybody to ignore a red step. Each run prints its own time, so once
+      # several have accumulated this can come down to something near the real
+      # spread. If it ever flakes, raise it and say so; do not delete it.
       - name: The admin renders under the dev server
         run: |
           python scripts/dev-render-guard.py examples/commerce/apps/admin \
-            --route /login --port 3401 --expect password --budget 180
+            --route /login --port 3401 --expect password --budget 30
 
   demo:
     name: Grit Motors, the live demo
