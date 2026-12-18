@@ -23,6 +23,33 @@ Also worth knowing:
 ---
 
 
+## v3.638.0 - December 18, 2026
+
+### One connection was serving reads that never needed one
+
+A Grit project on SQLite pins its connection pool to **one connection**, and that is right for writes: several writers competing for one file lock is how `database is locked` arrives on a machine doing almost nothing. But the same DSN sets `journal_mode=WAL`, and WAL exists precisely so that readers do not block. Capping the pool at one therefore serialised every `SELECT` to solve a problem only writes have, and a paginated list is two pure reads: a count and a page.
+
+`database.UseSQLiteReadPool` opens a second dbresolver handle on the **same file** with eight readers, registered at boot beside `UseReplicas`. What makes it safe is dbresolver's routing rule, the same one read replicas already relied on: reads go to a replica, writes go to the primary, and everything inside a transaction goes to the primary **including its reads**. The dangerous case on SQLite is a read that upgrades to a write mid transaction, and that cannot happen, because a transaction never leaves the primary. Unlike a real replica there is nothing stale to reason about either: the replica is the same file, so a read sees a committed write immediately.
+
+### What it is worth, and what it is not
+
+Eight is a measured knee rather than a guess. On a seeded 1,000-row table with eight goroutines, the list path went from **184,554 ns/op** at one connection to **75,956 ns/op** at eight, and sixteen was no better. End to end, the same binary on the same machine with `DB_SQLITE_READ_CONNS` flipped between runs gave three interleaved pairs at **3.07x, 3.06x and 1.95x**, with zero failed requests in all six arms.
+
+**The magnitude is not publishable from one machine and is not claimed as a single number.** A first run had its two identical control arms disagree by 1.9x. What reproduced is the direction: every pair favours the pool and the weakest is still 1.95x.
+
+### The thing found while measuring it
+
+A load test that signs in once and hammers one endpoint is partly measuring Grit's own rate limiter. The authenticated catch-all is 600 requests per 10 seconds **per caller**, so twenty virtual users sharing one token share one bucket: with the shipped limiter in place, **67.6% of requests were refused**. The gain above is real and arrives in production, because real traffic is many callers with their own buckets, but it will not show up in a single-token flood. A head-to-head against a framework with no limiter is comparing a security default against the absence of one, and it is worth saying which.
+
+### Off where it would be wrong
+
+Postgres and MySQL get nothing, since they already have a real pool. Neither does `:memory:`, where it would be actively wrong: a second connection to an in-memory database is a second, empty database, so a reader would answer `no such table` to every query against a schema it cannot see. A project that has set `DATABASE_REPLICA_URLS` is left alone rather than given two registrations fighting over one hook. `DB_SQLITE_READ_CONNS=1` restores the old behaviour, and the boot log says which one you have.
+
+### Existing projects
+
+`grit upgrade` delivers it. This needed its own pass, because the API half of an upgrade is selective by subsystem and there is no blanket file map for it the way there is for the admin: both halves of the change were in `writeAPIFiles`, which reaches `grit new` and no project anybody is running. The repair rewrites `internal/database/replicas.go` whole, then **reads it back off disk** before injecting the boot call into `main.go`, because the manifest guard declines a file you have edited and returns no error: an edited file plus a successful injection is a project that calls a function it has not got.
+
+
 ## v3.637.0 - December 18, 2026
 
 ### The dev script deleted the cache it needed. 6.5x.

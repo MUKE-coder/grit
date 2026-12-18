@@ -201,6 +201,7 @@ const (
 	envPoolNew = `# ─── Connection pools ─────────────────────────────────────────────────
 # DB_MAX_OPEN_CONNS=25
 # DB_MAX_IDLE_CONNS=25
+# DB_SQLITE_READ_CONNS=8
 # SENTINEL_DB_MAX_OPEN_CONNS=5
 # SENTINEL_DB_MAX_IDLE_CONNS=5
 `

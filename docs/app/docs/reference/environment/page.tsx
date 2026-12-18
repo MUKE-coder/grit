@@ -444,6 +444,13 @@ const SETTINGS: EnvSetting[] = [
     doc: "How many of those connections stay open between queries. Defaults to the open limit, because a lower number closes connections under load and Postgres forks a new backend for every one reopened.",
   },
   {
+    key: "DB_SQLITE_READ_CONNS",
+    section: "Connection pools",
+    value: "8",
+    commented: true,
+    doc: "How many connections serve reads when the database is a SQLite file. The write pool is pinned to one connection, because several writers competing for one file lock is how \"database is locked\" arrives on a machine doing almost nothing, but the file is opened in WAL mode and WAL exists so that readers do not block. Eight is the measured knee: an authenticated list over a seeded 1,000-row table went from 184,554 ns/op at one connection to 75,956 ns/op at eight, and sixteen was no better. Set it to 1 or 0 to serve reads on the write connection as older projects did. Ignored for Postgres, for MySQL and for an in-memory database, where a second connection would be a second, empty database.",
+  },
+  {
     key: "SENTINEL_DB_MAX_OPEN_CONNS",
     section: "Connection pools",
     value: "5",

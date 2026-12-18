@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/plugin/dbresolver"
@@ -92,6 +93,95 @@ func UseReplicas(db *gorm.DB) (int, error) {
 
 	log.Printf("Read replicas: %d, reads routed to them (writes and transactions stay on the primary)", len(dialectors))
 	return len(dialectors), nil
+}
+
+// UseSQLiteReadPool gives a file-backed SQLite database a pool of readers
+// while every write stays on the single primary connection.
+//
+// Why this is not just a bigger pool. The pool in database.go is pinned to one
+// connection for SQLite and that is correct for writes: several writers
+// competing for one file lock is how "database is locked" arrives on a machine
+// doing almost nothing. But the DSN also sets journal_mode=WAL, and WAL exists
+// precisely so readers do not block, so capping the pool at one serialises
+// every SELECT for a problem only writes have.
+//
+// A paginated list is a pure read and runs two statements, a count and a page.
+// Measured on a seeded 1,000-row table with eight goroutines, the authenticated
+// list path went from 184,554 ns/op at one connection to 75,956 ns/op at eight,
+// and sixteen was no better than eight. That is the gap this closes.
+//
+// What makes it safe is dbresolver's routing rule, the same one the replica
+// support above relies on: SELECT goes to a replica, writes go to the primary,
+// and everything inside a transaction goes to the primary INCLUDING its reads.
+// The dangerous case on SQLite is a read that upgrades to a write mid
+// transaction, and that cannot happen here because a transaction never leaves
+// the primary.
+//
+// Unlike a real replica there is nothing stale to reason about: the "replica"
+// is the same file, so a read sees a committed write immediately and
+// read-your-writes is satisfied by construction.
+//
+// Returns the number of read connections in use, so the boot log can say so.
+func UseSQLiteReadPool(db *gorm.DB, databaseURL string) (int, error) {
+	path, ok := sqliteFilePath(databaseURL)
+	if !ok {
+		return 0, nil
+	}
+
+	// Two dbresolver registrations on one handle fight over the same hook.
+	// Replicas are Postgres only, so this should be impossible, but a project
+	// that sets both deserves an answer rather than a routing surprise.
+	if strings.TrimSpace(os.Getenv("DATABASE_REPLICA_URLS")) != "" {
+		return 0, nil
+	}
+
+	// Eight is the measured knee, not a guess. 1 or 0 turns it off, which is
+	// also what a project that wants the old behaviour sets.
+	readConns := getEnvInt("DB_SQLITE_READ_CONNS", 8)
+	if readConns <= 1 {
+		return 0, nil
+	}
+
+	plugin := dbresolver.Register(dbresolver.Config{
+		Replicas: []gorm.Dialector{sqlite.Open(path)},
+		Policy:   dbresolver.RandomPolicy{},
+	}).
+		SetMaxIdleConns(readConns).
+		SetMaxOpenConns(readConns).
+		SetConnMaxIdleTime(10 * time.Minute).
+		SetConnMaxLifetime(30 * time.Minute)
+
+	if err := db.Use(plugin); err != nil {
+		return 0, fmt.Errorf("registering the SQLite read pool: %w", err)
+	}
+
+	log.Printf("SQLite read pool: %d readers on the same file, writes and transactions stay on the single primary connection (DB_SQLITE_READ_CONNS)", readConns)
+	return readConns, nil
+}
+
+// sqliteFilePath is the file this DSN opens, and whether a read pool may be
+// built on it at all.
+//
+// False for anything that is not SQLite, and false for an in-memory database,
+// where this would be actively wrong: a second connection to :memory: is a
+// second, empty database, so a reader would answer "no such table" to every
+// query against a schema it cannot see.
+func sqliteFilePath(databaseURL string) (string, bool) {
+	var path string
+	switch {
+	case strings.HasPrefix(databaseURL, "sqlite://"):
+		path = strings.TrimPrefix(databaseURL, "sqlite://")
+	case strings.HasPrefix(databaseURL, "sqlite:"):
+		path = strings.TrimPrefix(databaseURL, "sqlite:")
+	default:
+		return "", false
+	}
+	if path == "" || strings.Contains(path, ":memory:") || strings.Contains(path, "mode=memory") {
+		return "", false
+	}
+	// The same pragmas the primary opened the file with, from the same helper,
+	// so the two handles cannot disagree about WAL or busy_timeout.
+	return sqliteDSN(path), true
 }
 
 // Primary pins a query to the primary, whatever dbresolver would have chosen.

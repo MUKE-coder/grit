@@ -17,6 +17,7 @@ func writeAPIFiles(root string, opts Options) error {
 		filepath.Join(apiRoot, "internal", "config", "config.go"):                   apiConfigGo(),
 		filepath.Join(apiRoot, "internal", "database", "database.go"):               apiDatabaseGo(),
 		filepath.Join(apiRoot, "internal", "database", "replicas.go"):               apiReplicasGo(),
+		filepath.Join(apiRoot, "internal", "database", "replicas_test.go"):          apiReplicasTestGo(),
 		filepath.Join(apiRoot, "internal", "cache", "remember.go"):                  apiCacheRememberGo(),
 		filepath.Join(apiRoot, "internal", "middleware", "latency.go"):              apiLatencyMiddlewareGo(),
 		filepath.Join(apiRoot, "internal", "handlers", "scale.go"):                  apiScaleHandlerGo(),
@@ -602,6 +603,13 @@ func main() {
 	// Connect too, and a migration must never be routed to a replica.
 	if _, err := database.UseReplicas(db); err != nil {
 		log.Fatalf("Read replicas: %v", err)
+	}
+
+	// A file-backed SQLite database gets a pool of readers while writes stay on
+	// the one primary connection. Here for the same reason as the line above:
+	// migrate and seed call Connect too, and neither may be routed to a reader.
+	if _, err := database.UseSQLiteReadPool(db, cfg.DatabaseURL); err != nil {
+		log.Fatalf("SQLite read pool: %v", err)
 	}
 
 	// DB_PROVIDER=memory keeps everything in RAM, so the only process that can

@@ -787,6 +787,9 @@ func Upgrade(uOpts UpgradeOptions) error {
 		if err := repairSQLiteBusy(root); err != nil {
 			fmt.Printf("  ⚠ keeping SQLite from failing with a locked database: %v\n", err)
 		}
+		if err := repairSQLiteReadPool(root, opts); err != nil {
+			fmt.Printf("  ⚠ giving a file-backed SQLite database a pool of readers: %v\n", err)
+		}
 		if err := repairIdentify(root); err != nil {
 			fmt.Printf("  ⚠ adding the Identify middleware: %v\n", err)
 		}

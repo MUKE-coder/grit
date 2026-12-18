@@ -91,6 +91,118 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.638.0 */}
+            <div className="mb-12" id="v3.638.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.638.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 18, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>One connection was serving reads that never needed one</h3>
+
+                <p>
+                  A Grit project on SQLite pins its connection pool to{' '}
+                  <strong>one connection</strong>, and that is right for writes:
+                  several writers competing for one file lock is how{' '}
+                  <code>database is locked</code> arrives on a machine doing
+                  almost nothing. But the same DSN sets{' '}
+                  <code>journal_mode=WAL</code>, and WAL exists precisely so
+                  that readers do not block. Capping the pool at one therefore
+                  serialised every <code>SELECT</code> to solve a problem only
+                  writes have, and a paginated list is two pure reads: a count
+                  and a page.
+                </p>
+
+                <p>
+                  <code>database.UseSQLiteReadPool</code> opens a second
+                  dbresolver handle on the <strong>same file</strong> with eight
+                  readers, registered at boot beside{' '}
+                  <code>UseReplicas</code>. What makes it safe is dbresolver&apos;s
+                  routing rule, the same one read replicas already relied on:
+                  reads go to a replica, writes go to the primary, and
+                  everything inside a transaction goes to the primary{' '}
+                  <strong>including its reads</strong>. The dangerous case on
+                  SQLite is a read that upgrades to a write mid transaction, and
+                  that cannot happen, because a transaction never leaves the
+                  primary. Unlike a real replica there is nothing stale to
+                  reason about either: the replica is the same file, so a read
+                  sees a committed write immediately.
+                </p>
+
+                <h3>What it is worth, and what it is not</h3>
+
+                <p>
+                  Eight is a measured knee rather than a guess. On a seeded
+                  1,000-row table with eight goroutines, the list path went from{' '}
+                  <strong>184,554 ns/op</strong> at one connection to{' '}
+                  <strong>75,956 ns/op</strong> at eight, and sixteen was no
+                  better. End to end, the same binary on the same machine with{' '}
+                  <code>DB_SQLITE_READ_CONNS</code> flipped between runs gave
+                  three interleaved pairs at <strong>3.07x, 3.06x and
+                  1.95x</strong>, with zero failed requests in all six arms.
+                </p>
+
+                <p>
+                  <strong>The magnitude is not publishable from one machine and
+                  is not claimed as a single number.</strong> A first run had
+                  its two identical control arms disagree by 1.9x. What
+                  reproduced is the direction: every pair favours the pool and
+                  the weakest is still 1.95x.
+                </p>
+
+                <h3>The thing found while measuring it</h3>
+
+                <p>
+                  A load test that signs in once and hammers one endpoint is
+                  partly measuring Grit&apos;s own rate limiter. The
+                  authenticated catch-all is 600 requests per 10 seconds{' '}
+                  <strong>per caller</strong>, so twenty virtual users sharing
+                  one token share one bucket: with the shipped limiter in place,{' '}
+                  <strong>67.6% of requests were refused</strong>. The gain
+                  above is real and arrives in production, because real traffic
+                  is many callers with their own buckets, but it will not show
+                  up in a single-token flood. A head-to-head against a framework
+                  with no limiter is comparing a security default against the
+                  absence of one, and it is worth saying which.
+                </p>
+
+                <h3>Off where it would be wrong</h3>
+
+                <p>
+                  Postgres and MySQL get nothing, since they already have a real
+                  pool. Neither does <code>:memory:</code>, where it would be
+                  actively wrong: a second connection to an in-memory database
+                  is a second, empty database, so a reader would answer{' '}
+                  <code>no such table</code> to every query against a schema it
+                  cannot see. A project that has set{' '}
+                  <code>DATABASE_REPLICA_URLS</code> is left alone rather than
+                  given two registrations fighting over one hook.{' '}
+                  <code>DB_SQLITE_READ_CONNS=1</code> restores the old
+                  behaviour, and the boot log says which one you have.
+                </p>
+
+                <h3>Existing projects</h3>
+
+                <p>
+                  <code>grit upgrade</code> delivers it. This needed its own
+                  pass, because the API half of an upgrade is selective by
+                  subsystem and there is no blanket file map for it the way
+                  there is for the admin: both halves of the change were in{' '}
+                  <code>writeAPIFiles</code>, which reaches{' '}
+                  <code>grit new</code> and no project anybody is running. The
+                  repair rewrites <code>internal/database/replicas.go</code>{' '}
+                  whole, then <strong>reads it back off disk</strong> before
+                  injecting the boot call into <code>main.go</code>, because the
+                  manifest guard declines a file you have edited and returns no
+                  error: an edited file plus a successful injection is a project
+                  that calls a function it has not got.
+                </p>
+              </div>
+            </div>
+
             {/* v3.637.0 */}
             <div className="mb-12" id="v3.637.0">
               <div className="flex items-center gap-3 mb-4">
