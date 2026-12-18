@@ -414,13 +414,13 @@ rolled back: use grit migrate --fresh to start over.`}
   Press Ctrl+C to stop everything.
 
   Recording output to .grit/logs/dev.log
-[web] apps/admin dev$ rm -rf .next && next dev --webpack --port 3001
-[web] apps/web dev$ rm -rf .next && next dev --webpack --port 3000
-[web] apps/web dev: ▲ Next.js 16.4.6 (webpack)
+[web] apps/admin dev$ next dev --port 3001
+[web] apps/web dev$ next dev --port 3000
+[web] apps/web dev: ▲ Next.js 16.4.6 (Turbopack)
 [web] apps/web dev: - Local:         http://localhost:3000
-[web] apps/web dev: ✓ Ready in 564ms
+[web] apps/web dev: ✓ Ready in 2.7s
 [web] apps/admin dev: - Local:         http://localhost:3001
-[web] apps/admin dev: ✓ Ready in 566ms
+[web] apps/admin dev: ✓ Ready in 2.9s
 [api] watching .
 [api] building...
 [api] running...

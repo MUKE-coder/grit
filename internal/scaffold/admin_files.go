@@ -591,8 +591,7 @@ func adminPackageJSON(opts Options) string {
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "//dev": "--webpack is a workaround for an upstream Turbopack bug: its Google-fonts loader fails to resolve its own @vercel/turbopack-next/internal/font/google/font module, and the app never renders (grit#77). It does not reproduce on every machine, which is why it survived so long. Remove the flag once Turbopack ships the fix and dev gets faster again.",
-    "dev": "rm -rf .next && next dev --webpack --port 3001",
+    "dev": "next dev --port 3001",
     "build": "next build",
     "start": "next start",
     "lint": "`+biomeLintScript+`",

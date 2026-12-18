@@ -360,7 +360,7 @@ func TestAMissingToolchainIsAFailure(t *testing.T) {
 	root := project(t)
 	write(t, root, strings.Join([]string{
 		"[web] Scope: 2 of 5 workspace projects",
-		"[web] apps/web dev$ rm -rf .next && next dev --webpack --port 3000",
+		"[web] apps/web dev$ next dev --port 3000",
 		"[web] apps/web dev: 'next' is not recognized as an internal or external command,",
 		"[web] apps/web dev: operable program or batch file.",
 		"[web] apps/admin dev: Failed",

@@ -67,7 +67,7 @@ func docsPackageJSON(opts Options) string {
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "rm -rf .next && fumadocs-mdx && next dev --port 3002",
+    "dev": "fumadocs-mdx && next dev --port 3002",
     "build": "fumadocs-mdx && next build",
     "start": "next start --port 3002"
   },

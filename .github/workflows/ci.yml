@@ -351,6 +351,29 @@ jobs:
           (cd examples/commerce && pnpm install --frozen-lockfile=false)
           cd examples/commerce/apps/admin && npx tsc --noEmit
 
+      # The admin actually renders, with the dev server people actually run.
+      #
+      # This is the guard the dev script never had. Every project shipped
+      # "rm -rf .next && next dev --webpack" for twenty months: the first half
+      # deleted the incremental cache on every start, the second opted out of
+      # Turbopack to work around grit#77, and together they cost 6.5x on time
+      # to a rendered page (36.3s against 5.6s, measured). Neither was noticed
+      # because nothing started the dev server and looked.
+      #
+      # A unit test asserts the script's text and cannot assert that the app
+      # still renders without the workaround, which matters because grit#77's
+      # own note warned it "does not reproduce on every machine". So this
+      # starts the real server and reads the real page.
+      #
+      # It asserts a render rather than an HTTP 200, because the bug it is
+      # standing guard over served HTML and never rendered. It also refuses to
+      # run at all if the dev script has the cache wipe or --webpack back,
+      # rather than passing quietly against the thing it exists to keep out.
+      - name: The admin renders under the dev server
+        run: |
+          python scripts/dev-render-guard.py examples/commerce/apps/admin \
+            --route /login --port 3401 --expect password --budget 180
+
   demo:
     name: Grit Motors, the live demo
     runs-on: ubuntu-latest

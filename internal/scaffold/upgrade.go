@@ -1359,6 +1359,14 @@ func Upgrade(uOpts UpgradeOptions) error {
 		fmt.Printf("  ⚠ moving lint and format to Biome: %v\n", err)
 	}
 
+	// The dev scripts: stop deleting .next on every start, and stop opting out
+	// of Turbopack. 6.5x on time to a rendered page, measured. Runs after the
+	// app files are written, because an unedited package.json is rewritten
+	// whole from the template above and this must see the result.
+	if err := repairDevScripts(root, opts); err != nil {
+		fmt.Printf("  ⚠ repairing the dev scripts: %v\n", err)
+	}
+
 	// --- shadcn config for every frontend ---
 	//
 	// Created when missing, never overwritten. Without it,
