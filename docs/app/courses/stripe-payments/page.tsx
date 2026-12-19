@@ -230,7 +230,7 @@ func (h *Handler) CreateCheckout(c *gin.Context) {
     user := middleware.GetUser(c) // From auth middleware
 
     var input struct {
-        Plan string // json:"plan" — the tier's slug, not a Stripe price
+        Plan string // json:"plan" is the tier's slug, not a Stripe price
     }
     c.ShouldBindJSON(&input)
 
