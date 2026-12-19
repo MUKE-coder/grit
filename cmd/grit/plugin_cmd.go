@@ -794,14 +794,7 @@ Nothing is ever deleted.`,
 				// reloaded from wherever it was installed from, which is what
 				// the lockfile's source is for. Before v3.641.0 nothing
 				// recorded that, and the answer was a shrug (grit#344).
-				source := record.Source
-				if from != "" {
-					source, err = plugin.SourceFor(from)
-					if err != nil {
-						return err
-					}
-				}
-				p, cleanup, err := plugin.Reload(name, source, ref)
+				p, cleanup, err := reloadInstalled(record, ref, from)
 				if err != nil {
 					cmd.SilenceUsage = true
 					return err
@@ -835,6 +828,36 @@ Nothing is ever deleted.`,
 	cmd.Flags().StringVar(&ref, "ref", "", "For a plugin installed from a repository: the branch or tag to update to")
 	cmd.Flags().StringVar(&from, "from", "", "Update from this repository URL or directory instead of where the plugin was installed from")
 	return cmd
+}
+
+// firstLine is the headline of a multi-line error, for a context that is a
+// list: the rest of the message is guidance, and guidance repeated once per
+// item stops being a list.
+func firstLine(err error) string {
+	msg := err.Error()
+	if i := strings.IndexByte(msg, '\n'); i >= 0 {
+		return msg[:i]
+	}
+	return msg
+}
+
+// reloadInstalled reads an installed plugin again from wherever it came from.
+//
+// One writer, because there are two commands that update plugins and the
+// second one is the one people actually run. `grit upgrade` had its own loop
+// calling plugin.Get, so v3.641.0 taught `grit plugin update` where a
+// repository plugin lives and left `grit upgrade` printing the refusal that
+// grit#344 was filed on, over a project whose source it had just recorded.
+func reloadInstalled(record *plugin.InstalledPlugin, ref, from string) (plugin.Plugin, func(), error) {
+	source := record.Source
+	if from != "" {
+		resolved, err := plugin.SourceFor(from)
+		if err != nil {
+			return plugin.Plugin{}, func() {}, err
+		}
+		source = resolved
+	}
+	return plugin.Reload(record.Name, source, ref)
 }
 
 // printMoved names the commit an update moved to, when the source is a

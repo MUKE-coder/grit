@@ -23,6 +23,15 @@ Also worth knowing:
 ---
 
 
+## v3.641.1 - December 19, 2026
+
+### grit upgrade updates a repository plugin too
+
+There are two commands that update plugins, and v3.641.0 taught the one people type less often. `grit upgrade` had its own loop resolving every installed plugin through the built-in registry, so it went on printing "is not one of Grit's own plugins, so there is nothing to update it from" over a project whose source the same release had just recorded. Reproduced on a real project with the v3.641.0 binary before this was written.
+
+Both commands go through one reloader now, and a test reads both call sites: a test per command would have passed, because each one was internally consistent. An upgrade prints the commit a plugin moved to, and a lockfile with no source gets one line plus the command that fixes it rather than six lines of guidance per plugin, because an upgrade is a list.
+
+
 ## v3.641.0 - December 19, 2026
 
 ### A plugin you installed from a repository can be updated

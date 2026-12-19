@@ -165,6 +165,12 @@ git diff                                # and read exactly what that did`} />
           </p>
           <CodeBlock language="bash" code={`grit plugin update calendar --from ../grit-calendar
 grit plugin update calendar --from github.com/you/grit-calendar#v2.0.0`} />
+          <p className="mt-4 leading-relaxed text-muted-foreground">
+            <code>grit upgrade</code> reads the recorded source too, which took one more release
+            than it should have: there are two commands that update plugins, and v3.641.0 taught
+            only the one people type less often. A test now reads both call sites, because a test
+            per command passes while the pair is broken.
+          </p>
 
           {/* Go module plugins */}
           <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">

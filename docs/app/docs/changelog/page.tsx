@@ -92,6 +92,40 @@ export default function ChangelogPage() {
             </div>
 
             {/* v3.640.0 */}
+            {/* v3.641.1 */}
+            <div className="mb-12" id="v3.641.1">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.641.1
+                </span>
+                <span className="text-sm text-muted-foreground">December 19, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>grit upgrade updates a repository plugin too</h3>
+
+                <p>
+                  There are two commands that update plugins, and v3.641.0
+                  taught the one people type less often.{' '}
+                  <code>grit upgrade</code> had its own loop resolving every
+                  installed plugin through the built-in registry, so it went on
+                  printing &quot;is not one of Grit&apos;s own plugins, so there
+                  is nothing to update it from&quot; over a project whose source
+                  the same release had just recorded. Reproduced on a real
+                  project with the v3.641.0 binary before this was written.
+                </p>
+
+                <p>
+                  Both commands go through one reloader now, and a test reads
+                  both call sites: a test per command would have passed, because
+                  each one was internally consistent. An upgrade prints the
+                  commit a plugin moved to, and a lockfile with no source gets
+                  one line plus the command that fixes it rather than six lines
+                  of guidance per plugin, because an upgrade is a list.
+                </p>
+              </div>
+            </div>
+
             {/* v3.641.0 */}
             <div className="mb-12" id="v3.641.0">
               <div className="flex items-center gap-3 mb-4">

@@ -37,7 +37,7 @@ import (
 	"github.com/MUKE-coder/grit/v3/internal/ui"
 )
 
-var version = "3.641.0"
+var version = "3.641.1"
 
 // usageError marks the errors where showing usage is the helpful thing: an
 // unknown flag, a missing argument. Everything else is a runtime failure, and
@@ -3956,21 +3956,33 @@ func upgradeInstalledPlugins() {
 	fmt.Println()
 	cyan.Println("  Plugins:")
 	for _, name := range lock.Installed() {
-		p, err := plugin.Get(name)
-		if err != nil {
-			// A plugin of your own, installed from a directory. Grit has no
-			// copy of it to update from, which is worth saying once, in words
-			// that do not read as "you typed it wrong".
-			fmt.Printf("    %s %s is not one of Grit's own plugins, so there is nothing to update it from\n",
-				color.YellowString("⚠"), name)
+		record, ok := lock.Find(name)
+		if !ok {
 			continue
 		}
-		res, err := plugin.Update(ctx, p)
+		// Through the same reloader `grit plugin update` uses, so a plugin
+		// installed from a repository is updated here too. This loop used to
+		// call plugin.Get and refuse everything that was not built in, which
+		// is grit#344 in the command people actually run.
+		p, cleanup, err := reloadInstalled(record, "", "")
+		if err != nil {
+			// Only reachable for a lockfile written before sources were
+			// recorded. The message names the one command that fixes it, and
+			// its first line is enough here: an upgrade lists every plugin and
+			// six lines of explanation per plugin is not a list any more.
+			fmt.Printf("    %s %s\n", color.YellowString("⚠"), firstLine(err))
+			fmt.Printf("      %s\n", color.New(color.Faint).Sprintf(
+				"fix: grit plugin update %s --from <repository URL or directory>", name))
+			continue
+		}
+		res, err := plugin.UpdateWith(ctx, p, plugin.UpdateOptions{})
+		cleanup()
 		if err != nil {
 			fmt.Printf("    %s %s: %v\n", color.YellowString("⚠"), name, err)
 			continue
 		}
 		printUpdate(res)
+		printMoved(p.Source, res)
 	}
 }
 
