@@ -275,7 +275,12 @@ func addFromRepo(cmd *cobra.Command, arg string, force bool) (plugin.Plugin, err
 	}).Describe()))
 	p, _, err := plugin.CloneAndLoadRef(url, ref, dir)
 	if err != nil {
-		fmt.Printf("  %s\n", color.New(color.Faint).Sprintf("the clone is at %s", dir))
+		// Only worth naming if the clone got far enough to leave something in
+		// it. A ref that does not exist leaves an empty directory, and
+		// pointing somebody at that is sending them to read nothing.
+		if plugin.KeepOrRemoveFailedClone(dir) {
+			fmt.Printf("  %s\n", color.New(color.Faint).Sprintf("the clone is at %s", dir))
+		}
 		return plugin.Plugin{}, err
 	}
 	// Removing it on success keeps a plugin's own repository from being

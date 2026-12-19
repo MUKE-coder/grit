@@ -14,8 +14,9 @@ export type RollupWeek = { label: string; count: number; entries: RollupEntry[] 
 export const changelogRollup: RollupWeek[] = [
   {
     label: "December 14 to 20, 2026",
-    count: 13,
+    count: 14,
     entries: [
+      { version: "3.641.2", title: "Two things a plugin clone said that it should not have" },
       { version: "3.641.1", title: "grit upgrade updates a repository plugin too" },
       { version: "3.641.0", title: "A plugin you installed from a repository can be updated" },
       { version: "3.639.0", title: "Security: the subscription checkout trusted the browser" },

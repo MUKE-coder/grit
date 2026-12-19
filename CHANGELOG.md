@@ -23,6 +23,17 @@ Also worth knowing:
 ---
 
 
+## v3.641.2 - December 19, 2026
+
+### Two things a plugin clone said that it should not have
+
+Installing or updating a plugin from a **tag** printed `warning: refs/tags/v1.2.0 <sha> is not a commit!` in the middle of the output. Harmless, true of every properly tagged release, and it reads like a failure in an install that worked: a shallow clone of an annotated tag fetches the tag object, and git says so. The clone's stderr is held now and shown only if the clone fails, which is when it is the only thing that explains anything.
+
+And a failed clone named the directory it was going into, so a ref that does not exist pointed you at an empty one and left it behind, a directory per typo. The directory is named only if the repository came down and had no `plugin.json`, where the files are the only way to see why; an empty one is removed and not mentioned.
+
+Both were found by running `grit upgrade` on a real project rather than by reading, which is also how v3.641.1 was found. The commit resolved correctly the whole time.
+
+
 ## v3.641.1 - December 19, 2026
 
 ### grit upgrade updates a repository plugin too

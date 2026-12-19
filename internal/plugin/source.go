@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -140,15 +141,26 @@ func CloneAndLoadRef(url, ref, dir string) (Plugin, string, error) {
 	}
 	args = append(args, url, dir)
 
+	// git's stderr is held rather than streamed, and shown only if the clone
+	// fails. A shallow clone of an ANNOTATED tag prints
+	// "warning: refs/tags/v1.2.0 <sha> is not a commit!", which is harmless,
+	// true of every properly tagged release, and reads like a failure in the
+	// middle of an install that worked. Held rather than discarded, because
+	// the reason a clone failed is usually only in there.
+	var stderr bytes.Buffer
 	cmd := exec.Command("git", args...)
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		if ref != "" {
-			return Plugin{}, "", fmt.Errorf("cloning %s at %q: %w\n\n"+
-				"If that ref does not exist, `git ls-remote %s` lists what does.",
-				url, ref, err, url)
+		detail := strings.TrimSpace(stderr.String())
+		if detail != "" {
+			detail = "\n\n" + detail
 		}
-		return Plugin{}, "", fmt.Errorf("cloning %s: %w", url, err)
+		if ref != "" {
+			return Plugin{}, "", fmt.Errorf("cloning %s at %q: %w%s\n\n"+
+				"If that ref does not exist, `git ls-remote %s` lists what does.",
+				url, ref, err, detail, url)
+		}
+		return Plugin{}, "", fmt.Errorf("cloning %s: %w%s", url, err, detail)
 	}
 
 	commit := headCommit(dir)
@@ -180,6 +192,27 @@ func headCommit(dir string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// KeepOrRemoveFailedClone decides what to do with the directory a failed
+// clone was going into, and reports whether it kept it.
+//
+// Two different failures end up here. A clone that fetched the repository and
+// then found no plugin.json left files worth looking at, so the directory
+// stays and the caller names it. A clone that never got that far (a ref that
+// does not exist, no network, no access) leaves an EMPTY directory, and
+// naming that sends somebody to look at nothing while the temp directory fills
+// up one entry per typo.
+func KeepOrRemoveFailedClone(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	if len(entries) > 0 {
+		return true
+	}
+	_ = os.RemoveAll(dir)
+	return false
 }
 
 // Reload loads an installed plugin again from wherever it came from, so an

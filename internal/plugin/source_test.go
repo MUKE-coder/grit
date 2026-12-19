@@ -361,3 +361,59 @@ func TestCloningATagDoesNotPrintGitsDetachedHeadAdvice(t *testing.T) {
 		t.Error("the clone does not turn off git's detached-HEAD advice")
 	}
 }
+
+// A shallow clone of an annotated tag prints
+// "warning: refs/tags/v1.2.0 <sha> is not a commit!", which is harmless, true
+// of every properly tagged release, and reads like a failure in the middle of
+// an install that worked. Found by running an upgrade on a real project, not
+// by reading: the commit resolves correctly either way.
+//
+// Held rather than discarded, because when a clone does fail the reason is
+// usually only in git's stderr.
+func TestTheClonesChatterIsHeldBackUntilItFails(t *testing.T) {
+	body := readFile(t, "source.go")
+	if strings.Contains(body, "cmd.Stderr = os.Stderr") {
+		t.Error("the clone streams git's stderr, so a harmless tag warning lands in an install that worked")
+	}
+	if !strings.Contains(body, "cmd.Stderr = &stderr") {
+		t.Error("the clone does not capture git's stderr")
+	}
+	// Captured and then dropped would be worse than streaming: a failed clone
+	// would report only git's exit status.
+	if !strings.Contains(body, "stderr.String()") {
+		t.Error("the captured stderr is never read, so a failed clone loses the reason")
+	}
+}
+
+// A failed clone leaves a directory behind, and whether it is worth naming
+// depends on whether anything is in it. A ref that does not exist leaves an
+// empty one, so the old message sent somebody to read nothing and the temp
+// directory collected an entry per typo. Two were sitting in mine.
+func TestAnEmptyFailedCloneIsRemovedRatherThanNamed(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "empty-clone")
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if KeepOrRemoveFailedClone(empty) {
+		t.Error("an empty clone directory was kept, so the caller names a directory with nothing in it")
+	}
+	if _, err := os.Stat(empty); err == nil {
+		t.Error("the empty clone directory is still there, so a repeated typo fills the temp directory")
+	}
+
+	// The other failure: the repository came down and had no plugin.json. The
+	// files are the only way to see why, so they stay.
+	withFiles := filepath.Join(t.TempDir(), "partial-clone")
+	if err := os.MkdirAll(withFiles, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(withFiles, "README.md"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !KeepOrRemoveFailedClone(withFiles) {
+		t.Error("a clone that fetched files was not kept, so there is no way to see why it had no manifest")
+	}
+	if _, err := os.Stat(filepath.Join(withFiles, "README.md")); err != nil {
+		t.Error("the fetched files were deleted")
+	}
+}

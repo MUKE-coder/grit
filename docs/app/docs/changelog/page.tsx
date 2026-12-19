@@ -92,6 +92,47 @@ export default function ChangelogPage() {
             </div>
 
             {/* v3.640.0 */}
+            {/* v3.641.2 */}
+            <div className="mb-12" id="v3.641.2">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.641.2
+                </span>
+                <span className="text-sm text-muted-foreground">December 19, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Two things a plugin clone said that it should not have</h3>
+
+                <p>
+                  Installing or updating a plugin from a{' '}
+                  <strong>tag</strong> printed{' '}
+                  <code>warning: refs/tags/v1.2.0 &lt;sha&gt; is not a
+                  commit!</code> in the middle of the output. Harmless, true of
+                  every properly tagged release, and it reads like a failure in
+                  an install that worked: a shallow clone of an annotated tag
+                  fetches the tag object, and git says so. The clone&apos;s
+                  stderr is held now and shown only if the clone fails, which is
+                  when it is the only thing that explains anything.
+                </p>
+
+                <p>
+                  And a failed clone named the directory it was going into, so a
+                  ref that does not exist pointed you at an empty one and left
+                  it behind, a directory per typo. The directory is named only
+                  if the repository came down and had no{' '}
+                  <code>plugin.json</code>, where the files are the only way to
+                  see why; an empty one is removed and not mentioned.
+                </p>
+
+                <p>
+                  Both were found by running <code>grit upgrade</code> on a real
+                  project rather than by reading, which is also how v3.641.1 was
+                  found. The commit resolved correctly the whole time.
+                </p>
+              </div>
+            </div>
+
             {/* v3.641.1 */}
             <div className="mb-12" id="v3.641.1">
               <div className="flex items-center gap-3 mb-4">
