@@ -54,6 +54,14 @@ type UpdateResult struct {
 	// Never deleted: the app may import them.
 	Orphaned []string
 
+	// FromCommit and ToCommit are where a repository plugin moved, when it
+	// came from one. Reported because a repository plugin can ship a fix
+	// without bumping its version, and "already up to date" over a set of
+	// files that were just rewritten is the one line somebody reads to decide
+	// whether to look at the diff.
+	FromCommit string
+	ToCommit   string
+
 	// Blocked is set when nothing was done at all, because this project was
 	// installed before plugin files were fingerprinted and the update cannot
 	// tell an edit from an improvement. Half an update is worse than none: the
@@ -96,6 +104,12 @@ func UpdateWith(ctx Context, p Plugin, opts UpdateOptions) (*UpdateResult, error
 	}
 
 	res := &UpdateResult{Name: p.Name, From: installed.Version, To: p.Version}
+	if installed.Source != nil {
+		res.FromCommit = installed.Source.Commit
+	}
+	if p.Source != nil {
+		res.ToCommit = p.Source.Commit
+	}
 	if installed.FileHashes == nil {
 		installed.FileHashes = map[string]string{}
 	}
@@ -255,6 +269,14 @@ func UpdateWith(ctx Context, p Plugin, opts UpdateOptions) (*UpdateResult, error
 
 	now := time.Now().UTC()
 	installed.UpdatedAt = &now
+	// Where it came from this time, which is usually the same place and
+	// occasionally not: an update from a new ref or a moved directory has to
+	// leave the lockfile saying where the files on disk actually came from, or
+	// the next update goes back to the old one. Recorded here rather than by
+	// the caller because this is the function that owns the lock it saves.
+	if p.Source != nil {
+		installed.Source = p.Source
+	}
 	installed.Version = p.Version
 	sortStrings(installed.Files)
 	if err := lock.Save(ctx.Root); err != nil {

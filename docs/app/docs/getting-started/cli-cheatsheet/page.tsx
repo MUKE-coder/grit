@@ -982,6 +982,18 @@ export default function CLICheatsheetPage() {
                     desc="Every plugin, taking its version even of files you have edited"
                   />
                   <TerminalCard
+                    cmd="grit plugin add github.com/you/grit-calendar#v1.2.0"
+                    desc="A plugin that is not built in, pinned to a tag"
+                  />
+                  <TerminalCard
+                    cmd="grit plugin update calendar --ref v1.3.0"
+                    desc="Move a pinned plugin to another tag or branch"
+                  />
+                  <TerminalCard
+                    cmd="grit plugin update calendar --from ../grit-calendar"
+                    desc="Read a plugin from a different repository or directory, and record it"
+                  />
+                  <TerminalCard
                     cmd="grit plugin remove multitenant"
                     desc="Reverse the install using the lockfile record"
                   />

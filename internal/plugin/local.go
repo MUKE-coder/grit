@@ -53,7 +53,18 @@ func LoadDir(dir string) (Plugin, error) {
 		return Plugin{}, err
 	}
 
+	// Absolute, because the lockfile is read from the project root and a
+	// relative path recorded from wherever the install was run resolves
+	// against the wrong directory on the next command. An unresolvable path is
+	// recorded as given rather than dropped: a wrong path with a clear error
+	// beats no record at all.
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+
 	return Plugin{
+		Source: &Source{Kind: SourceDir, Path: abs},
 		Name:        m.Name,
 		Version:     m.Version,
 		Summary:     m.Summary,

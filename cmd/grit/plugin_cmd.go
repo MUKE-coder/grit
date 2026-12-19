@@ -246,11 +246,16 @@ func printCommunityPlugins() {
 // because the usual reason an install fails is that the manifest needs
 // reading.
 func addFromRepo(cmd *cobra.Command, arg string, force bool) (plugin.Plugin, error) {
-	url := plugin.RepoURL(arg)
+	raw, ref := plugin.SplitRef(arg)
+	url := plugin.RepoURL(raw)
 
 	if !force {
 		fmt.Println(color.YellowString("  ⚠ This installs code from a repository Grit does not control."))
-		fmt.Printf("    Source: %s\n", url)
+		if ref != "" {
+			fmt.Printf("    Source: %s at %s\n", url, ref)
+		} else {
+			fmt.Printf("    Source: %s\n", url)
+		}
 		fmt.Println("    It will write files into your project and patch existing ones.")
 		fmt.Println("    Read them afterwards with `git diff`, as you would any dependency.")
 		fmt.Println()
@@ -265,8 +270,10 @@ func addFromRepo(cmd *cobra.Command, arg string, force bool) (plugin.Plugin, err
 		return plugin.Plugin{}, err
 	}
 
-	fmt.Printf("  Cloning %s\n", color.New(color.Faint).Sprint(url))
-	p, err := plugin.CloneAndLoad(url, dir)
+	fmt.Printf("  Cloning %s\n", color.New(color.Faint).Sprint((&plugin.Source{
+		Kind: plugin.SourceRepo, URL: url, Ref: ref,
+	}).Describe()))
+	p, _, err := plugin.CloneAndLoadRef(url, ref, dir)
 	if err != nil {
 		fmt.Printf("  %s\n", color.New(color.Faint).Sprintf("the clone is at %s", dir))
 		return plugin.Plugin{}, err
@@ -722,6 +729,8 @@ func pluginUpdateCmd() *cobra.Command {
 	var force bool
 	var all bool
 	var overwrite bool
+	var ref string
+	var from string
 
 	cmd := &cobra.Command{
 		Use:   "update [name]",
@@ -775,21 +784,45 @@ Nothing is ever deleted.`,
 			}
 
 			for _, name := range names {
-				p, err := plugin.Get(name)
-				if err != nil {
-					// Almost always a plugin of your own, installed from a
-					// directory: Grit carries no copy of it, so there is
-					// nothing here to update it from. Not a reason to fail,
-					// and not worth phrasing as "you typed it wrong".
-					fmt.Printf("  %s %s is not one of Grit's own plugins, so there is nothing to update it from\n",
-						color.YellowString("⚠"), name)
+				record, ok := lock.Find(name)
+				if !ok {
+					fmt.Printf("  %s %s is not installed\n", color.YellowString("⚠"), name)
 					continue
 				}
+
+				// A built-in updates from this binary; anything else is
+				// reloaded from wherever it was installed from, which is what
+				// the lockfile's source is for. Before v3.641.0 nothing
+				// recorded that, and the answer was a shrug (grit#344).
+				source := record.Source
+				if from != "" {
+					source, err = plugin.SourceFor(from)
+					if err != nil {
+						return err
+					}
+				}
+				p, cleanup, err := plugin.Reload(name, source, ref)
+				if err != nil {
+					cmd.SilenceUsage = true
+					return err
+				}
+
+				// Where it is actually being read from, which with --ref is
+				// not what the lockfile says: printing the recorded ref while
+				// fetching a different one is the sort of line somebody
+				// quotes back at you.
+				if at := p.Source; at != nil && at.Kind != "" {
+					fmt.Printf("  %s %s\n", color.New(color.Faint).Sprint("from"),
+						color.New(color.Faint).Sprint(at.Describe()))
+				}
+
 				res, err := plugin.UpdateWith(ctx, p, plugin.UpdateOptions{Overwrite: overwrite})
+				cleanup()
 				if err != nil {
 					return err
 				}
 				printUpdate(res)
+				printMoved(p.Source, res)
 			}
 			fmt.Println()
 			return nil
@@ -799,7 +832,39 @@ Nothing is ever deleted.`,
 	cmd.Flags().BoolVar(&force, "force", false, "Update even with uncommitted changes")
 	cmd.Flags().BoolVar(&all, "all", false, "Update every installed plugin")
 	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "Take the plugin's version of every file, including ones you have edited")
+	cmd.Flags().StringVar(&ref, "ref", "", "For a plugin installed from a repository: the branch or tag to update to")
+	cmd.Flags().StringVar(&from, "from", "", "Update from this repository URL or directory instead of where the plugin was installed from")
 	return cmd
+}
+
+// printMoved names the commit an update moved to, when the source is a
+// repository and the version string did not change.
+//
+// Without it a repository plugin that ships a fix without bumping its version
+// reports "already up to date" over a set of files it just rewrote, which is
+// the one line somebody reads to decide whether to look at the diff.
+func printMoved(src *plugin.Source, res *plugin.UpdateResult) {
+	// Blocked means nothing was written and the lockfile still names the old
+	// commit, so printing a move under it would be a lie about the files on
+	// disk.
+	if src == nil || src.Kind != plugin.SourceRepo || res.ToCommit == "" || res.Blocked {
+		return
+	}
+	short := func(c string) string {
+		if len(c) > 8 {
+			return c[:8]
+		}
+		return c
+	}
+	switch {
+	case res.FromCommit == res.ToCommit:
+		fmt.Printf("    %s\n", color.New(color.Faint).Sprintf("at %s, unchanged", short(res.ToCommit)))
+	case res.FromCommit == "":
+		fmt.Printf("    %s\n", color.New(color.Faint).Sprintf("now at %s", short(res.ToCommit)))
+	default:
+		fmt.Printf("    %s\n", color.New(color.Faint).Sprintf("%s to %s",
+			short(res.FromCommit), short(res.ToCommit)))
+	}
 }
 
 func printUpdate(res *plugin.UpdateResult) {

@@ -1,9 +1,7 @@
 package plugin
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -46,26 +44,12 @@ func RepoURL(arg string) string {
 // the same one as a local directory plugin, which is why this can exist at
 // all. It is still somebody else's code landing in your project, so the
 // caller is expected to have said so out loud first.
+// One implementation, in CloneAndLoadRef: a second clone path would be the
+// copy that forgets to stamp the Source, and a plugin installed without one is
+// a plugin that cannot be updated.
 func CloneAndLoad(url, dir string) (Plugin, error) {
-	cmd := exec.Command("git", "clone", "--depth", "1", "--quiet", url, dir)
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return Plugin{}, fmt.Errorf("cloning %s: %w", url, err)
-	}
-
-	// A repository may hold the plugin at its root or under plugin/, which is
-	// the layout the submission guide asks for when a repo is a whole project
-	// that happens to ship a plugin.
-	candidates := []string{dir, filepath.Join(dir, "plugin")}
-	var lastErr error
-	for _, candidate := range candidates {
-		p, err := LoadDir(candidate)
-		if err == nil {
-			return p, nil
-		}
-		lastErr = err
-	}
-	return Plugin{}, fmt.Errorf("%s has no plugin.json at its root or in plugin/: %w", url, lastErr)
+	p, _, err := CloneAndLoadRef(url, "", dir)
+	return p, err
 }
 
 // TempCloneDir makes a directory for a clone, named after the plugin so the

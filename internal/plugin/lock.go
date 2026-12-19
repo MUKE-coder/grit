@@ -36,6 +36,12 @@ type InstalledPlugin struct {
 	// dependencies even for a plugin this CLI doesn't have in its registry.
 	Requires []string `json:"requires,omitempty"`
 
+	// Source is where this came from, so `grit plugin update` can go back
+	// there. Absent for a built-in, and absent in every lockfile written
+	// before v3.641.0, which Reload reports as something one reinstall fixes
+	// rather than as a broken project.
+	Source *Source `json:"source,omitempty"`
+
 	// Files written by the install, relative to the project root.
 	Files []string `json:"files"`
 

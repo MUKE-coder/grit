@@ -462,8 +462,16 @@ export default function PluginAuthoringPage() {
           <CodeBlock
             language="bash"
             code={`grit plugin add ./my-plugin
-grit plugin add github.com/you/grit-calendar`}
+grit plugin add github.com/you/grit-calendar
+grit plugin add github.com/you/grit-calendar#v1.2.0   # pinned to a tag`}
           />
+          <p className="mt-4 mb-4 leading-relaxed text-muted-foreground">
+            Both are recorded in the lockfile, so <code>grit plugin update</code> can read your
+            plugin again from the same place. While you are writing one, point it at your working
+            copy and run the update as often as you like: it rewrites the files it owns and leaves
+            alone anything the project has edited since.
+          </p>
+          <CodeBlock language="bash" code={`grit plugin update calendar --from ./my-plugin`} />
 
           <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">Testing it</h2>
           <p className="mb-4 leading-relaxed text-muted-foreground">

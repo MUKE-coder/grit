@@ -82,7 +82,12 @@ grit plugin info impersonate     # what a plugin does before you run it
 grit plugin add impersonate      # install (refuses to run on a dirty git tree)
 grit plugin update impersonate   # take this CLI's version of the files it owns
 grit plugin update --all         # every installed plugin
-grit plugin remove impersonate   # replay the install backwards`} />
+grit plugin remove impersonate   # replay the install backwards
+
+grit plugin add github.com/you/grit-calendar        # a plugin that is not built in
+grit plugin add github.com/you/grit-calendar#v1.2.0 # pinned to a tag
+grit plugin update calendar --ref v1.3.0            # move that pin
+grit plugin update calendar --from ../grit-calendar # read it from somewhere else`} />
           <p className="mt-4 leading-relaxed text-muted-foreground">
             <code>grit plugin add</code> refuses to run with uncommitted changes, so the diff it
             produces is always clean and reviewable. Read the diff, commit it, and it&apos;s part of
@@ -115,6 +120,51 @@ grit plugin remove impersonate   # replay the install backwards`} />
           </p>
           <CodeBlock language="bash" code={`grit plugin update stripe --overwrite   # take the plugin's version of everything
 git diff                                # and read exactly what that did`} />
+
+          <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">
+            Plugins that are not built into the CLI
+          </h2>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            A built-in plugin updates from the binary you are holding. A plugin installed from a
+            repository or a directory has to be read again from wherever it came from, and until
+            Grit v3.641.0 the lockfile never recorded that: it knew every file the plugin had
+            written and not one thing about where they came from. So <code>update</code> refused,
+            and the only way through was remove-then-add, which deletes every file the plugin owns
+            before putting them back. That loses exactly the edits this command exists to protect,
+            which is{' '}
+            <a href="https://github.com/MUKE-coder/grit/issues/344" target="_blank"
+            rel="noopener noreferrer">grit#344</a>, and it mattered most for a plugin somebody sells
+            with a year of updates, where &quot;delete your files first&quot; cannot be the answer.
+          </p>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            The lockfile records the URL, the ref and the commit now, so <code>update</code> clones
+            it again and compares. It prints the commit it moved from and the one it moved to,
+            because a plugin can ship a fix without changing its version, and
+            &quot;already up to date&quot; over a set of files that were just rewritten is the one
+            line somebody reads to decide whether to look at the diff.
+          </p>
+          <CodeBlock language="bash" code={`grit plugin update calendar
+#   from https://github.com/you/grit-calendar.git
+#   -> calendar (1.2.0 -> 1.2.1)
+#      OK apps/api/internal/calendar/event.go
+#      Left alone, because you have edited them since the plugin wrote them:
+#        apps/api/internal/calendar/sync.go
+#      a1b2c3d4 to e5f6a7b8`} />
+          <p className="mt-4 mb-4 leading-relaxed text-muted-foreground">
+            An update takes the tip of the ref it was installed from, and the commit is recorded for
+            provenance rather than as a lock. Pinning the commit would make the command a no-op by
+            default, which is not what anybody types it for. To hold a version still, install from a
+            tag: the ref is remembered, so an update re-reads that tag and finds the same thing
+            until you pass <code>--ref</code>.
+          </p>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            <code>--from</code> points an update at a different place and records it, taking a
+            repository URL or a directory. It is how you iterate on a plugin you are writing, how
+            you move a project onto a fork, and the one-command repair for a project installed by a
+            CLI older than v3.641.0, whose lockfile has no source to read:
+          </p>
+          <CodeBlock language="bash" code={`grit plugin update calendar --from ../grit-calendar
+grit plugin update calendar --from github.com/you/grit-calendar#v2.0.0`} />
 
           {/* Go module plugins */}
           <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">

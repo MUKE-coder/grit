@@ -128,6 +128,13 @@ type Plugin struct {
 	// where compatibility is genuinely unknown, and they carry their own fields
 	// in community.json.
 	KnownIssues []string
+
+	// Source is where this plugin was loaded from, set by the loader rather
+	// than by the plugin itself: a manifest cannot be trusted to say where it
+	// lives, and the installer is the only thing that knows. Nil for a
+	// built-in, which is the one kind that needs no record because the
+	// registry is compiled in.
+	Source *Source
 }
 
 // registry holds the plugins built into the CLI.

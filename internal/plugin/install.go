@@ -53,6 +53,7 @@ func Install(ctx Context, p Plugin) (*InstalledPlugin, error) {
 		Version:     p.Version,
 		InstalledAt: time.Now().UTC(),
 		Requires:    p.Requires,
+		Source:      p.Source,
 		// GoDeps is appended as each one is actually fetched, so the lockfile
 		// records what landed rather than what was merely declared.
 		NodeDeps: p.NodeDeps,

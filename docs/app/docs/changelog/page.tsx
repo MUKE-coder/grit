@@ -92,6 +92,103 @@ export default function ChangelogPage() {
             </div>
 
             {/* v3.640.0 */}
+            {/* v3.641.0 */}
+            <div className="mb-12" id="v3.641.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.641.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 19, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A plugin you installed from a repository can be updated</h3>
+
+                <p>
+                  The lockfile recorded every file a plugin wrote and not one
+                  thing about where it came from. For a built-in that is fine:
+                  the registry is compiled into the CLI, so an update means
+                  taking this binary&apos;s version. For a plugin installed from
+                  a repository or a directory there was nothing to read again,
+                  so <code>grit plugin update</code> refused and said it was not
+                  one of Grit&apos;s own plugins. The only way through was
+                  remove-then-add, which deletes every file the plugin owns
+                  before putting them back, and that loses exactly the local
+                  edits the careful update path exists to preserve. That is{' '}
+                  <a
+                    href="https://github.com/MUKE-coder/grit/issues/344"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    grit#344
+                  </a>
+                  , and it mattered most for the case repository plugins exist
+                  to serve: a plugin somebody sells with a year of updates,
+                  where the supported way to take one cannot be
+                  &quot;delete your files first&quot;.
+                </p>
+
+                <p>
+                  An install records the URL, the ref and the commit now, so an
+                  update clones it again and compares. It prints the commit it
+                  moved from and the one it moved to, because a plugin can ship
+                  a fix without changing its version, and
+                  &quot;already up to date&quot; over a set of files that were
+                  just rewritten is the one line somebody reads to decide
+                  whether to look at the diff.
+                </p>
+
+                <CodeBlock
+                  language="bash"
+                  code={`grit plugin add github.com/you/grit-calendar          # recorded
+grit plugin add github.com/you/grit-calendar#v1.2.0    # pinned to a tag
+grit plugin update calendar                           # takes the tip of that ref
+grit plugin update calendar --ref v1.3.0              # moves the pin
+grit plugin update calendar --from ../grit-calendar   # somewhere else, recorded`}
+                />
+
+                <p>
+                  <strong>An update takes the tip of the ref it was installed
+                  from</strong>, and the commit is provenance rather than a lock.
+                  Pinning it would make the command a no-op by default, which is
+                  not what anybody types it for. To hold a version still,
+                  install from a tag: the ref is remembered, so an update
+                  re-reads that tag and finds the same thing until you
+                  pass <code>--ref</code>.
+                </p>
+
+                <p>
+                  <code>--from</code> takes a repository URL or a directory, not
+                  just a directory, and the reason is worth saying: the lockfile
+                  has to name where the files on disk actually came from, so an
+                  update through <code>--from</code> records it. A{' '}
+                  <code>--from</code> that only took a directory was therefore a
+                  one-way door, with no way back to the repository short of the
+                  reinstall this whole change exists to avoid.
+                </p>
+
+                <p>
+                  A project installed by an older CLI has a lockfile with no
+                  source in it, and the message says the one command that fixes
+                  it rather than sending anybody to reinstall:{' '}
+                  <code>grit plugin update calendar --from &lt;URL or
+                  directory&gt;</code>, which records the place and does the
+                  update in the same run, keeping the files you have edited.
+                </p>
+
+                <p>
+                  Verified against the private{' '}
+                  <code>grit-billing</code> repository over HTTPS rather than a
+                  fixture: a project on 0.2.0 at one commit took 0.2.1 at
+                  another, rewrote the one file that changed, named the one file
+                  the project had edited and left it alone, recorded the new
+                  commit, and still built. The pinned case was walked in both
+                  directions, and a lockfile stripped of its source was repaired
+                  in one command.
+                </p>
+              </div>
+            </div>
+
             <div className="mb-12" id="v3.640.0">
               <div className="flex items-center gap-3 mb-4">
                 <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">

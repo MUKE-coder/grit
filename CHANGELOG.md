@@ -23,7 +23,29 @@ Also worth knowing:
 ---
 
 
-## v3.640.0 - December 19, 2026
+## v3.641.0 - December 19, 2026
+
+### A plugin you installed from a repository can be updated
+
+The lockfile recorded every file a plugin wrote and not one thing about where it came from. For a built-in that is fine: the registry is compiled into the CLI, so an update means taking this binary's version. For a plugin installed from a repository or a directory there was nothing to read again, so `grit plugin update` refused and said it was not one of Grit's own plugins. The only way through was remove-then-add, which deletes every file the plugin owns before putting them back, and that loses exactly the local edits the careful update path exists to preserve. That is [grit#344](https://github.com/MUKE-coder/grit/issues/344) , and it mattered most for the case repository plugins exist to serve: a plugin somebody sells with a year of updates, where the supported way to take one cannot be "delete your files first".
+
+An install records the URL, the ref and the commit now, so an update clones it again and compares. It prints the commit it moved from and the one it moved to, because a plugin can ship a fix without changing its version, and "already up to date" over a set of files that were just rewritten is the one line somebody reads to decide whether to look at the diff.
+
+```bash
+grit plugin add github.com/you/grit-calendar          # recorded
+grit plugin add github.com/you/grit-calendar#v1.2.0    # pinned to a tag
+grit plugin update calendar                           # takes the tip of that ref
+grit plugin update calendar --ref v1.3.0              # moves the pin
+grit plugin update calendar --from ../grit-calendar   # somewhere else, recorded
+```
+
+**An update takes the tip of the ref it was installed from**, and the commit is provenance rather than a lock. Pinning it would make the command a no-op by default, which is not what anybody types it for. To hold a version still, install from a tag: the ref is remembered, so an update re-reads that tag and finds the same thing until you pass `--ref`.
+
+`--from` takes a repository URL or a directory, not just a directory, and the reason is worth saying: the lockfile has to name where the files on disk actually came from, so an update through `--from` records it. A `--from` that only took a directory was therefore a one-way door, with no way back to the repository short of the reinstall this whole change exists to avoid.
+
+A project installed by an older CLI has a lockfile with no source in it, and the message says the one command that fixes it rather than sending anybody to reinstall: `grit plugin update calendar --from <URL or directory>`, which records the place and does the update in the same run, keeping the files you have edited.
+
+Verified against the private `grit-billing` repository over HTTPS rather than a fixture: a project on 0.2.0 at one commit took 0.2.1 at another, rewrote the one file that changed, named the one file the project had edited and left it alone, recorded the new commit, and still built. The pinned case was walked in both directions, and a lockfile stripped of its source was repaired in one command.
 
 ### A plan can say what it allows, and a route can hold it
 
