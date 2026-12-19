@@ -36,12 +36,16 @@ func (h *SubscriptionHandler) url(path, fallback string) string {
 }
 
 type startSubscriptionRequest struct {
-	// PriceID is the plan, as your plan table knows it.
-	PriceID string `json:"price_id" binding:"required"`
+	// Plan is the tier's slug, which is what a pricing page already has.
+	Plan string `json:"plan"`
+	// PriceID is the Stripe price, kept so that a client written against an
+	// earlier version of this plugin keeps working. Either identifies the
+	// tier; both are looked up in the plans table and refused if they name
+	// nothing active there.
+	PriceID string `json:"price_id"`
 	// SuccessPath and CancelPath are paths on this site, not URLs.
 	SuccessPath string `json:"success_path"`
 	CancelPath  string `json:"cancel_path"`
-	TrialDays   int    `json:"trial_days"`
 }
 
 // Start answers with the hosted checkout URL to send the customer to.
@@ -50,7 +54,11 @@ type startSubscriptionRequest struct {
 func (h *SubscriptionHandler) Start(c *gin.Context) {
 	var req startSubscriptionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		respond.Validation(c, "Send the price to subscribe to", map[string]string{"price_id": "is required"})
+		respond.Validation(c, "Send the plan to subscribe to", map[string]string{"plan": "is required"})
+		return
+	}
+	if req.Plan == "" && req.PriceID == "" {
+		respond.Validation(c, "Send the plan to subscribe to", map[string]string{"plan": "is required"})
 		return
 	}
 	// The organization comes off the request's own context, never from the
@@ -60,6 +68,7 @@ func (h *SubscriptionHandler) Start(c *gin.Context) {
 	url, err := h.Subscriptions.Start(c.Request.Context(), payments.StartInput{
 		UserID:  scope.UserID,
 		OrgID:   scope.OrgID,
+		Plan:    req.Plan,
 		PriceID: req.PriceID,
 		// Stripe fills the session id in, and the page it returns to reads the
 		// outcome back rather than waiting for a webhook: useSettleCheckout on
@@ -68,7 +77,6 @@ func (h *SubscriptionHandler) Start(c *gin.Context) {
 		// STRIPE_WEBHOOK_SECRET, so whatever success_path names has to make it.
 		SuccessURL: h.url(req.SuccessPath, "/billing") + "?session_id={CHECKOUT_SESSION_ID}",
 		CancelURL:  h.url(req.CancelPath, "/pricing"),
-		TrialDays:  req.TrialDays,
 	})
 	if err != nil {
 		respond.WriteError(c, err, "Could not start the subscription")

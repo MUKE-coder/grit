@@ -36,7 +36,7 @@ var stripeTemplates embed.FS
 func stripePlugin() Plugin {
 	return Plugin{
 		Name:    "stripe",
-		Version: "1.3.0",
+		Version: "1.4.0",
 		Summary: "Stripe payments and subscriptions: server-priced checkout, hosted billing, refunds. A publishable key and a secret key are enough; webhooks are optional",
 		Description: `Takes money through Stripe without trusting the browser with the price.
 
@@ -86,7 +86,8 @@ nothing changes, because org_id is simply never set.`,
 			"Already had payments before organizations? Those rows have org_id NULL and an organization-scoped read will not return them. Only you know which organization each belongs to: UPDATE payments SET org_id = '<org>' WHERE ... , and the same for subscriptions",
 			"Mark the order paid in routes.go: paymentService.OnSucceeded = func(ctx context.Context, tx *gorm.DB, p models.Payment) error { ... }",
 			"Webhooks, when you want them: stripe listen --forward-to localhost:8080/webhooks/stripe, then put the whsec_... it prints in STRIPE_WEBHOOK_SECRET",
-			"Subscriptions: make a recurring price in the Stripe dashboard, then POST /subscriptions/checkout {\"price_id\": \"price_...\"} and send the customer to the url it answers",
+			"Subscriptions: make a recurring price in the Stripe dashboard, put its id on the tier (NEXT_PUBLIC_STRIPE_PRICE_ID seeds the Pro one), then POST /subscriptions/checkout {\"plan\": \"pro\"} and send the customer to the url it answers. The slug, not the price: the server reads the price and the trial length off the plan row, so neither is the browser's to choose",
+			"A free trial is a column on the plan, plans.trial_days, and one per account ever: cancelling and coming back does not start another. Set it to 0 to sell with no trial",
 			"Grant what a subscription buys in routes.go: subscriptionService.OnActive = func(ctx context.Context, tx *gorm.DB, s models.Subscription) error { ... }, and OnEnded to take it away",
 			"Where Stripe returns the customer: SITE_URL=https://example.com in .env (it falls back to OAUTH_FRONTEND_URL, then localhost:3000)",
 		},
@@ -190,7 +191,10 @@ func stripeFiles(ctx Context) map[string]string {
 		apiPath(ctx, "internal/payments/payments_test.go"): stripeTemplate(ctx, "payments_test.go.tmpl"),
 		apiPath(ctx, "internal/handlers/payment.go"):       stripeTemplate(ctx, "payment_handler.go.tmpl"),
 
-		apiPath(ctx, "internal/models/subscription.go"):         stripeTemplate(ctx, "subscription_model.go.tmpl"),
+		apiPath(ctx, "internal/models/subscription.go"): stripeTemplate(ctx, "subscription_model.go.tmpl"),
+		// One row per account that has had its free trial, so cancelling and
+		// coming back does not start another one.
+		apiPath(ctx, "internal/models/subscription_trial.go"):   stripeTemplate(ctx, "subscription_trial_model.go.tmpl"),
 		apiPath(ctx, "internal/payments/billing.go"):            stripeTemplate(ctx, "stripe_billing.go.tmpl"),
 		apiPath(ctx, "internal/payments/subscriptions.go"):      stripeTemplate(ctx, "subscriptions_service.go.tmpl"),
 		apiPath(ctx, "internal/payments/invoices.go"):           stripeTemplate(ctx, "subscription_invoices.go.tmpl"),
@@ -233,6 +237,16 @@ func stripeInjections(ctx Context) []Injection {
 			File:   apiPath(ctx, "internal/models/user.go"),
 			Marker: "// grit:models",
 			Code:   "\t\t&Payment{},\n\t\t&Subscription{},\n\t\t&Plan{},",
+		},
+		{
+			// Its own entry rather than another line in the block above.
+			// grit plugin update matches a recorded injection by its exact
+			// code, so adding a line to that string would make it match
+			// nothing and register &Payment{}, &Subscription{} and &Plan{} a
+			// second time in a project that already has them.
+			File:   apiPath(ctx, "internal/models/user.go"),
+			Marker: "// grit:models",
+			Code:   "\t\t&SubscriptionTrial{},",
 		},
 		{
 			File:   apiPath(ctx, "internal/routes/routes.go"),

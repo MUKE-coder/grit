@@ -69,9 +69,13 @@ func SeedPlans(db *gorm.DB) error {
 				"Audit log and exports",
 			},
 			StripePriceID: proPriceID,
-			Highlighted:   true,
-			SortOrder:     20,
-			Active:        true,
+			// The trial lives on the row because the server decides it. A
+			// client asking for one used to be obeyed; see
+			// models.SubscriptionTrial. Set it to 0 to sell with no trial.
+			TrialDays:   14,
+			Highlighted: true,
+			SortOrder:   20,
+			Active:      true,
 		},
 		{
 			Slug:       "business",

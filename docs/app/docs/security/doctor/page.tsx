@@ -119,6 +119,11 @@ const checks: { name: string; level: string; what: string }[] = [
     what: 'One unique index declared twice on the same column, as uniqueIndex from the field modifier and a named composite that covers that column alone. AutoMigrate creates both and never drops one, so every insert writes a redundant B-tree.',
   },
   {
+    name: 'checkout-trusts-body',
+    level: 'error',
+    what: 'A subscription checkout that reads trial_days or price_id out of the request body and hands them to Stripe unchecked, which lets a customer choose their own free trial length or subscribe to any recurring price in the Stripe account whose id they can name, including a retired one. Fixed in stripe plugin v1.4.0, which reads both off the plans table instead. Here because grit plugin update refuses to rewrite a handler it cannot vouch for, and that project keeps the old one.',
+  },
+  {
     name: 'sequence-first-use-race',
     level: 'error',
     what: 'A sequence counter that is created only when a row-level lock finds nothing. SELECT ... FOR UPDATE locks rows, so the first caller of a new counter wins and every other concurrent caller fails on the primary key: for a monthly counter that is the first number of every month. internal/sequence/sequence.go is written once and never refreshed, so grit upgrade is the only thing that fixes it.',
@@ -254,7 +259,7 @@ export default function DoctorPage() {
 
               <CodeBlock terminal code={`$ grit doctor
 
-  44 checks over 0 resource(s)
+  45 checks over 0 resource(s)
 
   ✓ Nothing to report.`} />
 
@@ -273,7 +278,7 @@ export default function DoctorPage() {
 
               <CodeBlock terminal code={`$ grit doctor
 
-  44 checks over 10 resource(s)
+  45 checks over 10 resource(s)
 
   ✗ Product has encrypted fields, and FIELD_ENCRYPTION_KEY is not set in .env, so they are stored in the clear
       set FIELD_ENCRYPTION_KEY to 32 random bytes (openssl rand -base64 32), or set it in the deployment's environment

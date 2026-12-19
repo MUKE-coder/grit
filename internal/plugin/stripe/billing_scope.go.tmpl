@@ -119,6 +119,21 @@ func (s Scope) CustomerKey() string {
 	return "customer-" + s.UserID
 }
 
+// TrialKey is the one row that says this scope has already had its free
+// trial, and it is per organization for the same reason CustomerKey is: a
+// person who trialled in organization A has not used organization B's trial.
+//
+// A string rather than a (user_id, org_id) pair because org_id is nullable,
+// and a unique index over a nullable column treats two NULLs as different
+// rows on both Postgres and SQLite, which is exactly the project shape where
+// one trial per person matters most.
+func (s Scope) TrialKey() string {
+	if s.Multitenant() {
+		return "trial-org-" + s.OrgID
+	}
+	return "trial-" + s.UserID
+}
+
 // Metadata is what to put on the Stripe object, so a webhook can tell which
 // organization an event belongs to without a header. Stripe sends no
 // organization header, and the row this resolves to is what settles it.

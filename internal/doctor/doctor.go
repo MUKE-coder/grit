@@ -109,6 +109,11 @@ var checks = []struct {
 	// importer gets no repair, and because the repair's gate missed every
 	// project reaching its counters through a wrapper (grit#326, grit#327).
 	{"sequence-import-gap", checkSequenceImportGap},
+	// A subscription checkout that lets the browser choose its own trial
+	// length, or any recurring price in the Stripe account it can name. Fixed
+	// in stripe plugin v1.4.0; here because the plugin update refuses a
+	// handler it cannot vouch for, and that project keeps the old one.
+	{"checkout-trusts-body", checkCheckoutTrustsBody},
 	// The deployment's own configuration, which no test can see: the five
 	// PHASES.md 7.1 asked for. Each one builds, starts, serves traffic and is
 	// wrong. See deployment_config_check.go.

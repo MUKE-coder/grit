@@ -1,0 +1,54 @@
+package models
+
+import (
+	"time"
+
+	"gorm.io/gorm"
+
+	"{{MODULE}}/internal/ids"
+)
+
+// SubscriptionTrial is the record that an account has had its free trial.
+//
+// One row per scope, ever. Without it, a free trial is not a trial: cancel at
+// the end of the fourteen days, subscribe again, and the fourteen days start
+// over, which is a subscription nobody ever pays for. Stripe does not stop
+// this on its own, because each checkout is a new subscription on the same
+// customer and trial_period_days is whatever the caller asked for.
+//
+// It exists separately from Subscription rather than as a column on it for
+// one reason: the subscription row is written by a webhook or by the page
+// Stripe returns to, both of which happen AFTER the checkout session is
+// created. Between creating the session and recording the subscription there
+// is a window, and in that window a customer who opens ten checkouts gets ten
+// trials. The claim is written when the session is created, and the unique
+// index below is what settles a tie.
+type SubscriptionTrial struct {
+	ID string `gorm:"primarykey;size:36" json:"id"`
+	// ScopeKey is "trial-<user id>", or "trial-org-<org id>" where the
+	// project has organizations: payments.Scope.TrialKey builds it.
+	//
+	// One string rather than a (user_id, org_id) pair because org_id is
+	// nullable, and a unique index over a nullable column counts two NULLs as
+	// two different rows on Postgres and on SQLite. That would let every
+	// single-tenant account trial twice, which is the common project shape.
+	ScopeKey string `gorm:"size:80;uniqueIndex;not null" json:"scope_key"`
+	// UserID and OrgID are who it was, for the admin and for support. The
+	// uniqueness is ScopeKey's job, not theirs.
+	UserID string  `gorm:"size:36;index;not null" json:"user_id"`
+	OrgID  *string `gorm:"size:36;index" json:"org_id,omitempty"`
+	// PlanID and Days are what they were given, so a later change to the plan
+	// does not rewrite history.
+	PlanID string `gorm:"size:36;index" json:"plan_id"`
+	Days   int    `gorm:"not null;default:0" json:"days"`
+
+	CreatedAt time.Time `gorm:"index" json:"created_at"`
+}
+
+// BeforeCreate gives the row its id.
+func (t *SubscriptionTrial) BeforeCreate(tx *gorm.DB) error {
+	if t.ID == "" {
+		t.ID = ids.New()
+	}
+	return nil
+}

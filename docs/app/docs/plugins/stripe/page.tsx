@@ -250,7 +250,7 @@ import { useSubscription } from "@/hooks/use-subscription";
 
 const { data } = useSubscription();   // { subscription, entitled }
 
-<button onClick={() => startSubscription({ price_id: "price_...", success_path: "/billing/done" })}>
+<button onClick={() => startSubscription({ plan: "pro", success_path: "/billing/done" })}>
   Subscribe
 </button>
 

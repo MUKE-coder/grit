@@ -144,8 +144,19 @@ func newSubscriptions(t *testing.T) (*Subscriptions, *fakeBilling, models.User) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.Subscription{}, &models.User{}, &models.Payment{}); err != nil {
+	if err := db.AutoMigrate(&models.Subscription{}, &models.User{}, &models.Payment{}, &models.Plan{}, &models.SubscriptionTrial{}); err != nil {
 		t.Fatal(err)
+	}
+	// The tiers these tests buy. A checkout now resolves its price from this
+	// table instead of taking one from the request, so a test with no rows
+	// here is a test against a project selling nothing.
+	for _, plan := range []models.Plan{
+		{Slug: "yearly", Name: "Yearly", PriceCents: 29000, Interval: "year", StripePriceID: "price_yearly", Active: true},
+		{Slug: "monthly", Name: "Monthly", PriceCents: 2900, Interval: "month", StripePriceID: "price_monthly", Active: true},
+	} {
+		if err := db.Create(&plan).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 	fake, client := newFakeBilling(t)
 	user := models.User{FirstName: "Ada", LastName: "Okello", Email: "ada@example.com", Password: "a-long-enough-password", Role: "USER", Active: true}
@@ -191,6 +202,163 @@ func TestStartSendsThePersonToStripeWithTheirPlan(t *testing.T) {
 	}
 	if fake.lastForm["client_reference_id"] != user.ID || fake.lastForm["subscription_data[metadata][user_id]"] != user.ID {
 		t.Error("the checkout does not say whose it is")
+	}
+}
+
+// ─── The checkout does not trust the browser ────────────────────────────────
+//
+// These three are the regression tests for a security fix. Until v1.4.0 of
+// this plugin the checkout handler read trial_days and price_id out of the
+// request body and passed both to Stripe unchecked, so a customer could take
+// a two-year free trial or subscribe to any recurring price in the account
+// they could name. Both decide money, and the rule this plugin is built on is
+// that the server decides money.
+
+// A trial is as long as the plan says, whatever the client asks for.
+func TestTheClientCannotChooseTheTrialLength(t *testing.T) {
+	s, fake, user := newSubscriptions(t)
+	if err := s.DB.Model(&models.Plan{}).Where("slug = ?", "yearly").Update("trial_days", 14).Error; err != nil {
+		t.Fatal(err)
+	}
+	// StartInput has no field for it any more, which is most of the fix. What
+	// is checked here is that the length Stripe is told comes off the row.
+	if _, err := s.Start(context.Background(), StartInput{UserID: user.ID, Plan: "yearly"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.lastForm["subscription_data[trial_period_days]"]; got != "14" {
+		t.Errorf("stripe was told a trial of %q, want the plan's 14", got)
+	}
+}
+
+// A price the plans table does not sell is refused, and Stripe is never asked.
+func TestAPriceThatIsNotForSaleIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input StartInput
+	}{
+		{"a price id nobody sells", StartInput{PriceID: "price_private_enterprise_deal"}},
+		{"a plan slug nobody sells", StartInput{Plan: "not-a-plan"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, fake, user := newSubscriptions(t)
+			tc.input.UserID = user.ID
+			_, err := s.Start(context.Background(), tc.input)
+			if err == nil {
+				t.Fatal("the checkout was allowed")
+			}
+			if !strings.Contains(err.Error(), "not for sale") {
+				t.Errorf("error %v", err)
+			}
+			// Nothing reached Stripe: no customer was created and no session
+			// was opened. A probe for valid price ids learns nothing from us.
+			if fake.customers != 0 || len(fake.sessions) != 0 {
+				t.Errorf("stripe was called: %d customers, %d sessions", fake.customers, len(fake.sessions))
+			}
+		})
+	}
+}
+
+// An inactive plan is not for sale either, which is how a tier is retired.
+func TestARetiredPlanIsRefused(t *testing.T) {
+	s, fake, user := newSubscriptions(t)
+	if err := s.DB.Model(&models.Plan{}).Where("slug = ?", "yearly").Update("active", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Start(context.Background(), StartInput{UserID: user.ID, PriceID: "price_yearly"}); err == nil {
+		t.Fatal("a retired plan was sold")
+	}
+	if len(fake.sessions) != 0 {
+		t.Error("stripe was asked to check out a retired plan")
+	}
+}
+
+// One trial per account, ever. The subscription itself is still allowed: a
+// person who cancelled and came back is a customer, not an attacker.
+func TestTheSecondTrialIsRefusedButTheSubscriptionIsNot(t *testing.T) {
+	s, fake, user := newSubscriptions(t)
+	if err := s.DB.Model(&models.Plan{}).Where("slug = ?", "yearly").Update("trial_days", 14).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Start(context.Background(), StartInput{UserID: user.ID, Plan: "yearly"}); err != nil {
+		t.Fatal(err)
+	}
+	if fake.lastForm["subscription_data[trial_period_days]"] != "14" {
+		t.Fatal("the first checkout had no trial, so this test proves nothing")
+	}
+
+	// Cancelled, gone, and back again.
+	session := fake.sessions["cs_1"]
+	if err := s.HandleEvent(context.Background(), subscriptionEvent(t, "customer.subscription.deleted", fake.ends(session.Subscription, models.SubscriptionCanceled))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Start(context.Background(), StartInput{UserID: user.ID, Plan: "yearly"}); err != nil {
+		t.Fatalf("a returning customer could not subscribe: %v", err)
+	}
+	if got, ok := fake.lastForm["subscription_data[trial_period_days]"]; ok {
+		t.Errorf("the second checkout got another %q day trial", got)
+	}
+	var trials int64
+	if err := s.DB.Model(&models.SubscriptionTrial{}).Count(&trials).Error; err != nil {
+		t.Fatal(err)
+	}
+	if trials != 1 {
+		t.Errorf("%d trial rows for one account", trials)
+	}
+}
+
+// Two checkouts at once cannot both win the trial. The window is real: the
+// subscription row is written later, by a webhook or by the return page, so
+// "have they trialled" cannot be answered from it at this moment.
+func TestConcurrentCheckoutsGetOneTrialBetweenThem(t *testing.T) {
+	s, _, user := newSubscriptions(t)
+	if err := s.DB.Model(&models.Plan{}).Where("slug = ?", "yearly").Update("trial_days", 14).Error; err != nil {
+		t.Fatal(err)
+	}
+	plan, err := s.planFor(context.Background(), "yearly", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := Scope{UserID: user.ID}
+
+	const attempts = 8
+	var wg sync.WaitGroup
+	granted := make([]int, attempts)
+	answered := make([]bool, attempts)
+	for i := 0; i < attempts; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			// Retried, because SQLite answers a concurrent writer with
+			// "database is locked" rather than waiting. Without this the test
+			// passes when every goroutine fails, which proves nothing: a
+			// locked-out caller and a refused trial both read as zero.
+			for try := 0; try < 10; try++ {
+				days, err := s.trialDaysFor(context.Background(), scope, plan)
+				if err == nil {
+					granted[i], answered[i] = days, true
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	with, answers := 0, 0
+	for i, days := range granted {
+		if answered[i] {
+			answers++
+		}
+		if days > 0 {
+			with++
+		}
+	}
+	// The precondition: this says nothing unless the calls actually ran.
+	if answers != attempts {
+		t.Fatalf("only %d of %d checkouts got an answer at all, so this test did not run", answers, attempts)
+	}
+	if with != 1 {
+		t.Errorf("%d of %d concurrent checkouts were given a trial, want exactly 1", with, attempts)
 	}
 }
 

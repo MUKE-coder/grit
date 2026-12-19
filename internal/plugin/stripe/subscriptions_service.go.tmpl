@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"{{MODULE}}/internal/models"
 	"{{MODULE}}/internal/respond"
@@ -83,13 +84,15 @@ type StartInput struct {
 	// survives the person who clicked Checkout leaving, and so another admin
 	// can change the card (grit#144).
 	OrgID string
+	// Plan is the tier's slug. Either this or PriceID identifies the tier,
+	// and whichever arrives is resolved against the plans table.
+	Plan string
 	// PriceID is the recurring price, from your plan table.
 	PriceID string
 	// SuccessURL and CancelURL are where Stripe returns them. Put
 	// {CHECKOUT_SESSION_ID} in SuccessURL if the return page reads the session.
 	SuccessURL string
 	CancelURL  string
-	TrialDays  int
 }
 
 // scope is who this checkout subscribes.
@@ -104,8 +107,21 @@ func (s *Subscriptions) Start(ctx context.Context, in StartInput) (string, error
 	if s.Stripe == nil {
 		return "", ErrUnavailable
 	}
-	if in.UserID == "" || in.PriceID == "" {
-		return "", errors.New("payments: a checkout needs a user and a price")
+	if in.UserID == "" || (in.Plan == "" && in.PriceID == "") {
+		return "", errors.New("payments: a checkout needs a user and a plan")
+	}
+	// The tier comes out of the plans table, never out of the request.
+	//
+	// Both of the values this used to take from the body decided money: the
+	// price is what the customer is charged, and the trial is how long they
+	// are not. Naming a price directly meant any recurring price in the
+	// Stripe account could be subscribed to, including a retired one or one
+	// built for a single negotiated customer. Refused before Stripe is
+	// called at all, so a probe for valid price ids learns nothing and costs
+	// us no API call.
+	plan, err := s.planFor(ctx, in.Plan, in.PriceID)
+	if err != nil {
+		return "", err
 	}
 	// Scoped: "already has a subscription" is a question about this
 	// organization. A person who subscribed in organization A must still be
@@ -127,19 +143,86 @@ func (s *Subscriptions) Start(ctx context.Context, in StartInput) (string, error
 	if err != nil {
 		return "", err
 	}
+	// A plan with a trial only gives one per scope. Claimed before the
+	// checkout rather than when the subscription row appears, because the row
+	// is written by a webhook or by the return page: between those two moments
+	// a customer could open ten checkouts and each one would see no trial
+	// taken yet. trialDays writes the claim, so the race is a unique index.
+	trialDays, err := s.trialDaysFor(ctx, in.scope(), plan)
+	if err != nil {
+		return "", err
+	}
+
 	session, err := s.Stripe.StartCheckout(ctx, CheckoutParams{
 		CustomerID: customerID,
-		PriceID:    in.PriceID,
+		PriceID:    plan.StripePriceID,
 		SuccessURL: in.SuccessURL,
 		CancelURL:  in.CancelURL,
 		UserID:     in.UserID,
 		OrgID:      in.OrgID,
-		TrialDays:  in.TrialDays,
+		TrialDays:  trialDays,
 	})
 	if err != nil {
 		return "", err
 	}
 	return session.URL, nil
+}
+
+// planFor is the tier being bought, read from the plans table.
+//
+// Either the slug or the Stripe price identifies it, and anything that names
+// no active row is a 4xx rather than a 500: a customer sending a price that
+// is no longer sold has made a request we understand and refuse.
+func (s *Subscriptions) planFor(ctx context.Context, slug, priceID string) (models.Plan, error) {
+	var plan models.Plan
+	q := s.DB.WithContext(ctx).Where("active = ?", true)
+	if slug != "" {
+		q = q.Where("slug = ?", slug)
+	} else {
+		q = q.Where("stripe_price_id = ?", priceID)
+	}
+	if err := q.First(&plan).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.Plan{}, respond.Rule("that plan is not for sale")
+		}
+		return models.Plan{}, fmt.Errorf("loading the plan: %w", err)
+	}
+	if plan.StripePriceID == "" {
+		// Configured here and not in Stripe yet. The pricing page already
+		// says so instead of showing a button; this is the same answer for
+		// anybody who posts to the endpoint directly.
+		return models.Plan{}, respond.Rule("that plan has no price in Stripe yet")
+	}
+	return plan, nil
+}
+
+// trialDaysFor is this plan's trial if the scope has not had one, and zero if
+// it has. Taking the trial is recorded in the same call that grants it.
+//
+// A returning customer is NOT refused the subscription, only the second free
+// trial: somebody who cancelled and came back is a customer, and refusing the
+// purchase would be a worse bug than the one this fixes.
+func (s *Subscriptions) trialDaysFor(ctx context.Context, sc Scope, plan models.Plan) (int, error) {
+	if plan.TrialDays <= 0 {
+		return 0, nil
+	}
+	claim := models.SubscriptionTrial{
+		ScopeKey: sc.TrialKey(),
+		UserID:   sc.UserID,
+		OrgID:    sc.OrgPtr(),
+		PlanID:   plan.ID,
+		Days:     plan.TrialDays,
+	}
+	// Insert, ignore a clash. The unique index on scope_key is what decides
+	// it, so two checkouts started in the same millisecond cannot both win.
+	res := s.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&claim)
+	if res.Error != nil {
+		return 0, fmt.Errorf("recording the trial: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return 0, nil // already trialled: they may still subscribe, just not free
+	}
+	return plan.TrialDays, nil
 }
 
 // customerFor reuses the Stripe customer this scope already has, from any of

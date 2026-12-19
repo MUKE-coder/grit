@@ -33,6 +33,13 @@ type Plan struct {
 	Currency   string `gorm:"size:3;not null;default:'usd'" json:"currency"`
 	// Interval is month or year. Ignored when PriceCents is zero.
 	Interval string `gorm:"size:10;not null;default:'month'" json:"interval"`
+	// TrialDays is how long this tier's free trial lasts. Zero is no trial.
+	//
+	// It lives here, on a row only the server can write, because it used to
+	// be read off the checkout request body: a customer could send
+	// trial_days: 700 and take a two-year free trial. The amount was never
+	// takeable that way and neither is this now.
+	TrialDays int `gorm:"not null;default:0" json:"trial_days"`
 	// Features is the list under the price. No omitempty: a plan with no
 	// features must still send [], or the page has nothing to iterate.
 	Features datatypes.JSONSlice[string] `gorm:"type:json" json:"features"`

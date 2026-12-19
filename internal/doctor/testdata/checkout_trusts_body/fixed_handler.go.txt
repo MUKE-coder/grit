@@ -1,0 +1,164 @@
+package handlers
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"sparkfix/apps/api/internal/payments"
+	"sparkfix/apps/api/internal/respond"
+)
+
+// SubscriptionHandler starts a hosted checkout, opens the billing portal, and
+// answers what the caller is subscribed to. The rules are in
+// payments.Subscriptions.
+type SubscriptionHandler struct {
+	Subscriptions *payments.Subscriptions
+	// SiteURL is where Stripe returns the customer. Paths come from the
+	// request; the origin never does, so a crafted body cannot turn checkout
+	// into a redirect to somebody else's site.
+	SiteURL string
+}
+
+// NewSubscriptionHandler returns the handler. siteURL is the frontend's
+// origin, such as https://example.com.
+func NewSubscriptionHandler(subscriptions *payments.Subscriptions, siteURL string) *SubscriptionHandler {
+	return &SubscriptionHandler{Subscriptions: subscriptions, SiteURL: strings.TrimRight(siteURL, "/")}
+}
+
+// url joins a caller's path to the site's own origin.
+func (h *SubscriptionHandler) url(path, fallback string) string {
+	if path == "" || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+		path = fallback
+	}
+	return h.SiteURL + path
+}
+
+type startSubscriptionRequest struct {
+	// Plan is the tier's slug, which is what a pricing page already has.
+	Plan string `json:"plan"`
+	// PriceID is the Stripe price, kept so that a client written against an
+	// earlier version of this plugin keeps working. Either identifies the
+	// tier; both are looked up in the plans table and refused if they name
+	// nothing active there.
+	PriceID string `json:"price_id"`
+	// SuccessPath and CancelPath are paths on this site, not URLs.
+	SuccessPath string `json:"success_path"`
+	CancelPath  string `json:"cancel_path"`
+}
+
+// Start answers with the hosted checkout URL to send the customer to.
+//
+//	POST /subscriptions/checkout
+func (h *SubscriptionHandler) Start(c *gin.Context) {
+	var req startSubscriptionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respond.Validation(c, "Send the plan to subscribe to", map[string]string{"plan": "is required"})
+		return
+	}
+	if req.Plan == "" && req.PriceID == "" {
+		respond.Validation(c, "Send the plan to subscribe to", map[string]string{"plan": "is required"})
+		return
+	}
+	// The organization comes off the request's own context, never from the
+	// body: a client naming an organization is a client choosing whose card
+	// to charge (grit#144).
+	scope := payments.ScopeFrom(c)
+	url, err := h.Subscriptions.Start(c.Request.Context(), payments.StartInput{
+		UserID:  scope.UserID,
+		OrgID:   scope.OrgID,
+		Plan:    req.Plan,
+		PriceID: req.PriceID,
+		// Stripe fills the session id in, and the page it returns to reads the
+		// outcome back rather than waiting for a webhook: useSettleCheckout on
+		// the web side, POST /subscriptions/refresh underneath it. Without
+		// that call nothing records the subscription on a project with no
+		// STRIPE_WEBHOOK_SECRET, so whatever success_path names has to make it.
+		SuccessURL: h.url(req.SuccessPath, "/billing") + "?session_id={CHECKOUT_SESSION_ID}",
+		CancelURL:  h.url(req.CancelPath, "/pricing"),
+	})
+	if err != nil {
+		respond.WriteError(c, err, "Could not start the subscription")
+		return
+	}
+	respond.OK(c, gin.H{"url": url})
+}
+
+type portalRequest struct {
+	ReturnPath string `json:"return_path"`
+}
+
+// Portal answers with the billing portal URL.
+//
+//	POST /subscriptions/portal
+func (h *SubscriptionHandler) Portal(c *gin.Context) {
+	var req portalRequest
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			respond.Validation(c, "Send the path to return to, or nothing", nil)
+			return
+		}
+	}
+	url, err := h.Subscriptions.Portal(c.Request.Context(), payments.ScopeFrom(c), h.url(req.ReturnPath, "/billing"))
+	if err != nil {
+		respond.WriteError(c, err, "Could not open the billing portal")
+		return
+	}
+	respond.OK(c, gin.H{"url": url})
+}
+
+// Current is what this account is subscribed to, and whether it is live.
+//
+//	GET /subscriptions/me
+func (h *SubscriptionHandler) Current(c *gin.Context) {
+	subscription, err := h.Subscriptions.Current(c.Request.Context(), payments.ScopeFrom(c))
+	if err != nil {
+		respond.WriteError(c, err, "Could not read the subscription")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": gin.H{
+		"subscription": subscription,
+		"entitled":     subscription.Entitled(),
+	}})
+}
+
+// Refresh reads the checkout back from Stripe, for the page the customer
+// lands on after paying.
+//
+//	POST /subscriptions/refresh?session_id=cs_...
+func (h *SubscriptionHandler) Refresh(c *gin.Context) {
+	subscription, err := h.Subscriptions.Refresh(c.Request.Context(), payments.ScopeFrom(c), c.Query("session_id"))
+	if err != nil {
+		respond.WriteError(c, err, "Could not check the subscription")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": gin.H{
+		"subscription": subscription,
+		"entitled":     subscription.Entitled(),
+	}})
+}
+
+// Cancel stops it renewing, leaving what is already paid for.
+//
+//	POST /subscriptions/cancel
+func (h *SubscriptionHandler) Cancel(c *gin.Context) {
+	subscription, err := h.Subscriptions.Cancel(c.Request.Context(), payments.ScopeFrom(c))
+	if err != nil {
+		respond.WriteError(c, err, "Could not cancel the subscription")
+		return
+	}
+	respond.OK(c, subscription, "It will not renew. You keep access until the end of the period.")
+}
+
+// Resume undoes that while the period is still running.
+//
+//	POST /subscriptions/resume
+func (h *SubscriptionHandler) Resume(c *gin.Context) {
+	subscription, err := h.Subscriptions.Resume(c.Request.Context(), payments.ScopeFrom(c))
+	if err != nil {
+		respond.WriteError(c, err, "Could not resume the subscription")
+		return
+	}
+	respond.OK(c, subscription, "Your subscription will renew as usual")
+}

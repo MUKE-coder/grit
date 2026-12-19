@@ -83,8 +83,11 @@ export default function BillingPage() {
   const chosen = (plans ?? []).find((plan) => plan.slug === chosenSlug) ?? null;
 
   function subscribe(plan: Plan) {
+    // The slug, not the Stripe price. The server reads the price and the
+    // trial length off the plan row, which is the only place either has ever
+    // belonged: a browser naming a price is a browser choosing what to pay.
     start.mutate({
-      price_id: plan.stripe_price_id,
+      plan: plan.slug,
       success_path: "/billing",
       cancel_path: "/billing",
     });

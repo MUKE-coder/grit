@@ -230,12 +230,20 @@ func (h *Handler) CreateCheckout(c *gin.Context) {
     user := middleware.GetUser(c) // From auth middleware
 
     var input struct {
-        PriceID string // json:"price_id"
+        Plan string // json:"plan" — the tier's slug, not a Stripe price
     }
     c.ShouldBindJSON(&input)
 
+    // Look the price up. Never forward one from the body: the request says
+    // what the customer WANTS to buy, and your own table says what it costs.
+    var plan models.Plan
+    if err := h.DB.First(&plan, "slug = ? AND active = ?", input.Plan, true).Error; err != nil {
+        respond.NotFound(c, "that plan is not for sale")
+        return
+    }
+
     session := gritstripe.CreateCheckoutSession(gritstripe.CheckoutParams{
-        PriceID:       input.PriceID,
+        PriceID:       plan.StripePriceID,
         SuccessURL:    "https://myapp.com/billing/success",
         CancelURL:     "https://myapp.com/billing",
         CustomerEmail: user.Email,
@@ -253,9 +261,20 @@ func (h *Handler) CreateCheckout(c *gin.Context) {
             On the frontend, when the user clicks a plan{"'"}s {'"'}Subscribe{'"'} button:
           </p>
 
+          <Note>
+            <strong>Never take a price from the request body.</strong> It is the single most common
+            way a checkout leaks money. A client that can name a price can subscribe to any
+            recurring price in your Stripe account, including a retired one or one you built for a
+            single negotiated customer, and the charge looks completely legitimate afterwards:
+            Stripe did exactly what it was asked. The same goes for a trial length. The request
+            says what the customer wants to buy; your own table says what it costs and for how long
+            it is free. Grit&apos;s own plugin got this wrong until v1.4.0, which is why it is
+            called out here.
+          </Note>
+
           <CodeBlock filename="Frontend Flow">
 {`// 1. Call your API to create a checkout session
-// POST /api/billing/checkout with { price_id: "price_xxx" }
+// POST /api/billing/checkout with { plan: "pro" }
 
 // 2. API returns { url: "https://checkout.stripe.com/c/pay/..." }
 
@@ -269,7 +288,8 @@ func (h *Handler) CreateCheckout(c *gin.Context) {
 
           <Challenge number={4} title="Create a Checkout Session">
             <p>Add a <Code>POST /api/billing/checkout</Code> endpoint to your API. It should accept
-            a <Code>price_id</Code> in the request body and return a Stripe Checkout URL. Test it with
+            a plan <Code>slug</Code> in the request body, look the Stripe price up in your own plans
+            table, and return a Stripe Checkout URL. Test it with
             a tool like curl or Postman. Copy the returned URL and open it in your browser — do you
             see Stripe{"'"}s payment page? Use test card <Code>4242 4242 4242 4242</Code> to complete payment.</p>
           </Challenge>
@@ -508,14 +528,14 @@ r.POST("/api/webhooks/stripe", h.HandleStripeWebhook)`}
 //   - Price: "$20/month"
 //   - Features: checkmark list (10 projects, 10K API calls, etc.)
 //   - Button: "Subscribe" → POST /api/billing/checkout
-//     with price_id = STRIPE_PRO_PRICE_ID
+//     with plan = "pro"  (the slug; the server knows the price)
 //
 // Team Plan Card:
 //   - Title: "Team"
 //   - Price: "$50/month"
 //   - Features: checkmark list (unlimited, priority support, etc.)
 //   - Button: "Subscribe" → POST /api/billing/checkout
-//     with price_id = STRIPE_TEAM_PRICE_ID
+//     with plan = "team"  (the slug; the server knows the price)
 //
 // Each Subscribe button:
 //   1. Calls POST /api/billing/checkout

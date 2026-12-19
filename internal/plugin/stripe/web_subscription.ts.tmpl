@@ -41,10 +41,14 @@ export async function getSubscription(): Promise<SubscriptionState> {
 
 /** Sends the customer to Stripe's hosted checkout. Does not return. */
 export async function startSubscription(input: {
-  price_id: string;
+  /** The tier's slug. The server reads the price and the trial length off the
+   *  plan row: neither has ever been the browser's to choose. */
+  plan?: string;
+  /** The Stripe price, for code written against an earlier version. Looked up
+   *  in the plans table and refused if it is not on sale. */
+  price_id?: string;
   success_path?: string;
   cancel_path?: string;
-  trial_days?: number;
 }): Promise<void> {
   const { data } = await api.post<{ data: { url: string } }>("/api/subscriptions/checkout", input);
   window.location.assign(data.data.url);

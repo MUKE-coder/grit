@@ -91,6 +91,122 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.639.0 */}
+            <div className="mb-12" id="v3.639.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.639.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 19, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Security: the subscription checkout trusted the browser</h3>
+
+                <p>
+                  <strong>
+                    Update the stripe plugin: <code>grit plugin update stripe</code>.
+                  </strong>{' '}
+                  Up to and including v1.3.0 of that plugin,{' '}
+                  <code>POST /subscriptions/checkout</code> read two values out
+                  of the request body and handed both to Stripe without looking
+                  at them. <code>trial_days</code>, so a customer could ask for
+                  a 700 day free trial and be given one.{' '}
+                  <code>price_id</code>, so a customer could subscribe to any
+                  recurring price in the Stripe account whose id they could
+                  name, including a retired one or one built for a single
+                  negotiated customer.
+                </p>
+
+                <p>
+                  Both of those decide money, which is the one thing this
+                  plugin is described by: it takes money{' '}
+                  <em>without trusting the browser with the price</em>. The
+                  amount on a one-off payment was never takeable that way. The
+                  subscription path simply never got the same treatment, and
+                  nothing in the generated project contradicted it, because the
+                  charge that results is completely legitimate afterwards.
+                  Stripe did exactly what it was asked.
+                </p>
+
+                <h3>What the fix is</h3>
+
+                <p>
+                  The tier is read out of the <code>plans</code> table, which
+                  only the server writes. A checkout now takes{' '}
+                  <code>{`{"plan": "pro"}`}</code>, the slug a pricing page
+                  already has. <code>price_id</code> is still accepted so that
+                  a client written against the old version keeps working, but
+                  it is looked up rather than forwarded, and anything naming no
+                  active row is refused with a 422{' '}
+                  <strong>before Stripe is called at all</strong>, so probing
+                  for valid price ids costs nothing and teaches the prober
+                  nothing. The trial length is a new column,{' '}
+                  <code>plans.trial_days</code>.
+                </p>
+
+                <p>
+                  A trial is also now once per account, ever, which it was not
+                  before: cancel at the end of the fourteen days, subscribe
+                  again, and the fourteen days started over. That is a
+                  subscription nobody ever pays for, and Stripe does not stop
+                  it on its own, because each checkout is a new subscription on
+                  the same customer. The new{' '}
+                  <code>subscription_trials</code> table holds one row per
+                  account under a unique index.
+                </p>
+
+                <p>
+                  It is a <strong>table and not a column on the subscription</strong>,
+                  and that is the part worth reading. The subscription row is
+                  written by a webhook or by the page Stripe returns to, both
+                  of which happen after the checkout session is created. In
+                  that window a customer who opens ten checkouts gets ten
+                  trials. Measured rather than reasoned about: with the claim
+                  removed, eight concurrent checkouts were given eight trials;
+                  with it, exactly one. A returning customer is still allowed
+                  to subscribe, just not for free, because refusing the
+                  purchase would be a worse bug than the one being fixed.
+                </p>
+
+                <h3>Projects the update cannot reach</h3>
+
+                <p>
+                  <code>grit plugin update</code> will not rewrite a file it
+                  cannot vouch for, so a project whose handler carries local
+                  edits, or whose lockfile predates file fingerprints, keeps
+                  the old one and is told the update is blocked. There is a
+                  45th <code>grit doctor</code> check for exactly those,{' '}
+                  <code>checkout-trusts-body</code>, reported as an error
+                  rather than a warning because unlike most findings this one
+                  has a number attached to it in somebody&apos;s Stripe
+                  account.
+                </p>
+
+                <p>
+                  The Stripe payments course was teaching the same defect as
+                  its lesson, which propagates further than the plugin bug
+                  did: it had the reader bind <code>price_id</code> off the
+                  body and pass it to Stripe. It now looks the price up in the
+                  reader&apos;s own table and says why in one paragraph.
+                </p>
+
+                <p>
+                  Verified against a running API rather than against the
+                  templates. Sending{' '}
+                  <code>
+                    {`{"plan":"pro","trial_days":700,"price_id":"price_anything_i_like"}`}
+                  </code>{' '}
+                  to a real generated project, with a listener standing in for
+                  Stripe: Stripe was told the plan row&apos;s own price and its
+                  own 14 days, and both attacker-controlled values were
+                  ignored. An unknown price returned 422 with no Stripe call at
+                  all. Five regression tests ship into every project, each one
+                  checked against the pre-fix code to confirm it fails there.
+                </p>
+              </div>
+            </div>
+
             {/* v3.638.0 */}
             <div className="mb-12" id="v3.638.0">
               <div className="flex items-center gap-3 mb-4">
