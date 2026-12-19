@@ -1,0 +1,67 @@
+import { useQuery } from "@tanstack/react-query";
+
+import {
+  getEntitlements,
+  type Entitlement,
+  type EntitlementSet,
+} from "@/lib/entitlements";
+
+/**
+ * Everything this account's plan allows.
+ *
+ * One request for the whole set rather than one per key: a page that greys out
+ * four buttons should not make four calls, and the set is one small row.
+ *
+ * The enabled option is for a page that also renders signed out, the same
+ * reason useSubscription has one: asking this endpoint anonymously answers 401
+ * on every view.
+ */
+export function useEntitlements(options?: { enabled?: boolean }) {
+  return useQuery<EntitlementSet>({
+    queryKey: ["entitlements"],
+    queryFn: getEntitlements,
+    staleTime: 60_000,
+    enabled: options?.enabled ?? true,
+  });
+}
+
+export interface EntitlementAnswer {
+  /** False while loading, so a page never shows a button it then removes. */
+  allowed: boolean;
+  /** The ceiling, when the plan caps this key. */
+  limit?: number;
+  used?: number;
+  remaining?: number;
+  /** The plan allows as many as the customer likes. */
+  unlimited: boolean;
+  /** The tier's name, for the sentence that explains a refusal. */
+  plan: string;
+  trialing: boolean;
+  isLoading: boolean;
+}
+
+/**
+ * One key, which is what a component actually asks for.
+ *
+ * This is for display. It decides whether a button looks available; the API
+ * decides whether the action happens. A disabled button is a courtesy and
+ * anybody can open the console, so never let it be the only check.
+ */
+export function useEntitlement(key: string): EntitlementAnswer {
+  const query = useEntitlements();
+  const found: Entitlement | undefined = query.data?.entitlements.find(
+    (entitlement) => entitlement.key === key,
+  );
+
+  return {
+    allowed: found?.allowed ?? false,
+    limit: found?.limit,
+    used: found?.used,
+    remaining: found?.remaining,
+    unlimited:
+      found !== undefined && found.type === "limit" && found.limit === undefined,
+    plan: query.data?.plan_name ?? "",
+    trialing: query.data?.trialing ?? false,
+    isLoading: query.isLoading,
+  };
+}

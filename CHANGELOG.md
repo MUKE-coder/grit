@@ -23,6 +23,31 @@ Also worth knowing:
 ---
 
 
+## v3.640.0 - December 19, 2026
+
+### A plan can say what it allows, and a route can hold it
+
+** Update the stripe plugin: `grit plugin update stripe`, then `grit migrate` and `grit seed`. ** A pricing card was prose. `Plan.Features` is a list of lines somebody reads while deciding, and nothing in the app ever read it back, so a tier promising three team members stopped nobody from inviting a fourth. A claim on a card that the code does not keep is a bug that compiles.
+
+`Plan.Entitlements` is the same offer in a form a route can act on. Two types, and only two: `models.On()` for a switch and `models.Limit(20)` for a ceiling, where zero is a real answer and `models.Unlimited()` is a different one. Gate a route with `billingGate.Require("sso")` or `billingGate.RequireRoom("team_members")`, and a refusal is a 402 that names the cheapest tier on sale which allows more: *your plan allows 3, and you have 3. Pro allows more*.
+
+### Two refusals, because they are two screens
+
+`PLAN_FEATURE_REQUIRED` is new and `PLAN_LIMIT_REACHED` already existed. A tier that never had a feature has no number to show and nothing to free up; a tier that has run out has both. Answering the two with one code makes a client show one screen for two different situations, which is how "upgrade" ends up on a page where deleting a row would have done.
+
+### The middleware is not the guarantee
+
+`RequireRoom` answers at the door, before the handler runs, which is what gets a customer a sentence rather than a failed insert. It cannot be the guarantee: two requests read a count of 9 against a ceiling of 10 in the same instant and both are told to carry on. So the service that writes the row calls `billing.CheckRoom` inside its transaction, which takes a lock on that one account first, and the second transaction then counts what the first has already written. Measured: twelve concurrent creates against a ceiling of two produce two rows, and twelve rows with the re-count removed.
+
+The lock is a Postgres advisory lock held until the transaction ends, a locking read on MySQL, and deliberately nothing on SQLite, which serialises writers itself because a Grit project runs SQLite on one write connection. That last one is a dependency on another package, so a test in `internal/plugin` fails if the pin in `internal/database` ever moves.
+
+### The gate reports its own misconfiguration
+
+Two faults here are invisible until a customer finds them. A route gating on a key no plan grants refuses every caller on every tier, including the most expensive. A ceiling nobody taught the gate to count makes the route it guards answer 500. Both are reported on the first gated request, by name, with the call to write. Quiet on a project that has not seeded its plans, because every finding would then be about the empty catalogue.
+
+Also: `GET /api/v1/entitlements` answers the whole set in one call, and `useEntitlement("key")` reads it. Display only, and it reads as not allowed while it loads, so a page never shows a button it then takes away. And `grit seed` fills in the entitlements on a plan that has none, the same exception it already made for a missing price id and for the same reason: nobody chose an empty set, and a gate against one refuses everybody.
+
+
 ## v3.639.0 - December 19, 2026
 
 ### Security: the subscription checkout trusted the browser

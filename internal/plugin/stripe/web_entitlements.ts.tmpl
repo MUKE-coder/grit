@@ -1,0 +1,34 @@
+// What this account's plan allows.
+//
+// The pricing page sells a tier by its Features, which are lines of prose. The
+// app has to act on the same offer, and that is this: one call that answers
+// every key the plan grants, so a page can grey out what the plan does not
+// include instead of letting somebody click it and read a refusal.
+//
+// Display only. The API makes the decision on every request, and makes it
+// again inside the transaction that writes the row.
+import { api } from "@/lib/api";
+
+/** One key's answer, as the API resolved it. */
+export interface Entitlement {
+  key: string;
+  type: "on" | "limit";
+  allowed: boolean;
+  /** Absent on an on/off key, and on a limit the plan does not cap. */
+  limit?: number;
+  used?: number;
+  remaining?: number;
+}
+
+export interface EntitlementSet {
+  /** The plan's slug, or "" when the account holds no plan at all. */
+  plan: string;
+  plan_name: string;
+  trialing: boolean;
+  entitlements: Entitlement[];
+}
+
+export async function getEntitlements(): Promise<EntitlementSet> {
+  const { data } = await api.get<{ data: EntitlementSet }>("/api/entitlements");
+  return data.data;
+}

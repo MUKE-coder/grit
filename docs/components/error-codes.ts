@@ -157,6 +157,13 @@ export const errorCodeAreas: ErrorCodeArea[] = [
         client: 'Show what the plan allows and how to raise it. Retrying will not help, and nor will waiting unless details carries a reset time.',
       },
       {
+        code: 'PLAN_FEATURE_REQUIRED',
+        status: 402,
+        category: 'limit',
+        meaning: 'The account\'s plan does not include this feature at all. Not a ceiling it has reached: a thing its tier never had.',
+        client: 'Different screen from PLAN_LIMIT_REACHED. There is no amount to show and nothing to free up; details carries upgrade_to when something on sale includes it.',
+      },
+      {
         code: 'INTERNAL_ERROR',
         status: 500,
         category: 'server',
@@ -1073,7 +1080,7 @@ export const errorCodeAreas: ErrorCodeArea[] = [
 ]
 
 /** How many codes the API documents. Shown on the page, so it cannot be stale. */
-export const errorCodeCount = 126
+export const errorCodeCount = 127
 
 /** Every row, flattened, for searching and for a test that checks coverage. */
 export const errorCodes: ErrorCodeRow[] = errorCodeAreas.flatMap((area) => area.codes)

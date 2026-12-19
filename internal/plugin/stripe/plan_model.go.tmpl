@@ -43,6 +43,15 @@ type Plan struct {
 	// Features is the list under the price. No omitempty: a plan with no
 	// features must still send [], or the page has nothing to iterate.
 	Features datatypes.JSONSlice[string] `gorm:"type:json" json:"features"`
+	// Entitlements is the same offer in a form a route can act on.
+	//
+	// Features above is prose and nothing reads it back, so a card promising
+	// twenty projects stopped nobody from making the twenty-first. These are
+	// the keys billing.Require and billing.RequireRoom gate on. The two are
+	// not generated from each other on purpose: a line like "Email support"
+	// gates nothing and still belongs on the card. What is checkable is that
+	// a key a route gates on exists on some plan, and grit doctor checks it.
+	Entitlements Entitlements `gorm:"type:json" json:"entitlements"`
 	// StripePriceID is the price this tier checks out against, price_... .
 	// Empty on a free tier, and empty on a paid one means the tier is
 	// configured in this app and not yet in Stripe: the pricing page says so

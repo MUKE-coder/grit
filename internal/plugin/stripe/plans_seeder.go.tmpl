@@ -53,6 +53,17 @@ func SeedPlans(db *gorm.DB) error {
 				"Up to 3 team members",
 				"Community support",
 			},
+			// The same offer, in the form a route can act on. Features above
+			// is what a person reads; this is what billing.Require and
+			// billing.RequireRoom check, and the two say the same thing on
+			// purpose: a card claiming three members and a gate allowing
+			// thirty is the bug this column exists to make visible.
+			//
+			// "Community support" has no key because nothing gates on it.
+			// Not every line on a card is a switch in the code.
+			Entitlements: models.Entitlements{
+				"team_members": models.Limit(3),
+			},
 			SortOrder: 10,
 			Active:    true,
 		},
@@ -67,6 +78,10 @@ func SeedPlans(db *gorm.DB) error {
 				"Unlimited team members",
 				"Priority email support",
 				"Audit log and exports",
+			},
+			Entitlements: models.Entitlements{
+				"team_members": models.Unlimited(),
+				"audit_log":    models.On(),
 			},
 			StripePriceID: proPriceID,
 			// The trial lives on the row because the server decides it. A
@@ -89,6 +104,15 @@ func SeedPlans(db *gorm.DB) error {
 				"Single sign-on",
 				"A named contact and an SLA",
 			},
+			// "Everything in Pro" is prose and the gate cannot read it, so
+			// the two keys Pro grants are repeated here. A tier that inherits
+			// from another needs the inheritance written out, because a gate
+			// asks one plan one question.
+			Entitlements: models.Entitlements{
+				"team_members": models.Unlimited(),
+				"audit_log":    models.On(),
+				"sso":          models.On(),
+			},
 			SortOrder: 30,
 			Active:    true,
 		},
@@ -107,6 +131,18 @@ func SeedPlans(db *gorm.DB) error {
 					return fmt.Errorf("setting the price id on plan %s: %w", plan.Slug, err)
 				}
 				log.Printf("Plan %s can be bought now: price %s", plan.Slug, plan.StripePriceID)
+			}
+			// The same exception for entitlements, and for the same reason:
+			// a project that seeded its plans before this column existed has
+			// nothing in it, nobody chose that, and a gate against an empty
+			// set refuses every caller on every tier. An entitlement
+			// deliberately removed in the admin leaves the others behind, so
+			// this only fills a set that is entirely empty.
+			if len(existing.Entitlements) == 0 && len(plan.Entitlements) > 0 {
+				if err := db.Model(&existing).Update("entitlements", plan.Entitlements).Error; err != nil {
+					return fmt.Errorf("setting the entitlements on plan %s: %w", plan.Slug, err)
+				}
+				log.Printf("Plan %s now grants: %v", plan.Slug, plan.Entitlements.Keys())
 			}
 			continue
 		}

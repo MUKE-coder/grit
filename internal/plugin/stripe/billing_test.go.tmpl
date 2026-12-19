@@ -1,0 +1,698 @@
+package billing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"{{MODULE}}/internal/models"
+	"{{MODULE}}/internal/testkit"
+)
+
+func init() { gin.SetMode(gin.TestMode) }
+
+// memDB is a database for one test, shared between that test's connections.
+func memDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"-billing?mode=memory&cache=shared"),
+		&gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrate(t, db)
+	return db
+}
+
+func migrate(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	if err := db.AutoMigrate(&models.User{}, &models.Plan{}, &models.Subscription{}, &models.Payment{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// catalogue is the three tiers these tests sell: a free one, a middle one and
+// one with no ceilings at all.
+func catalogue(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	plans := []models.Plan{
+		{
+			Slug: "free", Name: "Free", PriceCents: 0, SortOrder: 1, Active: true,
+			Entitlements: models.Entitlements{
+				"projects": models.Limit(2),
+			},
+		},
+		{
+			Slug: "pro", Name: "Pro", PriceCents: 2900, SortOrder: 2, Active: true,
+			StripePriceID: "price_pro",
+			Entitlements: models.Entitlements{
+				"projects": models.Limit(10),
+				"sso":      models.On(),
+			},
+		},
+		{
+			Slug: "scale", Name: "Scale", PriceCents: 9900, SortOrder: 3, Active: true,
+			StripePriceID: "price_scale",
+			Entitlements: models.Entitlements{
+				"projects":         models.Unlimited(),
+				"sso":              models.On(),
+				"advanced_reports": models.On(),
+			},
+		},
+	}
+	for _, plan := range plans {
+		if err := db.Create(&plan).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func subscribe(t *testing.T, db *gorm.DB, sc Scope, priceID, status string) {
+	t.Helper()
+	row := models.Subscription{
+		UserID: sc.UserID, OrgID: sc.OrgPtr(),
+		CustomerID:     "cus_" + sc.UserID,
+		SubscriptionID: "sub_" + sc.UserID + "-" + priceID,
+		PriceID:        priceID, Status: status,
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSomebodyWhoHasNotPaidGetsTheFreeTier(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+
+	set, err := Resolve(context.Background(), db, Scope{UserID: "u1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.PlanSlug != "free" {
+		t.Fatalf("plan %q, want free", set.PlanSlug)
+	}
+	if limit, capped := set.LimitOf("projects"); !capped || limit != 2 {
+		t.Errorf("projects limit %d capped %v, want 2 true", limit, capped)
+	}
+	if set.Has("sso") {
+		t.Error("the free tier granted sso")
+	}
+}
+
+func TestAPaidSubscriptionResolvesToItsPlan(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	sc := Scope{UserID: "u1"}
+	subscribe(t, db, sc, "price_pro", models.SubscriptionActive)
+
+	set, err := Resolve(context.Background(), db, sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.PlanSlug != "pro" {
+		t.Fatalf("plan %q, want pro", set.PlanSlug)
+	}
+	if !set.Has("sso") {
+		t.Error("Pro did not grant sso")
+	}
+	if limit, _ := set.LimitOf("projects"); limit != 10 {
+		t.Errorf("projects limit %d, want 10", limit)
+	}
+	if set.Trialing {
+		t.Error("an active subscription reported itself as trialing")
+	}
+}
+
+func TestEveryStatusThatShouldGrantAccessDoes(t *testing.T) {
+	// past_due is the one worth pinning: Stripe is still retrying the card and
+	// cutting access off on the first failed retry punishes an expired card.
+	for _, tc := range []struct {
+		status string
+		want   string
+	}{
+		{models.SubscriptionActive, "pro"},
+		{models.SubscriptionTrialing, "pro"},
+		{models.SubscriptionPastDue, "pro"},
+		{models.SubscriptionCanceled, "free"},
+		{models.SubscriptionUnpaid, "free"},
+		{models.SubscriptionIncomplete, "free"},
+		{models.SubscriptionPaused, "free"},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			db := memDB(t)
+			catalogue(t, db)
+			sc := Scope{UserID: "u1"}
+			subscribe(t, db, sc, "price_pro", tc.status)
+
+			set, err := Resolve(context.Background(), db, sc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if set.PlanSlug != tc.want {
+				t.Fatalf("%s resolved to %q, want %q", tc.status, set.PlanSlug, tc.want)
+			}
+			if tc.status == models.SubscriptionTrialing && !set.Trialing {
+				t.Error("a trialing subscription did not say so")
+			}
+		})
+	}
+}
+
+func TestRetiringAPlanDoesNotTakeAPayingCustomersAccessAway(t *testing.T) {
+	// Somebody edits the catalogue and deactivates Pro. The customer is still
+	// paying and Stripe still says active. Refusing them would be a worse
+	// outcome than resolving to the free tier, and silently resolving to
+	// nothing at all would be worse than both.
+	db := memDB(t)
+	catalogue(t, db)
+	sc := Scope{UserID: "u1"}
+	subscribe(t, db, sc, "price_pro", models.SubscriptionActive)
+	if err := db.Model(&models.Plan{}).Where("slug = ?", "pro").Update("active", false).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	set, err := Resolve(context.Background(), db, sc)
+	if err != nil {
+		t.Fatalf("a retired plan made the resolver fail: %v", err)
+	}
+	if set.PlanSlug != "free" {
+		t.Fatalf("plan %q, want free", set.PlanSlug)
+	}
+}
+
+func TestOneOrganisationsSubscriptionIsNotAnothersEntitlement(t *testing.T) {
+	// The isolation that matters: organization A pays for Scale and
+	// organization B must not read it, including when the same person belongs
+	// to both.
+	db := memDB(t)
+	catalogue(t, db)
+	alpha := Scope{UserID: "u1", OrgID: "org-a"}
+	beta := Scope{UserID: "u1", OrgID: "org-b"}
+	subscribe(t, db, alpha, "price_scale", models.SubscriptionActive)
+
+	got, err := Resolve(context.Background(), db, beta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PlanSlug != "free" {
+		t.Fatalf("organization B resolved to %q, want free: it read A's subscription", got.PlanSlug)
+	}
+	if got.Has("advanced_reports") {
+		t.Fatal("organization B was granted a feature organization A paid for")
+	}
+
+	mine, err := Resolve(context.Background(), db, alpha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mine.PlanSlug != "scale" {
+		t.Fatalf("organization A resolved to %q, want scale", mine.PlanSlug)
+	}
+}
+
+func TestAPersonalSubscriptionIsNotReadInsideAnOrganisation(t *testing.T) {
+	// The other direction, and the one Scope.Apply's org_id IS NULL clause
+	// exists for: a personal subscription must not pay for an organization.
+	db := memDB(t)
+	catalogue(t, db)
+	personal := Scope{UserID: "u1"}
+	subscribe(t, db, personal, "price_scale", models.SubscriptionActive)
+
+	set, err := Resolve(context.Background(), db, Scope{UserID: "u1", OrgID: "org-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.PlanSlug != "free" {
+		t.Fatalf("the organization resolved to %q, want free", set.PlanSlug)
+	}
+}
+
+func TestUnlimitedIsNotTheSameAsAbsent(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	sc := Scope{UserID: "u1"}
+	subscribe(t, db, sc, "price_scale", models.SubscriptionActive)
+
+	set, err := Resolve(context.Background(), db, sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !set.Has("projects") {
+		t.Fatal("an unlimited key answered Has false")
+	}
+	if _, capped := set.LimitOf("projects"); capped {
+		t.Fatal("an unlimited key reported a ceiling")
+	}
+	if set.Has("nothing_declares_this") {
+		t.Fatal("an absent key answered Has true")
+	}
+}
+
+func TestACeilingOfZeroRefuses(t *testing.T) {
+	// A tier that allows none of something is a real offer, and it must not
+	// read as unlimited just because the number is the zero value.
+	db := memDB(t)
+	plan := models.Plan{
+		Slug: "free", Name: "Free", PriceCents: 0, Active: true,
+		Entitlements: models.Entitlements{"projects": models.Limit(0)},
+	}
+	if err := db.Create(&plan).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	set, err := Resolve(context.Background(), db, Scope{UserID: "u1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.Has("projects") {
+		t.Fatal("a ceiling of zero answered Has true")
+	}
+	if limit, capped := set.LimitOf("projects"); !capped || limit != 0 {
+		t.Fatalf("limit %d capped %v, want 0 true", limit, capped)
+	}
+}
+
+func TestAProjectWithNoFreeTierGrantsNothing(t *testing.T) {
+	db := memDB(t)
+	plan := models.Plan{
+		Slug: "pro", Name: "Pro", PriceCents: 2900, Active: true, StripePriceID: "price_pro",
+		Entitlements: models.Entitlements{"sso": models.On()},
+	}
+	if err := db.Create(&plan).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	set, err := Resolve(context.Background(), db, Scope{UserID: "u1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.PlanSlug != "" || set.Has("sso") {
+		t.Fatalf("got plan %q sso %v, want nothing", set.PlanSlug, set.Has("sso"))
+	}
+}
+
+func TestEntitlementsSurviveTheDatabase(t *testing.T) {
+	db := memDB(t)
+	want := models.Entitlements{
+		"sso":      models.On(),
+		"projects": models.Limit(7),
+		"seats":    models.Unlimited(),
+	}
+	plan := models.Plan{Slug: "x", Name: "X", Active: true, Entitlements: want}
+	if err := db.Create(&plan).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var back models.Plan
+	if err := db.Where("slug = ?", "x").First(&back).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(back.Entitlements) != 3 {
+		t.Fatalf("read back %d entitlements, want 3", len(back.Entitlements))
+	}
+	if back.Entitlements["projects"].Limit == nil || *back.Entitlements["projects"].Limit != 7 {
+		t.Errorf("projects came back %+v", back.Entitlements["projects"])
+	}
+	if back.Entitlements["seats"].Limit != nil {
+		t.Error("unlimited came back with a ceiling")
+	}
+	if back.Entitlements["sso"].Type != models.EntitlementOn {
+		t.Errorf("sso came back as %q", back.Entitlements["sso"].Type)
+	}
+}
+
+func TestANullEntitlementsColumnReadsAsEmpty(t *testing.T) {
+	// Every plan row written before this column existed has NULL in it, and a
+	// project upgrading must not fail every read.
+	db := memDB(t)
+	if err := db.Exec(
+		"INSERT INTO plans (id, slug, name, price_cents, currency, interval, trial_days, active, sort_order, highlighted, entitlements) " +
+			"VALUES ('p1','old','Old',0,'usd','month',0,1,0,0,NULL)").Error; err != nil {
+		t.Fatal(err)
+	}
+	var back models.Plan
+	if err := db.Where("slug = ?", "old").First(&back).Error; err != nil {
+		t.Fatalf("a NULL entitlements column broke the read: %v", err)
+	}
+	// A nil map and an empty one are the same answer to every question this
+	// package asks, and GORM leaves the field nil rather than calling Scan
+	// when the column is NULL. What matters is that nothing panics and the
+	// plan grants nothing, which is the safe direction to be wrong in.
+	if len(back.Entitlements) != 0 {
+		t.Fatalf("got %#v, want nothing granted", back.Entitlements)
+	}
+	set, err := Resolve(context.Background(), db, Scope{UserID: "u1"})
+	if err != nil {
+		t.Fatalf("resolving against a NULL column failed: %v", err)
+	}
+	if set.PlanSlug != "old" {
+		t.Fatalf("plan %q, want old", set.PlanSlug)
+	}
+	if set.Has("anything") {
+		t.Fatal("a plan with a NULL entitlements column granted something")
+	}
+}
+
+func TestAMistypedEntitlementIsReportedAndNotSilentlyGranted(t *testing.T) {
+	db := memDB(t)
+	plan := models.Plan{
+		Slug: "typo", Name: "Typo", Active: true,
+		Entitlements: models.Entitlements{"projects": {Type: "limits", Limit: ptr(int64(5))}},
+	}
+	if err := db.Create(&plan).Error; err != nil {
+		t.Fatal(err)
+	}
+	err := ValidateCatalogue(context.Background(), db)
+	if err == nil {
+		t.Fatal("a plan with an unknown entitlement type validated")
+	}
+	if !strings.Contains(err.Error(), "typo") || !strings.Contains(err.Error(), "limits") {
+		t.Fatalf("the error names neither the plan nor the type: %v", err)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// --- the middleware -------------------------------------------------------
+
+// route mounts one gated route and returns a function that calls it.
+func route(t *testing.T, gate *Gate, sc Scope, mw gin.HandlerFunc) func() (int, map[string]any) {
+	t.Helper()
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("user_id", sc.UserID)
+		if sc.OrgID != "" {
+			c.Set("org_id", sc.OrgID)
+		}
+		c.Next()
+	})
+	r.POST("/thing", mw, func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"data": "made"}) })
+	return func() (int, map[string]any) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/thing", nil))
+		var body map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		return w.Code, body
+	}
+}
+
+func errorOf(t *testing.T, body map[string]any) map[string]any {
+	t.Helper()
+	raw, ok := body["error"].(map[string]any)
+	if !ok {
+		t.Fatalf("no error object in %v", body)
+	}
+	return raw
+}
+
+func TestRequireRefusesAFeatureThePlanNeverHad(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	gate := NewGate(db)
+	call := route(t, gate, Scope{UserID: "u1"}, gate.Require("advanced_reports"))
+
+	status, body := call()
+	if status != http.StatusPaymentRequired {
+		t.Fatalf("status %d, want 402", status)
+	}
+	e := errorOf(t, body)
+	if e["code"] != "PLAN_FEATURE_REQUIRED" {
+		t.Fatalf("code %v, want PLAN_FEATURE_REQUIRED", e["code"])
+	}
+	details, _ := e["details"].(map[string]any)
+	if details["upgrade_to"] != "Scale" {
+		t.Errorf("upgrade_to %v, want Scale", details["upgrade_to"])
+	}
+	if details["plan"] != "free" {
+		t.Errorf("plan %v, want free", details["plan"])
+	}
+}
+
+func TestRequireLetsThePaidPlanThrough(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	sc := Scope{UserID: "u1"}
+	subscribe(t, db, sc, "price_scale", models.SubscriptionActive)
+	gate := NewGate(db)
+	call := route(t, gate, sc, gate.Require("advanced_reports"))
+
+	if status, body := call(); status != http.StatusOK {
+		t.Fatalf("status %d body %v, want 200", status, body)
+	}
+}
+
+func TestRequireRoomRefusesAtTheCeilingAndNamesTheNumbers(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	sc := Scope{UserID: "u1"}
+	for i := 0; i < 2; i++ {
+		row := models.Payment{UserID: sc.UserID, Reference: fmt.Sprintf("r%d", i), Amount: 1, Currency: "usd", Status: "pending"}
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	gate := NewGate(db)
+	gate.Count("projects", Rows(&models.Payment{}))
+	call := route(t, gate, sc, gate.RequireRoom("projects"))
+
+	status, body := call()
+	if status != http.StatusPaymentRequired {
+		t.Fatalf("status %d, want 402", status)
+	}
+	e := errorOf(t, body)
+	if e["code"] != "PLAN_LIMIT_REACHED" {
+		t.Fatalf("code %v, want PLAN_LIMIT_REACHED", e["code"])
+	}
+	details, _ := e["details"].(map[string]any)
+	if details["limit"] != "2" || details["used"] != "2" {
+		t.Errorf("limit %v used %v, want 2 and 2", details["limit"], details["used"])
+	}
+	if details["upgrade_to"] != "Pro" {
+		t.Errorf("upgrade_to %v, want Pro", details["upgrade_to"])
+	}
+}
+
+func TestRequireRoomAllowsTheRowUnderTheCeiling(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	sc := Scope{UserID: "u1"}
+	row := models.Payment{UserID: sc.UserID, Reference: "r0", Amount: 1, Currency: "usd", Status: "pending"}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	gate := NewGate(db)
+	gate.Count("projects", Rows(&models.Payment{}))
+	call := route(t, gate, sc, gate.RequireRoom("projects"))
+
+	if status, body := call(); status != http.StatusOK {
+		t.Fatalf("status %d body %v, want 200 with 1 of 2 used", status, body)
+	}
+}
+
+func TestRowsCountsOnlyThisScopesRows(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	mine := Scope{UserID: "u1"}
+	theirs := Scope{UserID: "u2"}
+	for i := 0; i < 5; i++ {
+		row := models.Payment{UserID: theirs.UserID, Reference: fmt.Sprintf("t%d", i), Amount: 1, Currency: "usd", Status: "pending"}
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := Rows(&models.Payment{})(context.Background(), db, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("counted %d of somebody else's rows, want 0", n)
+	}
+}
+
+func TestACeilingWithNoCounterIsAServerFaultAndNotAnUpsell(t *testing.T) {
+	// Allowing it would sell a limit that does not exist; refusing with 402
+	// would tell a customer to pay for our own misconfiguration.
+	db := memDB(t)
+	catalogue(t, db)
+	gate := NewGate(db)
+	call := route(t, gate, Scope{UserID: "u1"}, gate.RequireRoom("projects"))
+
+	status, body := call()
+	if status != http.StatusInternalServerError {
+		t.Fatalf("status %d body %v, want 500", status, body)
+	}
+}
+
+func TestCheckReportsAGateNoPlanGrants(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	gate := NewGate(db)
+	gate.Require("audit_log") // nothing in the catalogue grants it
+
+	problems := gate.Check(context.Background())
+	if len(problems) == 0 {
+		t.Fatal("Check passed a gate on a key no plan grants")
+	}
+	joined := strings.Join(problems, "\n")
+	if !strings.Contains(joined, "audit_log") {
+		t.Fatalf("the report does not name the key: %v", problems)
+	}
+}
+
+func TestCheckReportsACeilingWithNoCounter(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	gate := NewGate(db)
+	gate.RequireRoom("projects") // a ceiling on every tier, and no Count call
+
+	problems := gate.Check(context.Background())
+	joined := strings.Join(problems, "\n")
+	if !strings.Contains(joined, "projects") || !strings.Contains(joined, "Count") {
+		t.Fatalf("want a report naming projects and Count, got %v", problems)
+	}
+}
+
+func TestCheckIsQuietOnAProjectThatIsSetUpRight(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	gate := NewGate(db)
+	gate.Require("sso")
+	gate.RequireRoom("projects")
+	gate.Count("projects", Rows(&models.Payment{}))
+
+	if problems := gate.Check(context.Background()); len(problems) != 0 {
+		t.Fatalf("a correct project reported %v", problems)
+	}
+}
+
+// --- holding the ceiling --------------------------------------------------
+
+func TestCheckRoomRefusesOnceTheRowsAreThere(t *testing.T) {
+	db := memDB(t)
+	catalogue(t, db)
+	sc := Scope{UserID: "u1"}
+	counter := Rows(&models.Payment{})
+
+	if err := CheckRoom(context.Background(), db, sc, "projects", counter); err != nil {
+		t.Fatalf("an empty account was refused: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		row := models.Payment{UserID: sc.UserID, Reference: fmt.Sprintf("r%d", i), Amount: 1, Currency: "usd", Status: "pending"}
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := CheckRoom(context.Background(), db, sc, "projects", counter)
+	if err == nil {
+		t.Fatal("the third row was allowed against a ceiling of two")
+	}
+	var noRoom *NoRoomError
+	if !errors.As(err, &noRoom) {
+		t.Fatalf("got %T, want *NoRoomError", err)
+	}
+	if noRoom.Limit != 2 || noRoom.Used != 2 {
+		t.Errorf("limit %d used %d, want 2 and 2", noRoom.Limit, noRoom.Used)
+	}
+}
+
+// TestTheCeilingHoldsWhenEveryoneArrivesAtOnce is the test RequireRoom cannot
+// pass and CheckRoom must.
+//
+// Twelve goroutines on twelve real connections try to create a row against a
+// ceiling of 2 on an empty account. Without CheckRoom inside the transaction
+// every one of them reads a count of 0 and all twelve insert.
+//
+// testkit.Handles rather than one handle shared twelve ways, which is the
+// difference between contention and a queue: each handle has its own pool, and
+// the same test runs against Postgres under grit test --postgres, where the
+// advisory lock in CheckRoom is what holds the line. On SQLite the project
+// runs one write connection, so the pool is the lock and the dialect switch
+// there deliberately does nothing.
+func TestTheCeilingHoldsWhenEveryoneArrivesAtOnce(t *testing.T) {
+	const attempts = 12
+	handles := testkit.Handles(t, attempts)
+	if handles[0].Dialector.Name() == "sqlite" {
+		// The project runs SQLite on one write connection, deliberately, and
+		// internal/database says why at length. On a second connection a
+		// transaction that reads before it writes is refused the lock upgrade
+		// immediately and the busy handler is never called, so twelve SQLite
+		// handles would be testing a configuration no Grit project has.
+		//
+		// One pool with twelve goroutines queueing on it is that
+		// configuration. It still proves the re-count: without CheckRoom
+		// inside the transaction all twelve insert. What it does not prove is
+		// the advisory lock, and that is what the same test proves when it
+		// runs against a real database under grit test --postgres.
+		for i := range handles {
+			handles[i] = handles[0]
+		}
+		if sqlDB, err := handles[0].DB(); err == nil {
+			sqlDB.SetMaxOpenConns(1)
+		}
+	}
+	catalogue(t, handles[0])
+	sc := Scope{UserID: "u1"}
+	counter := Rows(&models.Payment{})
+
+	var created, refused int64
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var other error
+
+	for i := range handles {
+		wg.Add(1)
+		go func(i int, h *gorm.DB) {
+			defer wg.Done()
+			err := h.Transaction(func(tx *gorm.DB) error {
+				if err := CheckRoom(context.Background(), tx, sc, "projects", counter); err != nil {
+					return err
+				}
+				row := models.Payment{
+					UserID: sc.UserID, Reference: fmt.Sprintf("r%d", i),
+					Amount: 1, Currency: "usd", Status: "pending",
+				}
+				return tx.Create(&row).Error
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				created++
+			case errors.Is(err, ErrNoRoom):
+				refused++
+			default:
+				other = err
+			}
+		}(i, handles[i])
+	}
+	wg.Wait()
+
+	if other != nil {
+		t.Fatalf("a transaction failed for an unrelated reason: %v", other)
+	}
+	// The precondition: every attempt has to have reached a decision, or the
+	// numbers below are about a test that did not run.
+	if created+refused != attempts {
+		t.Fatalf("%d of %d attempts answered, so this test did not run", created+refused, attempts)
+	}
+	if created != 2 {
+		t.Fatalf("%d rows were created against a ceiling of 2", created)
+	}
+	var rows int64
+	if err := handles[0].Model(&models.Payment{}).Where("user_id = ?", sc.UserID).Count(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if rows != 2 {
+		t.Fatalf("the table holds %d rows against a ceiling of 2", rows)
+	}
+}

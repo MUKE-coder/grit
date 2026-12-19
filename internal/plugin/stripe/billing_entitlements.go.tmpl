@@ -1,0 +1,248 @@
+// Package billing answers what a customer is allowed to do.
+//
+// It sits beside internal/payments rather than inside it because the two
+// answer different questions. payments takes money: customers, checkout
+// sessions, invoices, the provider's word on whether a card went through.
+// billing reads the result of all that and answers one thing for a handler:
+// may this caller do this, now.
+//
+// The whole of it is two queries. A scope's current subscription names a
+// Stripe price; a plan row carries that price and the entitlements it grants.
+// No subscription means the free tier, if the project sells one.
+package billing
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"gorm.io/gorm"
+
+	"{{MODULE}}/internal/models"
+	"{{MODULE}}/internal/payments"
+)
+
+// Scope is who the caller is billing as, which is the same scope payments
+// uses: an organization where there is one, the user otherwise.
+//
+// Aliased rather than redeclared so a handler needs one import, and so there
+// is exactly one answer in the project to "whose rows are these".
+type Scope = payments.Scope
+
+// ScopeFrom reads the caller's scope off the request.
+var ScopeFrom = payments.ScopeFrom
+
+// Set is what one scope is entitled to, resolved once.
+type Set struct {
+	// PlanSlug and PlanName are the tier this was resolved from. Empty when
+	// the project sells no plan the caller holds and has no free tier, which
+	// is a caller entitled to nothing.
+	PlanSlug string
+	PlanName string
+	// Trialing is a subscription inside its trial. Worth telling the customer
+	// apart from a paid one, and it grants exactly the same things.
+	Trialing bool
+
+	items map[string]models.Entitlement
+}
+
+// Has reports whether the plan includes an on/off feature.
+//
+// A limit key answers true here when it allows anything at all, so a route
+// can ask the cheap question without caring which type the plan used.
+func (s Set) Has(key string) bool {
+	e, ok := s.items[key]
+	if !ok {
+		return false
+	}
+	if e.Type == models.EntitlementLimit && e.Limit != nil && *e.Limit == 0 {
+		return false
+	}
+	return true
+}
+
+// LimitOf is the ceiling on a key.
+//
+// The three answers are different and a caller has to be able to tell them
+// apart: (n, true) is a ceiling of n, (0, false) with Has true is unlimited,
+// and Has false is not included at all.
+func (s Set) LimitOf(key string) (int64, bool) {
+	e, ok := s.items[key]
+	if !ok || e.Type != models.EntitlementLimit || e.Limit == nil {
+		return 0, false
+	}
+	return *e.Limit, true
+}
+
+// Keys is every key this plan grants, in a stable order.
+func (s Set) Keys() []string {
+	keys := make([]string, 0, len(s.items))
+	for k := range s.items {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// Get returns the raw entitlement, for a caller that needs the type.
+func (s Set) Get(key string) (models.Entitlement, bool) {
+	e, ok := s.items[key]
+	return e, ok
+}
+
+// Resolve reads what this scope is entitled to.
+//
+// Two queries and no cache. A cache here would have to be invalidated by a
+// webhook arriving on another process, and access that outlives the
+// subscription it came from is the one failure this package must not have.
+// Within a single request the middleware resolves once and the rest of the
+// request reads that, which is where the repetition actually was.
+func Resolve(ctx context.Context, db *gorm.DB, sc Scope) (Set, error) {
+	sub, err := currentSubscription(ctx, db, sc)
+	if err != nil {
+		return Set{}, err
+	}
+
+	var plan models.Plan
+	switch {
+	case sub != nil && sub.PriceID != "":
+		q := db.WithContext(ctx).Where("stripe_price_id = ? AND active = ?", sub.PriceID, true)
+		if err := q.First(&plan).Error; err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return Set{}, fmt.Errorf("reading the subscribed plan: %w", err)
+			}
+			// Paid for, and the tier it was bought on is gone or retired. Not
+			// an error and not a reason to take access away: somebody edited
+			// the catalogue and a paying customer must not notice. It
+			// resolves to the free tier, and the admin's plan column shows
+			// the Stripe price that no longer matches anything.
+			return freeSet(ctx, db)
+		}
+	default:
+		return freeSet(ctx, db)
+	}
+
+	set := setFrom(plan)
+	set.Trialing = sub.Status == models.SubscriptionTrialing
+	return set, nil
+}
+
+// currentSubscription is the scope's live subscription, or nil.
+//
+// Entitled() and not merely the newest row: a customer who cancelled and came
+// back has two, and a past_due one still grants access while Stripe retries.
+func currentSubscription(ctx context.Context, db *gorm.DB, sc Scope) (*models.Subscription, error) {
+	var rows []models.Subscription
+	q := sc.Apply(db.WithContext(ctx).Order("created_at desc"))
+	if err := q.Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("reading the subscription: %w", err)
+	}
+	for i := range rows {
+		if rows[i].Entitled() {
+			return &rows[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// freeSet is what somebody who has not paid gets.
+//
+// The free tier is a plan row like any other, so what a signed-up account can
+// do is edited in the admin beside everything else rather than hard-coded
+// here. A project that sells no free tier resolves to an empty set, and every
+// gate refuses.
+func freeSet(ctx context.Context, db *gorm.DB) (Set, error) {
+	var plan models.Plan
+	q := db.WithContext(ctx).
+		Where("active = ? AND price_cents = ?", true, 0).
+		Order("sort_order asc")
+	if err := q.First(&plan).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return Set{}, nil
+		}
+		return Set{}, fmt.Errorf("reading the free plan: %w", err)
+	}
+	return setFrom(plan), nil
+}
+
+func setFrom(plan models.Plan) Set {
+	items := map[string]models.Entitlement{}
+	for key, e := range plan.Entitlements {
+		items[key] = e
+	}
+	return Set{PlanSlug: plan.Slug, PlanName: plan.Name, items: items}
+}
+
+// UpgradeTo is the cheapest active plan that would grant a key, so a refusal
+// can name the fix instead of only the problem.
+//
+// Empty when nothing on sale grants it, which is the case worth telling apart:
+// "upgrade to Pro" is useful and "upgrade" with nothing to upgrade to is the
+// message that makes somebody write in.
+func UpgradeTo(ctx context.Context, db *gorm.DB, key string, atLeast int64) (string, error) {
+	var plans []models.Plan
+	q := db.WithContext(ctx).Where("active = ?", true).Order("price_cents asc, sort_order asc")
+	if err := q.Find(&plans).Error; err != nil {
+		return "", fmt.Errorf("reading the plans: %w", err)
+	}
+	for _, plan := range plans {
+		set := setFrom(plan)
+		if !set.Has(key) {
+			continue
+		}
+		if limit, capped := set.LimitOf(key); capped && limit < atLeast {
+			continue
+		}
+		return plan.Name, nil
+	}
+	return "", nil
+}
+
+// DeclaredKeys is every entitlement key any plan in the catalogue grants.
+//
+// Used by the boot check, so a route gating on a key no plan has heard of is
+// reported at startup rather than as a refusal somebody reports as a bug.
+func DeclaredKeys(ctx context.Context, db *gorm.DB) ([]string, error) {
+	var plans []models.Plan
+	if err := db.WithContext(ctx).Find(&plans).Error; err != nil {
+		return nil, fmt.Errorf("reading the plans: %w", err)
+	}
+	seen := map[string]bool{}
+	for _, plan := range plans {
+		for key := range plan.Entitlements {
+			seen[key] = true
+		}
+	}
+	keys := make([]string, 0, len(seen))
+	for key := range seen {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys, nil
+}
+
+// ValidateCatalogue reports every plan whose entitlements the gate cannot act
+// on, with the plan named.
+//
+// Called at boot. A plan is seeded or edited by hand and a typo in a type
+// grants nothing silently, which looks exactly like a customer on the wrong
+// tier.
+func ValidateCatalogue(ctx context.Context, db *gorm.DB) error {
+	var plans []models.Plan
+	if err := db.WithContext(ctx).Find(&plans).Error; err != nil {
+		return fmt.Errorf("reading the plans: %w", err)
+	}
+	var problems []string
+	for _, plan := range plans {
+		if err := plan.Entitlements.Validate(); err != nil {
+			problems = append(problems, fmt.Sprintf("plan %q: %v", plan.Slug, err))
+		}
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	sort.Strings(problems)
+	return errors.New(strings.Join(problems, "; "))
+}

@@ -260,6 +260,11 @@ func UpdateWith(ctx Context, p Plugin, opts UpdateOptions) (*UpdateResult, error
 	if err := lock.Save(ctx.Root); err != nil {
 		return nil, err
 	}
+
+	// The update path is the one that needed this: a project made before a
+	// code was added to the catalogue gets the plugin file that answers with
+	// it and no constant to answer with.
+	RefreshErrorCodes(ctx.Root)
 	return res, nil
 }
 

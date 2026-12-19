@@ -1,0 +1,484 @@
+package billing
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"log"
+	"sort"
+	"strconv"
+	"sync"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"{{MODULE}}/internal/models"
+	"{{MODULE}}/internal/respond"
+)
+
+// The key the resolved set is parked under for the rest of the request, so
+// three gates on one route are three map reads and not six queries.
+const setContextKey = "billing_set"
+
+// Gate holds what the middleware needs: the database, and how to count the
+// things plans put a ceiling on.
+type Gate struct {
+	DB *gorm.DB
+
+	mu       sync.RWMutex
+	counters map[string]Counter
+	gated    map[string]bool
+
+	// checked runs Check once, on the first gated request rather than at
+	// boot. Every gate registers itself as its route is mounted, and
+	// routes.Setup has not finished mounting them when it returns to main,
+	// so a check at boot would miss exactly the gates added last.
+	checked sync.Once
+}
+
+// Counter answers how many of a limited thing this scope already has.
+//
+// Only the application knows what a project is and which column says whose it
+// is, so this is registered rather than guessed. Rows() covers the ordinary
+// shape.
+type Counter func(ctx context.Context, db *gorm.DB, sc Scope) (int64, error)
+
+// NewGate makes the gate. One per process, built in routes.Setup.
+func NewGate(db *gorm.DB) *Gate {
+	return &Gate{DB: db, counters: map[string]Counter{}, gated: map[string]bool{}}
+}
+
+// Count registers how to count one limit key.
+//
+//	gate.Count("projects", billing.Rows(&models.Project{}))
+func (g *Gate) Count(key string, c Counter) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.counters[key] = c
+}
+
+// counterFor reads one back.
+func (g *Gate) counterFor(key string) (Counter, bool) {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	c, ok := g.counters[key]
+	return c, ok
+}
+
+// note records that a route gates on a key, so Check can report a gate no
+// plan has heard of.
+func (g *Gate) note(key string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.gated[key] = true
+}
+
+// GatedKeys is every key some route gates on, in a stable order.
+func (g *Gate) GatedKeys() []string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	keys := make([]string, 0, len(g.gated))
+	for key := range g.gated {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// Rows counts a scope's rows in one table.
+//
+// The ordinary case: a resource generated with --owned-by user, or with
+// --tenant-owned beside the multitenant plugin. It applies the same scope rule
+// the billing tables use, so an organization's ceiling counts the
+// organization's rows and not one member's.
+func Rows(model any) Counter {
+	return func(ctx context.Context, db *gorm.DB, sc Scope) (int64, error) {
+		var n int64
+		q := sc.Apply(db.WithContext(ctx).Model(model))
+		if err := q.Count(&n).Error; err != nil {
+			return 0, fmt.Errorf("counting %T: %w", model, err)
+		}
+		return n, nil
+	}
+}
+
+// Resolve answers what this request's caller is entitled to, once per request.
+func (g *Gate) Resolve(c *gin.Context) (Set, error) {
+	if cached, ok := c.Get(setContextKey); ok {
+		if set, ok := cached.(Set); ok {
+			return set, nil
+		}
+	}
+	g.checked.Do(func() {
+		for _, problem := range g.Check(c.Request.Context()) {
+			log.Println(problem)
+		}
+	})
+	set, err := Resolve(c.Request.Context(), g.DB, ScopeFrom(c))
+	if err != nil {
+		return Set{}, err
+	}
+	c.Set(setContextKey, set)
+	return set, nil
+}
+
+// Require refuses a caller whose plan does not include a feature.
+//
+//	reports.GET("", gate.Require("advanced_reports"), h.Reports)
+//
+// Mount it inside the authenticated group. Outside one there is no scope to
+// resolve and every caller would read as entitled to the free tier, which for
+// a gate is the wrong way to be wrong.
+func (g *Gate) Require(key string) gin.HandlerFunc {
+	g.note(key)
+	return func(c *gin.Context) {
+		set, err := g.Resolve(c)
+		if err != nil {
+			respond.Internal(c, err)
+			c.Abort()
+			return
+		}
+		if set.Has(key) {
+			c.Next()
+			return
+		}
+		g.refuseFeature(c, key, set)
+	}
+}
+
+// RequireRoom refuses a caller who is at their plan's ceiling.
+//
+//	projects.POST("", gate.RequireRoom("projects"), h.Create)
+//
+// This is the early, friendly refusal: it answers before the handler runs, so
+// the customer gets the plan's name and not a failed insert. It is NOT the
+// guarantee. Two requests can pass it in the same moment, so the service that
+// writes the row calls CheckRoom inside its transaction, which is where the
+// ceiling is actually held.
+func (g *Gate) RequireRoom(key string) gin.HandlerFunc {
+	g.note(key)
+	return func(c *gin.Context) {
+		set, err := g.Resolve(c)
+		if err != nil {
+			respond.Internal(c, err)
+			c.Abort()
+			return
+		}
+		if !set.Has(key) {
+			g.refuseFeature(c, key, set)
+			return
+		}
+		limit, capped := set.LimitOf(key)
+		if !capped {
+			c.Next()
+			return
+		}
+		counter, ok := g.counterFor(key)
+		if !ok {
+			// A ceiling nobody taught the gate to count. Refusing would
+			// punish the customer for our configuration and allowing would
+			// sell a limit that does not exist, so this is a server fault and
+			// says so. Check() reports it at boot, which is where it should
+			// have been seen.
+			log.Printf("billing: no counter registered for the limited key %q: call gate.Count(%q, ...) in routes.Setup", key, key)
+			respond.Internal(c, fmt.Errorf("billing: no counter for %q", key))
+			c.Abort()
+			return
+		}
+		have, err := counter(c.Request.Context(), g.DB, ScopeFrom(c))
+		if err != nil {
+			respond.Internal(c, err)
+			c.Abort()
+			return
+		}
+		if have < limit {
+			c.Next()
+			return
+		}
+		g.refuseRoom(c, key, set, have, limit)
+	}
+}
+
+// refuseFeature answers a plan that never included the key.
+func (g *Gate) refuseFeature(c *gin.Context, key string, set Set) {
+	details := map[string]string{"feature": key, "plan": set.PlanSlug}
+	if name, err := UpgradeTo(c.Request.Context(), g.DB, key, 0); err == nil && name != "" {
+		details["upgrade_to"] = name
+	}
+	respond.Fail(c, respond.CodePlanFeatureRequired, messageForFeature(key, set, details), details)
+	c.Abort()
+}
+
+// refuseRoom answers a plan that included the key and has run out.
+func (g *Gate) refuseRoom(c *gin.Context, key string, set Set, have, limit int64) {
+	details := map[string]string{
+		"feature": key,
+		"plan":    set.PlanSlug,
+		"limit":   strconv.FormatInt(limit, 10),
+		"used":    strconv.FormatInt(have, 10),
+	}
+	if name, err := UpgradeTo(c.Request.Context(), g.DB, key, limit+1); err == nil && name != "" {
+		details["upgrade_to"] = name
+	}
+	message := fmt.Sprintf("your plan allows %d, and you have %d", limit, have)
+	if name := details["upgrade_to"]; name != "" {
+		message += ". " + name + " allows more"
+	}
+	respond.Fail(c, respond.CodePlanLimitReached, message, details)
+	c.Abort()
+}
+
+func messageForFeature(key string, set Set, details map[string]string) string {
+	plan := set.PlanName
+	if plan == "" {
+		plan = "your plan"
+	}
+	if name := details["upgrade_to"]; name != "" {
+		return plan + " does not include this. " + name + " does"
+	}
+	return plan + " does not include this"
+}
+
+// ErrNoRoom is what CheckRoom returns when the ceiling is reached, so the
+// service can abort its transaction and the handler can tell this apart from
+// a database fault.
+var ErrNoRoom = errors.New("the plan's limit is reached")
+
+// NoRoomError carries the numbers with it, for the message the handler writes.
+type NoRoomError struct {
+	Key   string
+	Limit int64
+	Used  int64
+}
+
+func (e *NoRoomError) Error() string {
+	return fmt.Sprintf("%s: the plan allows %d and %d are in use", e.Key, e.Limit, e.Used)
+}
+
+func (e *NoRoomError) Is(target error) bool { return target == ErrNoRoom }
+
+// CheckRoom holds a plan's ceiling inside the transaction that writes the row.
+//
+// RequireRoom answers early and politely and cannot be the guarantee: two
+// requests read a count of 9 against a ceiling of 10 in the same instant and
+// both are told to carry on. This is called by the service, inside the
+// transaction, and it takes a lock on the account first, so the second
+// transaction reads the count the first one has already written.
+//
+// Lock per database, the same three answers internal/audit settled on:
+// Postgres takes an advisory lock held until the transaction ends, MySQL a
+// locking read on the account row, and SQLite serialises writers by itself.
+// The lock is per scope, so one customer's creates queue and another
+// customer's do not.
+func CheckRoom(ctx context.Context, tx *gorm.DB, sc Scope, key string, counter Counter) error {
+	if err := lockScope(ctx, tx, sc); err != nil {
+		return err
+	}
+	set, err := Resolve(ctx, tx, sc)
+	if err != nil {
+		return err
+	}
+	if !set.Has(key) {
+		return &NoRoomError{Key: key, Limit: 0}
+	}
+	limit, capped := set.LimitOf(key)
+	if !capped {
+		return nil
+	}
+	have, err := counter(ctx, tx, sc)
+	if err != nil {
+		return err
+	}
+	if have >= limit {
+		return &NoRoomError{Key: key, Limit: limit, Used: have}
+	}
+	return nil
+}
+
+// WriteNoRoom turns a CheckRoom refusal into the same answer RequireRoom
+// gives, so a limit reached in the transaction and one caught at the door are
+// one thing to the client.
+func WriteNoRoom(c *gin.Context, err error) bool {
+	var noRoom *NoRoomError
+	if !errors.As(err, &noRoom) {
+		return false
+	}
+	details := map[string]string{
+		"feature": noRoom.Key,
+		"limit":   strconv.FormatInt(noRoom.Limit, 10),
+		"used":    strconv.FormatInt(noRoom.Used, 10),
+	}
+	c.Header("Cache-Control", "no-store")
+	respond.Fail(c, respond.CodePlanLimitReached,
+		fmt.Sprintf("your plan allows %d, and you have %d", noRoom.Limit, noRoom.Used), details)
+	return true
+}
+
+// lockScope serialises one account's writes for the rest of the transaction.
+func lockScope(ctx context.Context, tx *gorm.DB, sc Scope) error {
+	switch tx.Dialector.Name() {
+	case "postgres":
+		if err := tx.WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(?)", scopeLockKey(sc)).Error; err != nil {
+			return fmt.Errorf("taking the billing lock: %w", err)
+		}
+	case "mysql":
+		// A locking read on the account row. The row always exists: every
+		// scope is either an organization or the user who owns it.
+		var ignored struct{ ID string }
+		table, id := "users", sc.UserID
+		if sc.Multitenant() {
+			table, id = "organizations", sc.OrgID
+		}
+		q := tx.WithContext(ctx).Table(table).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("id").Where("id = ?", id)
+		if err := q.Scan(&ignored).Error; err != nil {
+			return fmt.Errorf("taking the billing lock: %w", err)
+		}
+	}
+	// SQLite has one writer at a time, so the transaction is the lock.
+	return nil
+}
+
+// scopeLockKey is a stable 63-bit number for pg_advisory_xact_lock.
+//
+// Signed, because Postgres takes a bigint: the top bit is cleared rather than
+// letting a hash land on a negative number, which is legal but reads as a bug
+// in a log.
+func scopeLockKey(sc Scope) int64 {
+	h := fnv.New64a()
+	if sc.Multitenant() {
+		_, _ = h.Write([]byte("billing-org-" + sc.OrgID))
+	} else {
+		_, _ = h.Write([]byte("billing-user-" + sc.UserID))
+	}
+	return int64(h.Sum64() &^ (1 << 63))
+}
+
+// Check reports a gate the catalogue cannot answer, at boot.
+//
+// Two faults, and both are invisible until a customer hits them:
+//
+//   - A route gates on a key no plan grants. Every caller is refused, on every
+//     tier, including the most expensive one.
+//   - A plan declares a ceiling the gate cannot count, so the route it guards
+//     answers 500.
+//
+// Returns the problems rather than logging them, so routes.Setup decides
+// whether to warn or refuse to start. It warns: a project mid-migration with
+// one route ahead of its plans should still boot.
+func (g *Gate) Check(ctx context.Context) []string {
+	declared, err := DeclaredKeys(ctx, g.DB)
+	if err != nil {
+		// No plans table: the project has not migrated yet. Not a finding,
+		// and saying so on every boot of a fresh project would train people
+		// to ignore the ones that matter.
+		return nil
+	}
+	// No plans at all means the project has not seeded yet, and every finding
+	// below would be about the empty catalogue rather than about the gate.
+	//
+	// Plans that exist and grant nothing is the opposite case and the one
+	// worth shouting about: it is what an older project looks like after this
+	// code arrives and before the seeder runs, and a gate against it refuses
+	// every caller on every tier with nothing in the log.
+	var planCount int64
+	if err := g.DB.WithContext(ctx).Model(&models.Plan{}).Count(&planCount).Error; err != nil || planCount == 0 {
+		return nil
+	}
+	has := map[string]bool{}
+	for _, key := range declared {
+		has[key] = true
+	}
+
+	gated := g.GatedKeys()
+	gatedSet := map[string]bool{}
+	for _, key := range gated {
+		gatedSet[key] = true
+	}
+
+	var problems []string
+	for _, key := range gated {
+		if !has[key] {
+			problems = append(problems, fmt.Sprintf(
+				"billing: a route gates on %q and no plan grants it, so every caller is refused: add it to a plan's Entitlements or remove the gate", key))
+		}
+	}
+
+	var plans []models.Plan
+	if err := g.DB.WithContext(ctx).Find(&plans).Error; err == nil {
+		needsCounter := map[string]bool{}
+		for _, plan := range plans {
+			for key, e := range plan.Entitlements {
+				if e.Type == models.EntitlementLimit && e.Limit != nil {
+					needsCounter[key] = true
+				}
+			}
+		}
+		keys := make([]string, 0, len(needsCounter))
+		for key := range needsCounter {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			if _, ok := g.counterFor(key); !ok && gatedSet[key] {
+				problems = append(problems, fmt.Sprintf(
+					"billing: %q has a ceiling on a plan and no counter, so the route it guards answers 500: call gate.Count(%q, ...)", key, key))
+			}
+		}
+	}
+
+	if err := ValidateCatalogue(ctx, g.DB); err != nil {
+		problems = append(problems, "billing: "+err.Error())
+	}
+	return problems
+}
+
+// Mine answers the caller's own entitlements, for the screen that shows them.
+//
+// Read-only and scoped, so it says nothing about anybody else. The frontend
+// uses it to grey out a button; the API still makes the decision, because a
+// disabled button is a suggestion and not a rule.
+func (g *Gate) Mine(c *gin.Context) {
+	set, err := g.Resolve(c)
+	if err != nil {
+		respond.Internal(c, err)
+		return
+	}
+	type item struct {
+		Key       string `json:"key"`
+		Type      string `json:"type"`
+		Allowed   bool   `json:"allowed"`
+		Limit     *int64 `json:"limit,omitempty"`
+		Used      *int64 `json:"used,omitempty"`
+		Remaining *int64 `json:"remaining,omitempty"`
+	}
+	items := make([]item, 0, len(set.Keys()))
+	for _, key := range set.Keys() {
+		e, _ := set.Get(key)
+		row := item{Key: key, Type: e.Type, Allowed: set.Has(key)}
+		if limit, capped := set.LimitOf(key); capped {
+			used := int64(0)
+			if counter, ok := g.counterFor(key); ok {
+				if n, err := counter(c.Request.Context(), g.DB, ScopeFrom(c)); err == nil {
+					used = n
+				}
+			}
+			remaining := limit - used
+			if remaining < 0 {
+				remaining = 0
+			}
+			capped := limit
+			row.Limit, row.Used, row.Remaining = &capped, &used, &remaining
+		}
+		items = append(items, row)
+	}
+	respond.OK(c, gin.H{
+		"plan":         set.PlanSlug,
+		"plan_name":    set.PlanName,
+		"trialing":     set.Trialing,
+		"entitlements": items,
+	})
+}

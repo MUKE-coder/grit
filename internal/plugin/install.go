@@ -206,6 +206,11 @@ func Install(ctx Context, p Plugin) (*InstalledPlugin, error) {
 	if err := lock.Save(ctx.Root); err != nil {
 		return nil, err
 	}
+
+	// After the lockfile, not before: this writes two generated files the
+	// plugin does not own and must not be recorded as owning, or removing the
+	// plugin would delete the project's error codes.
+	RefreshErrorCodes(ctx.Root)
 	return &record, nil
 }
 

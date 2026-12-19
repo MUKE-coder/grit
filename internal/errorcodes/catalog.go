@@ -206,6 +206,11 @@ var catalog = []Entry{
 		"The account has used everything its plan allows of something it is entitled to.",
 		"Show what the plan allows and how to raise it. Retrying will not help, and nor will " +
 			"waiting unless details carries a reset time."},
+	{"PLAN_FEATURE_REQUIRED", http.StatusPaymentRequired, CategoryLimit, "core",
+		"The account's plan does not include this feature at all. Not a ceiling it has reached: " +
+			"a thing its tier never had.",
+		"Different screen from PLAN_LIMIT_REACHED. There is no amount to show and nothing to free " +
+			"up; details carries upgrade_to when something on sale includes it."},
 	{"INTERNAL_ERROR", http.StatusInternalServerError, CategoryServer, "core",
 		"A fault on the server. The message is deliberately vague; the detail is in the server log.",
 		"Retry once, then report it. Nothing the client changes will help."},

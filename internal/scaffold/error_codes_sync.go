@@ -22,6 +22,19 @@ import (
 // which warn and carry on: this is the command whose entire job is to apply
 // that file, so finishing with a cheerful message having applied nothing would
 // be the worst of the three behaviours.
+// ErrorCodesGoPath is where the generated Go half of the catalogue lives in a
+// project.
+//
+// Exported because internal/plugin has to read that file before and after
+// regenerating it, to say whether a plugin brought a code the project did not
+// have. It computed the path itself to begin with and got a different answer:
+// the API root is detected from the project rather than assumed, and a second
+// copy of that detection is a second thing to be wrong.
+func ErrorCodesGoPath(root string) string {
+	opts := projectOptions(root)
+	return filepath.Join(opts.APIRoot(root), "internal", "respond", "codes.go")
+}
+
 func WriteErrorCodeFiles(root string) ([]string, error) {
 	project, err := errorcodes.LoadProject(root)
 	if err != nil {

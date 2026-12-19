@@ -36,8 +36,8 @@ var stripeTemplates embed.FS
 func stripePlugin() Plugin {
 	return Plugin{
 		Name:    "stripe",
-		Version: "1.4.0",
-		Summary: "Stripe payments and subscriptions: server-priced checkout, hosted billing, refunds. A publishable key and a secret key are enough; webhooks are optional",
+		Version: "1.5.0",
+		Summary: "Stripe payments and subscriptions: server-priced checkout, hosted billing, refunds, and plan entitlements a route can enforce. A publishable key and a secret key are enough; webhooks are optional",
 		Description: `Takes money through Stripe without trusting the browser with the price.
 
   • payments.Service.Create(Checkout{UserID, Reference, Amount, Currency}) from
@@ -57,6 +57,10 @@ func stripePlugin() Plugin {
   • Subscriptions: subscriptionService.Start sends the customer to Stripe's
     hosted checkout, the billing portal handles cards, invoices and cancelling,
     and OnActive/OnEnded grant and take away what it buys
+  • Entitlements: a plan carries what it ALLOWS, not only the prose on its
+    card. models.On() and models.Limit(20), gated with billingGate.Require and
+    billingGate.RequireRoom, and held inside the transaction by
+    billing.CheckRoom; useEntitlement() in React, for display
   • A failed renewal keeps access while Stripe retries the card, and ends it
     when Stripe gives up: past_due is entitled, unpaid is not
 
@@ -88,6 +92,9 @@ nothing changes, because org_id is simply never set.`,
 			"Webhooks, when you want them: stripe listen --forward-to localhost:8080/webhooks/stripe, then put the whsec_... it prints in STRIPE_WEBHOOK_SECRET",
 			"Subscriptions: make a recurring price in the Stripe dashboard, put its id on the tier (NEXT_PUBLIC_STRIPE_PRICE_ID seeds the Pro one), then POST /subscriptions/checkout {\"plan\": \"pro\"} and send the customer to the url it answers. The slug, not the price: the server reads the price and the trial length off the plan row, so neither is the browser's to choose",
 			"A free trial is a column on the plan, plans.trial_days, and one per account ever: cancelling and coming back does not start another. Set it to 0 to sell with no trial",
+			"What a tier ALLOWS is plans.entitlements, beside the Features prose it has always had: models.On(\"sso\") for a switch and models.Limit(20) for a ceiling. Gate a route with billingGate.Require(\"sso\") or billingGate.RequireRoom(\"projects\"), and tell the gate how to count anything with a ceiling: billingGate.Count(\"projects\", billing.Rows(&models.Project{}))",
+			"RequireRoom is the friendly refusal and never the guarantee: two requests pass it in the same instant. The service that writes the row calls billing.CheckRoom inside its transaction, and handlers.WriteNoRoom turns that refusal into the same 402 the middleware gives",
+			"In React: const { allowed, remaining, plan } = useEntitlement(\"projects\"). Display only, so grey out a button with it and never trust it: the API decides, every time",
 			"Grant what a subscription buys in routes.go: subscriptionService.OnActive = func(ctx context.Context, tx *gorm.DB, s models.Subscription) error { ... }, and OnEnded to take it away",
 			"Where Stripe returns the customer: SITE_URL=https://example.com in .env (it falls back to OAUTH_FRONTEND_URL, then localhost:3000)",
 		},
@@ -123,9 +130,11 @@ nothing changes, because org_id is simply never set.`,
 					"The recurring price behind the Pro tier, price_... Make one",
 					"at dashboard.stripe.com/test/products, put it here, and run",
 					"grit seed: Pro becomes buyable. The other tiers take their",
-					"price ids in the admin, under Plans. Leave this empty and",
-					"every paid tier says it is not configured rather than",
-					"offering a button that fails at Stripe.",
+					"price ids in internal/database/plans_seeder.go, or in the",
+					"plans table directly: there is no admin screen for them yet.",
+					"Leave this empty and every paid tier says it is not",
+					"configured rather than offering a button that fails at",
+					"Stripe.",
 				},
 			},
 			{
@@ -202,7 +211,14 @@ func stripeFiles(ctx Context) map[string]string {
 		apiPath(ctx, "internal/handlers/subscription.go"):       stripeTemplate(ctx, "subscription_handler.go.tmpl"),
 		// The tiers on the pricing page, as rows rather than constants, so the
 		// page, the sign-up flow and the admin all read one list.
-		apiPath(ctx, "internal/models/plan.go"):           stripeTemplate(ctx, "plan_model.go.tmpl"),
+		apiPath(ctx, "internal/models/plan.go"): stripeTemplate(ctx, "plan_model.go.tmpl"),
+		// What a plan allows, as opposed to what its card says. Plan.Features
+		// is prose nothing reads back, so a tier promising three team members
+		// stopped nobody from inviting a fourth.
+		apiPath(ctx, "internal/models/entitlement.go"):    stripeTemplate(ctx, "entitlement_model.go.tmpl"),
+		apiPath(ctx, "internal/billing/entitlements.go"):  stripeTemplate(ctx, "billing_entitlements.go.tmpl"),
+		apiPath(ctx, "internal/billing/gate.go"):          stripeTemplate(ctx, "billing_gate.go.tmpl"),
+		apiPath(ctx, "internal/billing/billing_test.go"):  stripeTemplate(ctx, "billing_test.go.tmpl"),
 		apiPath(ctx, "internal/handlers/plan.go"):         stripeTemplate(ctx, "plan_handler.go.tmpl"),
 		apiPath(ctx, "internal/database/plans_seeder.go"): stripeTemplate(ctx, "plans_seeder.go.tmpl"),
 	}
@@ -211,6 +227,8 @@ func stripeFiles(ctx Context) map[string]string {
 		files["apps/web/hooks/use-payment.ts"] = stripeTemplate(ctx, "web_use_payment.ts.tmpl")
 		files["apps/web/components/stripe-checkout.tsx"] = stripeTemplate(ctx, "web_stripe_checkout.tsx.tmpl")
 		files["apps/web/lib/subscription.ts"] = stripeTemplate(ctx, "web_subscription.ts.tmpl")
+		files["apps/web/lib/entitlements.ts"] = stripeTemplate(ctx, "web_entitlements.ts.tmpl")
+		files["apps/web/hooks/use-entitlement.ts"] = stripeTemplate(ctx, "web_use_entitlement.ts.tmpl")
 		files["apps/web/hooks/use-subscription.ts"] = stripeTemplate(ctx, "web_use_subscription.ts.tmpl")
 		// The price list and the page that reads it. Marketing, not account:
 		// /pricing is where somebody decides, before they have a session.
@@ -254,6 +272,15 @@ func stripeInjections(ctx Context) []Injection {
 			Code:   "\t\"" + ctx.Module + "/internal/payments\"",
 		},
 		{
+			// Its own entry rather than a second line on the one above, so an
+			// update to a project that already has the payments import still
+			// matches it: grit plugin update finds a recorded injection by its
+			// exact code.
+			File:   apiPath(ctx, "internal/routes/routes.go"),
+			Marker: "// grit:imports",
+			Code:   "\t\"" + ctx.Module + "/internal/billing\"",
+		},
+		{
 			File:   apiPath(ctx, "internal/routes/routes.go"),
 			Marker: "// grit:handlers",
 			Code: "\t// Payments through Stripe. Your checkout handler calls\n" +
@@ -273,6 +300,20 @@ func stripeInjections(ctx Context) []Injection {
 		},
 		{
 			File:   apiPath(ctx, "internal/routes/routes.go"),
+			Marker: "// grit:handlers",
+			Code: "\t// What a plan allows. Gate a route with billingGate.Require(\"sso\")\n" +
+				"\t// or billingGate.RequireRoom(\"team_members\"), and tell it how to\n" +
+				"\t// count anything that has a ceiling:\n" +
+				"\t//\n" +
+				"\t//\tbillingGate.Count(\"team_members\", billing.Rows(&models.Member{}))\n" +
+				"\t//\n" +
+				"\t// RequireRoom is the friendly refusal and not the guarantee: the\n" +
+				"\t// service that writes the row calls billing.CheckRoom inside its\n" +
+				"\t// transaction, which is where the ceiling is actually held.\n" +
+				"\tbillingGate := billing.NewGate(db)",
+		},
+		{
+			File:   apiPath(ctx, "internal/routes/routes.go"),
 			Marker: "// grit:routes:protected",
 			Code: "\t\t// Payments: the caller's own, as recorded or as Stripe has it now.\n" +
 				"\t\tprotected.GET(\"/payments/:id\", paymentHandler.Get)\n" +
@@ -284,7 +325,10 @@ func stripeInjections(ctx Context) []Injection {
 				"\t\tprotected.POST(\"/subscriptions/portal\", subscriptionHandler.Portal)\n" +
 				"\t\tprotected.POST(\"/subscriptions/refresh\", subscriptionHandler.Refresh)\n" +
 				"\t\tprotected.POST(\"/subscriptions/cancel\", subscriptionHandler.Cancel)\n" +
-				"\t\tprotected.POST(\"/subscriptions/resume\", subscriptionHandler.Resume)",
+				"\t\tprotected.POST(\"/subscriptions/resume\", subscriptionHandler.Resume)\n" +
+				"\t\t// What this plan allows, for a page that greys out what it does not\n" +
+				"\t\t// include. Display only: every gate decides again server-side.\n" +
+				"\t\tprotected.GET(\"/entitlements\", billingGate.Mine)",
 		},
 		{
 			// Anonymous, and it has to be. The pricing page is read by somebody

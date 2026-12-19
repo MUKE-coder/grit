@@ -1,0 +1,141 @@
+package models
+
+import (
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
+	"sort"
+)
+
+// What a plan lets a customer do, as opposed to what its card says.
+//
+// Plan.Features is prose: a list of lines under the price, written for a
+// person deciding whether to buy. Nothing reads it back. This is the half a
+// route can act on, so a tier that promises twenty projects refuses the
+// twenty-first.
+//
+// Two types, and only two. On is a switch; Limit is a ceiling on a number of
+// rows. Anything measured as it is consumed, where the question is how much
+// has been spent this month rather than how many rows exist, needs a ledger
+// written in a transaction, and a ledger is not something to half build: see
+// /docs/plugins/stripe#entitlements.
+const (
+	// EntitlementOn is a feature the plan either includes or does not.
+	EntitlementOn = "on"
+	// EntitlementLimit is a ceiling on how many of something a plan allows.
+	EntitlementLimit = "limit"
+)
+
+// Entitlement is one key's answer on one plan.
+type Entitlement struct {
+	Type string `json:"type"`
+	// Limit is the ceiling, for EntitlementLimit. Zero is a real answer: a
+	// tier that allows no projects at all. Unlimited is Limit nil.
+	Limit *int64 `json:"limit,omitempty"`
+}
+
+// On includes a feature.
+func On() Entitlement { return Entitlement{Type: EntitlementOn} }
+
+// Limit allows n of something, and no more.
+func Limit(n int64) Entitlement {
+	return Entitlement{Type: EntitlementLimit, Limit: &n}
+}
+
+// Unlimited allows as many as the customer likes, and still says so on the
+// pricing page and in the API, which an absent key cannot do.
+func Unlimited() Entitlement { return Entitlement{Type: EntitlementLimit} }
+
+// Valid reports whether this entitlement is one the gate can act on, and says
+// what is wrong when it is not.
+//
+// A plan is seeded by hand, so a typed field does not make it correct: "limit"
+// spelled "limits" compiles, stores, and silently grants nothing.
+func (e Entitlement) Valid() error {
+	switch e.Type {
+	case EntitlementOn:
+		if e.Limit != nil {
+			return fmt.Errorf("an %q entitlement cannot carry a limit", EntitlementOn)
+		}
+		return nil
+	case EntitlementLimit:
+		if e.Limit != nil && *e.Limit < 0 {
+			return fmt.Errorf("a limit cannot be negative")
+		}
+		return nil
+	case "":
+		return fmt.Errorf("no type: use models.On(), models.Limit(n) or models.Unlimited()")
+	default:
+		return fmt.Errorf("unknown type %q: this app understands %q and %q", e.Type, EntitlementOn, EntitlementLimit)
+	}
+}
+
+// Entitlements is the whole set a plan grants, keyed by the name a route
+// gates on.
+type Entitlements map[string]Entitlement
+
+// Keys in a stable order, so a page, a log line and a test all read the same.
+func (e Entitlements) Keys() []string {
+	keys := make([]string, 0, len(e))
+	for k := range e {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// Validate checks every entry, naming the key that is wrong.
+func (e Entitlements) Validate() error {
+	for _, key := range e.Keys() {
+		if err := e[key].Valid(); err != nil {
+			return fmt.Errorf("entitlement %q: %w", key, err)
+		}
+	}
+	return nil
+}
+
+// Value stores the set as JSON.
+//
+// An explicit Valuer and Scanner rather than datatypes.JSONMap, because the
+// value is a struct and not a free map: reading it back typed is the whole
+// point, and a seeder written against a map of interface{} can put a string
+// where a number goes and find out in production.
+func (e Entitlements) Value() (driver.Value, error) {
+	if e == nil {
+		return "{}", nil
+	}
+	raw, err := json.Marshal(map[string]Entitlement(e))
+	if err != nil {
+		return nil, fmt.Errorf("storing entitlements: %w", err)
+	}
+	return string(raw), nil
+}
+
+// Scan reads the set back.
+func (e *Entitlements) Scan(src any) error {
+	var raw []byte
+	switch v := src.(type) {
+	case nil:
+		*e = Entitlements{}
+		return nil
+	case []byte:
+		raw = v
+	case string:
+		raw = []byte(v)
+	default:
+		return fmt.Errorf("reading entitlements: cannot read %T", src)
+	}
+	if len(raw) == 0 {
+		*e = Entitlements{}
+		return nil
+	}
+	var out map[string]Entitlement
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return fmt.Errorf("reading entitlements: %w", err)
+	}
+	if out == nil {
+		out = map[string]Entitlement{}
+	}
+	*e = out
+	return nil
+}

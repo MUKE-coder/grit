@@ -261,6 +261,87 @@ const { data } = useSubscription();   // { subscription, entitled }
             return URL the browser chooses is an open redirect with a payment attached.
           </p>
 
+          <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">Entitlements: what a tier actually allows</h2>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            A pricing card is prose. <code>Plan.Features</code> is a list of lines a person reads while deciding, and
+            nothing in the app ever reads it back, so a tier promising three team members stopped nobody from inviting
+            a fourth. <code>Plan.Entitlements</code> is the same offer in a form a route can act on.
+          </p>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            Two types, and only two. <strong>On</strong> is a switch. <strong>Limit</strong> is a ceiling on a number of
+            rows, where zero is a real answer and unlimited is a different one. Anything measured as it is spent, where
+            the question is how much went this month rather than how many rows exist, needs a ledger written in a
+            transaction, and that is not something to half build.
+          </p>
+          <CodeBlock language="go" code={`// internal/database/plans_seeder.go
+{
+    Slug: "free", Name: "Free", PriceCents: 0,
+    Features: datatypes.JSONSlice[string]{"Up to 3 team members", "Community support"},
+    Entitlements: models.Entitlements{
+        "team_members": models.Limit(3),
+    },
+},
+{
+    Slug: "pro", Name: "Pro", PriceCents: 2900,
+    Features: datatypes.JSONSlice[string]{"Unlimited team members", "Audit log and exports"},
+    Entitlements: models.Entitlements{
+        "team_members": models.Unlimited(),
+        "audit_log":    models.On(),
+    },
+}`} />
+          <p className="mb-4 mt-4 leading-relaxed text-muted-foreground">
+            The two lists are deliberately not generated from each other. &quot;Community support&quot; gates nothing
+            and still belongs on the card, and &quot;Everything in Pro&quot; is a sentence no gate can read. What is
+            checkable is that a key some route gates on exists on some plan, and the gate reports that itself on the
+            first request rather than refusing every caller in silence.
+          </p>
+          <CodeBlock language="go" code={`// routes.go. The gate is made for you; these are the two calls you write.
+billingGate.Count("team_members", billing.Rows(&models.Member{}))
+
+members.POST("", billingGate.RequireRoom("team_members"), h.Invite)
+reports.GET("", billingGate.Require("audit_log"), h.Reports)`} />
+          <p className="mb-4 mt-4 leading-relaxed text-muted-foreground">
+            A refusal is <code>402</code> and says which of the two things went wrong, because they are different
+            screens. <code>PLAN_FEATURE_REQUIRED</code> is a tier that never had it, with no number to show.{' '}
+            <code>PLAN_LIMIT_REACHED</code> carries the ceiling, what is in use, and the cheapest tier on sale that
+            allows more, so the message can name the fix: <em>your plan allows 3, and you have 3. Pro allows more</em>.
+          </p>
+          <h3 className="mb-3 mt-8 text-xl font-semibold tracking-tight">RequireRoom is not the guarantee</h3>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            The middleware answers at the door, before the handler runs, which is what gets the customer a sentence
+            instead of a failed insert. It cannot be the guarantee: two requests read a count of 9 against a ceiling of
+            10 in the same instant and both are told to carry on. The service that writes the row calls{' '}
+            <code>CheckRoom</code> inside its transaction, which takes a lock on the account first, so the second
+            transaction counts what the first one has already written.
+          </p>
+          <CodeBlock language="go" code={`err := db.Transaction(func(tx *gorm.DB) error {
+    if err := billing.CheckRoom(ctx, tx, sc, "team_members", counter); err != nil {
+        return err   // the transaction rolls back, nothing is written
+    }
+    return tx.Create(&member).Error
+})
+if billing.WriteNoRoom(c, err) {
+    return   // the same 402 the middleware would have given
+}`} />
+          <p className="mb-4 mt-4 leading-relaxed text-muted-foreground">
+            The lock is per account, so one customer&apos;s creates queue and another&apos;s do not: a Postgres advisory
+            lock held until the transaction ends, a locking read on MySQL, and nothing on SQLite, which serialises
+            writers by itself because a Grit project runs SQLite on one write connection.
+          </p>
+          <h3 className="mb-3 mt-8 text-xl font-semibold tracking-tight">In React</h3>
+          <CodeBlock language="tsx" code={`import { useEntitlement } from "@/hooks/use-entitlement";
+
+const { allowed, limit, used, remaining, plan } = useEntitlement("team_members");
+
+<button disabled={!allowed || remaining === 0}>Invite a member</button>
+{remaining === 0 && <p>{plan} allows {limit}. Upgrade to add more.</p>}`} />
+          <p className="mb-8 mt-4 leading-relaxed text-muted-foreground">
+            One request answers every key, so a page greying out four buttons does not make four calls. It is for
+            display only, and it reads as not allowed while it loads so a page never shows a button it then takes away.
+            The API decides whether the action happens, and decides again inside the transaction that writes the row: a
+            disabled button is a courtesy, and anybody can open the console.
+          </p>
+
           <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">What each renewal charged</h2>
           <p className="mb-4 leading-relaxed text-muted-foreground">
             A subscription row says what somebody is entitled to. It says nothing about the money: what they paid, when,
@@ -329,6 +410,13 @@ const { data } = useSubscription();   // { subscription, entitled }
                   <td className="py-2">
                     What this account is subscribed to, and <code>entitled</code>: the one question the rest of the app
                     asks.
+                  </td>
+                </tr>
+                <tr className="border-b border-border/50">
+                  <td className="py-2 pr-4 font-mono text-xs">GET /api/v1/entitlements</td>
+                  <td className="py-2">
+                    Every key this account&apos;s plan grants, with the ceiling and what is in use against it. One call
+                    for the whole set, for a page that greys out what the tier does not include.
                   </td>
                 </tr>
                 <tr className="border-b border-border/50">
