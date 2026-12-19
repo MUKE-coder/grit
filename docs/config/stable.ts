@@ -51,8 +51,8 @@ export interface StableChannel {
 // will overwrite it, and the value is only meaningful because a machine
 // checked the rule.
 export const STABLE: StableChannel = {
-  version: '3.527.0',
-  promoted: '2026-11-22',
-  released: '2026-11-13',
-  canaryRuns: 6,
+  version: '3.623.0',
+  promoted: '2026-12-19',
+  released: '2026-12-12',
+  canaryRuns: 7,
 }
