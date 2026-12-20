@@ -119,6 +119,8 @@ EXPECTED_ABSENT = {
     'apps/admin/components/calendar/day/grid.tsx': 'created by the example plugin on the authoring page',
     'apps/admin/messages/fr.json': 'created by grit add i18n',
     'apps/expo/lib/push.ts': 'created by grit plugin add push',
+    'apps/api/internal/calendar/event.go': 'created by the example calendar plugin on the plugins overview page',
+    'apps/api/internal/calendar/sync.go': 'created by the example calendar plugin on the plugins overview page',
 
     'apps/api/internal/middleware/rate_limit.go': 'the example middleware the reader writes on the middleware page',
     'apps/admin/lib/uploader.ts': 'written by the reader, over the @repo/upload package',
