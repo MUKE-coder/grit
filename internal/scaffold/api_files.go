@@ -5538,7 +5538,16 @@ func VerifyChain(ctx context.Context, db *gorm.DB) (ChainStatus, error) {
 			if e.HashAlgo == AlgoHMACSHA256 {
 				sawKeyed = true
 			}
-			if expected != e.Hash {
+			// hmac.Equal rather than !=, which returns at the first byte that
+			// differs and so takes a measurably different time per prefix.
+			//
+			// The attack is thin here and the line is still worth taking: this
+			// runs over rows already in the table rather than against a value
+			// somebody just supplied, and anybody who can time the pass can
+			// read the hash column anyway. But a keyed chain is the one place
+			// a project is entitled to assume the comparisons are the careful
+			// kind, and one of the two spellings cannot be wrong.
+			if !hmac.Equal([]byte(expected), []byte(e.Hash)) {
 				return ChainStatus{
 					Valid:        false,
 					TotalEntries: total + i,

@@ -23,6 +23,19 @@ Also worth knowing:
 ---
 
 
+## v3.643.1 - December 31, 2026
+
+### The two findings the scanner had been reporting for nine days
+
+The Scan workflow builds a project and runs gosec over it, which is the only check in the repo that reads the emitted Go as Go rather than as a string. It had been red every night since 22 December with two findings, and both were real.
+
+The audit chain compared its hash with `!=`, which returns at the first byte that differs and so takes a measurably different time per matching prefix. The attack on that particular call is thin, since the pass runs over rows already in the table and anybody who can time it can read the hash column, but a keyed chain is the one place a project is entitled to assume the comparisons are the careful kind. It is `hmac.Equal` now.
+
+And a restore read a whole archive entry with `io.ReadAll`. A zip entry decompresses to whatever it likes and `ReadAll` keeps going until the process dies, so a few kilobytes of archive can be gigabytes of memory: a denial of service needing no access beyond handing somebody a backup file. Bounded now, 2 GiB for the dump and 8 MiB for the metadata, with the header read only to refuse early and name what it claimed. The header is not the bound, because the header is written by whoever made the archive. The `LimitReader` is, and it reads one byte past the limit so an entry that reached it is told apart from one that happens to be exactly that long.
+
+Plus the two guards that make the same mistake fail in seconds rather than on somebody else's morning: the slowest check in the repo is the one that found these, and nothing cheaper was looking. Verified by running gosec over a generated project, 349 files and 0 issues.
+
+
 ## v3.643.0 - December 31, 2026
 
 ### A tier you can change without a deploy

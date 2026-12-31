@@ -982,6 +982,27 @@ func stripComments(script string) string {
 	return b.String()
 }
 
+// maxEntryBytes is how much of one archive entry a restore will read.
+//
+// Two figures rather than one, because the two entries are nothing alike.
+// metadata.json is a handful of fields and anything near a megabyte of it is
+// already wrong. dump.sql is the database, so the figure has to be generous,
+// and 2 GiB is where generous stops: the dump is read into a string and then
+// into statements, so the real ceiling on a restore is memory rather than this
+// constant. A dump approaching it needs a streaming restore, not a bigger
+// number here.
+//
+// Returned as a pair of types rather than one, because the zip header is
+// unsigned and io.LimitReader is signed, and a cast between them is exactly
+// what a scanner is right to ask about even where the value is a constant it
+// could have checked itself.
+func maxEntryBytes(name string) (header uint64, read int64) {
+	if name == "dump.sql" {
+		return 2 << 30, 2 << 30 // 2 GiB
+	}
+	return 8 << 20, 8 << 20 // 8 MiB
+}
+
 // Restore replays a backup archive into the connected database inside a single
 // transaction: either every row lands or nothing does.
 //
@@ -1004,10 +1025,30 @@ func Restore(db *gorm.DB, zipPath string) (Manifest, error) {
 			if err != nil {
 				return man, err
 			}
-			data, err := io.ReadAll(rc)
+			// Bounded, because a zip entry decompresses to whatever it likes
+			// and io.ReadAll keeps going until the process dies. A few
+			// kilobytes of archive can be gigabytes of entry, which makes an
+			// unbounded read here a denial of service needing no access beyond
+			// handing somebody a backup file.
+			//
+			// The size in the zip header is not the bound: a header is written
+			// by whoever made the archive. It is read only to refuse early,
+			// with a message naming what was claimed. The LimitReader is what
+			// actually holds, and reading one byte past the limit is how an
+			// entry that reached it is told apart from one that happens to be
+			// exactly that long.
+			claimed, allowed := maxEntryBytes(f.Name)
+			if f.UncompressedSize64 > claimed {
+				rc.Close()
+				return man, fmt.Errorf("%s in the archive says it is %d bytes, and a restore reads at most %d", f.Name, f.UncompressedSize64, claimed)
+			}
+			data, err := io.ReadAll(io.LimitReader(rc, allowed+1))
 			rc.Close()
 			if err != nil {
 				return man, err
+			}
+			if uint64(len(data)) > claimed {
+				return man, fmt.Errorf("%s in the archive is larger than the %d bytes a restore reads, whatever its header claims", f.Name, claimed)
 			}
 			if f.Name == "dump.sql" {
 				dump = string(data)
