@@ -7,13 +7,21 @@ import (
 	"gorm.io/gorm"
 
 	"{{MODULE}}/internal/ids"
+	"{{MODULE}}/internal/money"
 )
 
 // Plan is a tier on the pricing page.
 //
 // A row rather than a constant, so the pricing page, the sign-up flow and the
 // admin all read the same list, and changing what you sell does not need a
-// deploy. The seeder writes three to start with.
+// deploy. The seeder writes three to start with, and the admin's Plans screen
+// edits them: price, trial, what the card says, and the entitlements that
+// decide what the tier actually allows.
+//
+// One thing the screen cannot do is change Stripe. StripePriceID is the only
+// identifier Stripe recognises, so editing PriceCents changes what this app
+// shows and charges nothing differently: a new amount means a new price in
+// Stripe and its id in that field.
 //
 // A plan is not a subscription. This is the offer; models.Subscription is what
 // somebody bought. The link between them is StripePriceID, which is the only
@@ -31,6 +39,23 @@ type Plan struct {
 	// without the keys being set.
 	PriceCents int64  `gorm:"not null;default:0" json:"price_cents"`
 	Currency   string `gorm:"size:3;not null;default:'usd'" json:"currency"`
+	// Price is the same amount in the shape every money-aware part of this
+	// app reads: {amount, currency}, the amount still in minor units.
+	//
+	// Not a column and not a second source of truth. PriceCents and Currency
+	// above are the columns, because those are the names Stripe uses and this
+	// row mirrors a Stripe price; this is a projection of them, refreshed on
+	// every read.
+	//
+	// It exists because the admin's money input and money column both take
+	// this shape. Declaring a bare integer of minor units as a money field
+	// gave a Price box that showed nothing and a Price column that read
+	// $NaN, and the honest alternative, a number box labelled Price in
+	// cents, is how a tier ends up on sale for 29 cents (grit#343).
+	//
+	// A write may send either spelling: price as an object, or price_cents
+	// and currency separately.
+	Price money.Money `gorm:"-" json:"price"`
 	// Interval is month or year. Ignored when PriceCents is zero.
 	Interval string `gorm:"size:10;not null;default:'month'" json:"interval"`
 	// TrialDays is how long this tier's free trial lasts. Zero is no trial.
@@ -74,6 +99,22 @@ func (p *Plan) BeforeCreate(tx *gorm.DB) error {
 		p.ID = ids.New()
 	}
 	return nil
+}
+
+// AfterFind refreshes the projected Price from the columns it reads.
+func (p *Plan) AfterFind(tx *gorm.DB) error {
+	p.SyncPrice()
+	return nil
+}
+
+// SyncPrice rebuilds Price from PriceCents and Currency.
+//
+// Exported because a create or an update answers with the struct it just
+// saved rather than reading the row back, so AfterFind never runs on the
+// value those handlers respond with, and the one response an operator reads
+// straight after typing a price would be the one carrying a zero.
+func (p *Plan) SyncPrice() {
+	p.Price = money.New(p.PriceCents, p.Currency)
 }
 
 // Free reports whether this tier can be taken without paying, which decides

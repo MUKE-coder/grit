@@ -1,10 +1,19 @@
 package handlers
 
 import (
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+
 	"github.com/gin-gonic/gin"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
 	"{{MODULE}}/internal/models"
+	"{{MODULE}}/internal/money"
+	"{{MODULE}}/internal/paginate"
 	"{{MODULE}}/internal/respond"
 )
 
@@ -32,4 +41,370 @@ func (h *PlanHandler) List(c *gin.Context) {
 		return
 	}
 	respond.OK(c, plans)
+}
+
+// ─── The admin half ────────────────────────────────────────────────
+//
+// Everything below is behind the admin group. It exists because the pricing
+// page, the sign-up flow and the gate all read this table, and until grit#343
+// the only ways to change a row were to edit the seeder and redeploy, or to
+// open the database. Raising a customer-facing ceiling from 3 to 5 should not
+// be a release.
+//
+// Entitlements is what makes this urgent rather than tidy. It decides what a
+// tier actually allows, so it is the column most worth changing without a
+// deploy, and it is the one a hand-edited SQL update is most likely to get
+// wrong: "limit" spelled "limits" stores fine and silently grants nothing.
+// Every write here runs Entitlements.Validate(), which names the key.
+
+// planRequest is the writable half of a plan.
+//
+// A struct of its own rather than binding onto models.Plan, because binding
+// onto the model lets a request set ID, CreatedAt and UpdatedAt, and because
+// pointers are how an update tells "set this to zero" apart from "leave it
+// alone". PriceCents 0 is a free tier and TrialDays 0 is no trial: both are
+// real answers, so neither can be inferred from absence.
+type planRequest struct {
+	Slug    *string `json:"slug"`
+	Name    *string `json:"name"`
+	Tagline *string `json:"tagline"`
+	// Price is what the admin form sends: {amount, currency}. PriceCents and
+	// Currency are the same thing spelled the way Stripe spells it, and both
+	// are accepted because the public shape of this endpoint predates the
+	// screen. Sent together, the separate fields win, since they name a
+	// column each and are the more specific instruction.
+	Price         *money.Money         `json:"price"`
+	PriceCents    *int64               `json:"price_cents"`
+	Currency      *string              `json:"currency"`
+	Interval      *string              `json:"interval"`
+	TrialDays     *int                 `json:"trial_days"`
+	Features      *[]string            `json:"features"`
+	Entitlements  *models.Entitlements `json:"entitlements"`
+	StripePriceID *string              `json:"stripe_price_id"`
+	Highlighted   *bool                `json:"highlighted"`
+	SortOrder     *int                 `json:"sort_order"`
+	Active        *bool                `json:"active"`
+}
+
+// apply writes the fields the request actually sent onto a plan.
+func (r planRequest) apply(p *models.Plan) {
+	if r.Slug != nil {
+		p.Slug = strings.ToLower(strings.TrimSpace(*r.Slug))
+	}
+	if r.Name != nil {
+		p.Name = strings.TrimSpace(*r.Name)
+	}
+	if r.Tagline != nil {
+		p.Tagline = strings.TrimSpace(*r.Tagline)
+	}
+	if r.Price != nil {
+		p.PriceCents = r.Price.Amount
+		if cur := strings.TrimSpace(r.Price.Currency); cur != "" {
+			p.Currency = strings.ToLower(cur)
+		}
+	}
+	if r.PriceCents != nil {
+		p.PriceCents = *r.PriceCents
+	}
+	if r.Currency != nil {
+		p.Currency = strings.ToLower(strings.TrimSpace(*r.Currency))
+	}
+	if r.Interval != nil {
+		p.Interval = strings.ToLower(strings.TrimSpace(*r.Interval))
+	}
+	if r.TrialDays != nil {
+		p.TrialDays = *r.TrialDays
+	}
+	if r.Features != nil {
+		p.Features = datatypes.NewJSONSlice(*r.Features)
+	}
+	if r.Entitlements != nil {
+		p.Entitlements = *r.Entitlements
+	}
+	if r.StripePriceID != nil {
+		p.StripePriceID = strings.TrimSpace(*r.StripePriceID)
+	}
+	if r.Highlighted != nil {
+		p.Highlighted = *r.Highlighted
+	}
+	if r.SortOrder != nil {
+		p.SortOrder = *r.SortOrder
+	}
+	if r.Active != nil {
+		p.Active = *r.Active
+	}
+}
+
+// priceKey is the field name a price problem should be reported under: the
+// one the request used, so the form marks the control the operator typed in.
+func (r planRequest) priceKey() string {
+	if r.PriceCents == nil && r.Price != nil {
+		return "price"
+	}
+	return "price_cents"
+}
+
+// validPlan checks what the database cannot.
+//
+// Returned as a field map rather than one sentence, because this fills a form
+// and a form marks the field that is wrong. priceKey is which spelling the
+// request used, for the same reason: marking "currency" on a form whose only
+// money control is called "price" marks nothing at all.
+func validPlan(p models.Plan, priceKey string) map[string]string {
+	problems := map[string]string{}
+
+	if p.Slug == "" {
+		problems["slug"] = "A slug is required: it is what /register?plan= carries"
+	} else if !planSlug.MatchString(p.Slug) {
+		problems["slug"] = "Lowercase letters, numbers and hyphens only: it goes in a URL"
+	}
+	if p.Name == "" {
+		problems["name"] = "A name is required: it is the heading on the pricing card"
+	}
+	if p.PriceCents < 0 {
+		problems[priceKey] = "A price cannot be negative"
+	}
+	if len(p.Currency) != 3 {
+		if priceKey == "price" {
+			problems[priceKey] = "Pick a currency: a three-letter ISO 4217 code, as in usd"
+		} else {
+			problems["currency"] = "A three-letter ISO 4217 code, as in usd"
+		}
+	}
+	if p.Interval != "month" && p.Interval != "year" {
+		problems["interval"] = "Either month or year"
+	}
+	if p.TrialDays < 0 {
+		problems["trial_days"] = "A trial cannot be negative: 0 is no trial"
+	}
+	if p.SortOrder < 0 {
+		problems["sort_order"] = "Left to right on the pricing page, starting at 0"
+	}
+	// The one check that is about meaning rather than shape, and the reason
+	// this endpoint exists: a mistyped entitlement type stores perfectly and
+	// grants nothing.
+	if err := p.Entitlements.Validate(); err != nil {
+		problems["entitlements"] = err.Error()
+	}
+	return problems
+}
+
+// planSlug is what can go in /register?plan=.
+var planSlug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// AdminList is every tier, retired ones included.
+//
+// Unlike List, which the pricing page reads: that one filters to active
+// because it is the shop window. An operator has to see a tier they turned
+// off, or turning one off would look like deleting it.
+//
+//	GET /api/admin/plans
+func (h *PlanHandler) AdminList(c *gin.Context) {
+	q := h.DB.WithContext(c.Request.Context()).Model(&models.Plan{})
+	params := paginate.Bind(c).
+		With("slug", c.Query("slug")).
+		With("active", c.Query("active"))
+	res, err := paginate.List[models.Plan](q, params, paginate.Config{
+		Sortable:     map[string]bool{"sort_order": true, "price_cents": true, "name": true, "created_at": true},
+		DefaultSort:  "sort_order",
+		DefaultOrder: "asc",
+	})
+	if err != nil {
+		respond.WriteError(c, err, "Could not list the plans")
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+// AdminGet is one tier.
+//
+//	GET /api/admin/plans/:id
+func (h *PlanHandler) AdminGet(c *gin.Context) {
+	var plan models.Plan
+	if err := h.DB.WithContext(c.Request.Context()).
+		First(&plan, "id = ?", c.Param("id")).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respond.NotFound(c, "There is no plan with that id")
+			return
+		}
+		respond.WriteError(c, err, "Could not load the plan")
+		return
+	}
+	respond.OK(c, plan)
+}
+
+// AdminCreate adds a tier.
+//
+//	POST /api/admin/plans
+func (h *PlanHandler) AdminCreate(c *gin.Context) {
+	var req planRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respond.Invalid(c, err)
+		return
+	}
+
+	// The defaults the column definitions carry. Set here as well, because a
+	// create that leaves currency out should get usd rather than fail
+	// validation on a value the database would have filled in.
+	plan := models.Plan{Currency: "usd", Interval: "month", Active: true}
+	req.apply(&plan)
+
+	if problems := validPlan(plan, req.priceKey()); len(problems) > 0 {
+		respond.Validation(c, "This plan cannot be saved yet", problems)
+		return
+	}
+
+	if err := h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&plan).Error; err != nil {
+			return err
+		}
+		return demoteOtherHighlights(tx, plan)
+	}); err != nil {
+		// WriteError already turns a unique-constraint violation into a 409
+		// naming the column, which on this table means the slug. An earlier
+		// version of this called respond.DuplicateKey here and returned: that
+		// function only DETECTS a duplicate and leaves the writing to its
+		// caller, so a second plan with the same slug answered 200 with an
+		// empty body. Found by posting one, not by reading.
+		respond.WriteError(c, err, "Could not save the plan")
+		return
+	}
+	// AfterFind never ran on this value: it was built from a request, not read
+	// back, so the projected Price is still zero until it is filled.
+	plan.SyncPrice()
+	respond.Created(c, plan, "Plan created")
+}
+
+// AdminUpdate changes a tier.
+//
+// What it does not do is change Stripe. StripePriceID is the only identifier
+// Stripe recognises, so editing PriceCents here changes what this app shows
+// and charges nothing differently: the price has to be created in Stripe and
+// its id put in this field. That is why the field is editable rather than
+// derived, and why the admin screen says so next to it.
+//
+//	PUT /api/admin/plans/:id
+func (h *PlanHandler) AdminUpdate(c *gin.Context) {
+	var req planRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respond.Invalid(c, err)
+		return
+	}
+
+	var plan models.Plan
+	if err := h.DB.WithContext(c.Request.Context()).
+		First(&plan, "id = ?", c.Param("id")).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respond.NotFound(c, "There is no plan with that id")
+			return
+		}
+		respond.WriteError(c, err, "Could not load the plan")
+		return
+	}
+
+	req.apply(&plan)
+	if problems := validPlan(plan, req.priceKey()); len(problems) > 0 {
+		respond.Validation(c, "This plan cannot be saved yet", problems)
+		return
+	}
+
+	if err := h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		// Save rather than Updates(map): every writable column is already on
+		// the struct, and Entitlements has its own Valuer, which a map of
+		// columns would bypass.
+		if err := tx.Save(&plan).Error; err != nil {
+			return err
+		}
+		return demoteOtherHighlights(tx, plan)
+	}); err != nil {
+		// WriteError already turns a unique-constraint violation into a 409
+		// naming the column, which on this table means the slug. An earlier
+		// version of this called respond.DuplicateKey here and returned: that
+		// function only DETECTS a duplicate and leaves the writing to its
+		// caller, so a second plan with the same slug answered 200 with an
+		// empty body. Found by posting one, not by reading.
+		respond.WriteError(c, err, "Could not save the plan")
+		return
+	}
+	plan.SyncPrice()
+	respond.OK(c, plan, "Plan saved")
+}
+
+// AdminDelete removes a tier nobody is on.
+//
+// Refused while any subscription still points at it, and that is the whole
+// point of the endpoint being careful: a subscription row whose plan has been
+// deleted falls back to the free tier, so deleting a tier people are paying
+// for silently downgrades them. Retiring is what an operator almost always
+// means, so the refusal names it.
+//
+//	DELETE /api/admin/plans/:id
+func (h *PlanHandler) AdminDelete(c *gin.Context) {
+	var plan models.Plan
+	if err := h.DB.WithContext(c.Request.Context()).
+		First(&plan, "id = ?", c.Param("id")).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			respond.NotFound(c, "There is no plan with that id")
+			return
+		}
+		respond.WriteError(c, err, "Could not load the plan")
+		return
+	}
+
+	// Who is on it, which is not a plan_id: there is no such column. A
+	// subscription records the Stripe price it was bought at, and billing.Resolve
+	// finds the tier by matching plans.stripe_price_id against it. The first
+	// version of this queried plan_id and answered 500 on every delete, which no
+	// unit test caught because the column it named does not exist in any schema.
+	//
+	// A tier with no Stripe price was never sold through Stripe, so nothing can
+	// point at it. Without that guard the empty string would match every
+	// subscription that has no price id and the free tier could never be
+	// deleted.
+	var held int64
+	if plan.StripePriceID != "" {
+		// The three statuses models.Subscription.Entitled() counts as holding
+		// access, named from the model's own constants so the two cannot drift.
+		// A canceled or expired subscription loses nothing when the tier goes.
+		entitled := []string{
+			models.SubscriptionTrialing,
+			models.SubscriptionActive,
+			models.SubscriptionPastDue,
+		}
+		if err := h.DB.WithContext(c.Request.Context()).Model(&models.Subscription{}).
+			Where("price_id = ? AND status IN ?", plan.StripePriceID, entitled).
+			Count(&held).Error; err != nil {
+			respond.WriteError(c, err, "Could not check who is on this plan")
+			return
+		}
+	}
+	if held > 0 {
+		respond.Conflict(c, fmt.Sprintf(
+			"%d subscription(s) are on %s. Deleting it would drop them to the free tier, "+
+				"because billing resolves a tier by its Stripe price and falls back when it "+
+				"finds none. Set the plan inactive instead: it leaves the pricing page and "+
+				"everybody on it keeps what they have.", held, plan.Name))
+		return
+	}
+
+	if err := h.DB.WithContext(c.Request.Context()).Delete(&plan).Error; err != nil {
+		respond.WriteError(c, err, "Could not delete the plan")
+		return
+	}
+	respond.OK(c, gin.H{"id": plan.ID}, "Plan deleted")
+}
+
+// demoteOtherHighlights keeps "one tier the page recommends" true.
+//
+// The model says one at most and nothing enforced it, so two highlighted tiers
+// drew two recommended cards. Done here rather than with a partial unique index
+// because the rule is "the last one wins", not "the second one is refused": an
+// operator moving the highlight expects it to move.
+func demoteOtherHighlights(tx *gorm.DB, plan models.Plan) error {
+	if !plan.Highlighted {
+		return nil
+	}
+	return tx.Model(&models.Plan{}).
+		Where("id <> ? AND highlighted = ?", plan.ID, true).
+		Update("highlighted", false).Error
 }

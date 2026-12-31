@@ -342,6 +342,33 @@ const { allowed, limit, used, remaining, plan } = useEntitlement("team_members")
             disabled button is a courtesy, and anybody can open the console.
           </p>
 
+          <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">Changing a tier without a deploy</h2>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            The seeder is where a catalogue starts, not where it lives. A plan is a row, so the plugin also installs a{' '}
+            <strong>Plans</strong> screen in the admin: price, trial, what the card says, the order the tiers appear in,
+            and the entitlements that decide what each one allows. Raising a ceiling from three to five is a form, not a
+            release.
+          </p>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            Entitlements get an editor rather than a JSON box, because the one likely mistake there is invisible:{' '}
+            <code>&quot;type&quot;: &quot;limits&quot;</code> is valid JSON, saves without complaint, and grants nothing,
+            since the gate reads a type it does not recognise. The editor makes the type two buttons. A ceiling nobody
+            has filled in is stored as zero rather than as unlimited, so silence is never a grant, and unlimited is a
+            box you tick.
+          </p>
+          <p className="mb-4 leading-relaxed text-muted-foreground">
+            Two things the screen deliberately cannot do. It cannot change Stripe: <code>StripePriceID</code> is the
+            only identifier Stripe recognises, so a new amount means a new price in Stripe and its id in that field. And
+            it will not delete a tier anybody is still on, because a subscription whose plan has gone falls back to the
+            free tier, which is a silent downgrade for somebody who is paying. Turning a tier off retires it instead: it
+            leaves the pricing page, and everybody on it keeps what they have.
+          </p>
+          <p className="mb-8 leading-relaxed text-muted-foreground">
+            The definition is the plugin&apos;s and the renderers beside it are yours.{' '}
+            <code>apps/admin/resources/plans/plans.custom.tsx</code> is written once and never again, so anything you
+            add there survives <code>grit plugin update stripe</code>.
+          </p>
+
           <h2 className="mb-4 mt-12 text-2xl font-semibold tracking-tight">What each renewal charged</h2>
           <p className="mb-4 leading-relaxed text-muted-foreground">
             A subscription row says what somebody is entitled to. It says nothing about the money: what they paid, when,

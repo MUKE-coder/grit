@@ -1,0 +1,316 @@
+"use client";
+
+import { useRef, useState } from "react";
+import type { CustomFieldProps } from "@/lib/resource";
+import { Plus, Trash2 } from "@/lib/icons";
+import { inputClasses } from "@/components/ui/input";
+
+/**
+ * The entitlements editor: what a tier actually allows.
+ *
+ * Entitlements is stored as a JSON object, and the built-in "json" field would
+ * render it as a textarea. That is a worse screen than it looks: the column is
+ * the one that decides what a paying customer can do, the shape is small and
+ * entirely knowable, and the one mistake it invites is the one that cannot be
+ * seen. `"type": "limits"` is valid JSON, stores without complaint, and grants
+ * nothing, because the gate reads a type it does not recognise. So the type is
+ * two buttons here rather than a string somebody types.
+ *
+ * On the wire this is still the same object the gate reads:
+ *
+ *   { "sso": { "type": "on" },
+ *     "projects": { "type": "limit", "limit": 20 },
+ *     "api_calls": { "type": "limit" } }
+ *
+ * An absent "limit" on a limit entitlement is unlimited, which is why the
+ * checkbox is not just a very large number: the pricing page and the API can
+ * both say "unlimited", and an absent key cannot say anything at all.
+ */
+
+type Kind = "on" | "limit";
+
+interface Entitlement {
+  type: Kind;
+  limit?: number | null;
+}
+
+/**
+ * One line in the editor.
+ *
+ * Rows are held as an array with ids of their own, not as the object itself.
+ * An object cannot hold a row whose key is still being typed, and cannot hold
+ * two rows with the same key, so editing one directly makes a row vanish
+ * mid-keystroke and makes renaming a key impossible without deleting it first.
+ * The object is derived from the rows on every change.
+ */
+interface Row {
+  id: number;
+  key: string;
+  type: Kind;
+  limit: string;
+  unlimited: boolean;
+}
+
+// KEY is what a route gates on: billingGate.Require("sso"). Lowercase with
+// underscores, matching the keys the seeder writes and the gate's own errors.
+const KEY = /^[a-z][a-z0-9_]*$/;
+
+function toRows(value: unknown, nextId: () => number): Row[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  return Object.entries(value as Record<string, unknown>).map(([key, raw]) => {
+    const entry = (raw ?? {}) as Partial<Entitlement>;
+    const type: Kind = entry.type === "on" ? "on" : "limit";
+    const hasLimit = typeof entry.limit === "number";
+    return {
+      id: nextId(),
+      key,
+      type,
+      limit: hasLimit ? String(entry.limit) : "",
+      // Unlimited is an absent limit on a limit entitlement. An "on"
+      // entitlement has no limit at all, so the checkbox does not apply and is
+      // not read back for it.
+      unlimited: type === "limit" && !hasLimit,
+    };
+  });
+}
+
+function toValue(rows: Row[]): Record<string, Entitlement> {
+  const out: Record<string, Entitlement> = {};
+  for (const row of rows) {
+    const key = row.key.trim();
+    // A row being typed is not yet an entitlement. Left out rather than stored
+    // under "", which would be a key no route can gate on.
+    if (!key) continue;
+    if (row.type === "on") {
+      out[key] = { type: "on" };
+      continue;
+    }
+    if (row.unlimited) {
+      out[key] = { type: "limit" };
+      continue;
+    }
+    // A blank ceiling is NOT unlimited, and neither is one that is not a
+    // number. Unlimited is the checkbox, which is a deliberate act; a box
+    // nobody has filled in is read as the most restrictive thing it could mean
+    // rather than the most permissive, and the row says so in red until it is
+    // filled. The first version of this read blank as unlimited, so typing a
+    // key and pressing Update, without touching the ceiling, quietly granted
+    // the tier everything. Found by doing exactly that.
+    const n = Number(row.limit.trim());
+    out[key] = {
+      type: "limit",
+      limit: Number.isInteger(n) && n >= 0 ? n : 0,
+    };
+  }
+  return out;
+}
+
+/**
+ * What is wrong with a row, if anything.
+ *
+ * The same rules as models.Entitlement.Valid on the server, said earlier. The
+ * server still checks: this is so an operator sees it before they press save,
+ * not instead of the check that matters.
+ */
+function problemWith(row: Row, rows: Row[]): string | null {
+  const key = row.key.trim();
+  if (!key) return null; // Still being typed; not an error yet, just not saved.
+  if (!KEY.test(key)) {
+    return "Lowercase letters, numbers and underscores, starting with a letter";
+  }
+  if (rows.some((other) => other.id !== row.id && other.key.trim() === key)) {
+    return "Another row already gates on this key";
+  }
+  if (row.type === "limit" && !row.unlimited) {
+    if (row.limit.trim() === "") {
+      return "Give a ceiling, or tick Unlimited. An empty box is stored as zero";
+    }
+    const n = Number(row.limit);
+    if (!Number.isInteger(n)) return "A whole number";
+    if (n < 0) return "A ceiling cannot be negative. Zero allows none at all";
+  }
+  return null;
+}
+
+export function EntitlementsEditor({ field, value, onChange, error }: CustomFieldProps) {
+  const counter = useRef(0);
+  const nextId = () => {
+    counter.current += 1;
+    return counter.current;
+  };
+  const [rows, setRows] = useState<Row[]>(() => toRows(value, nextId));
+
+  const commit = (next: Row[]) => {
+    setRows(next);
+    onChange(toValue(next));
+  };
+
+  // A new row is a switch. Most entitlements are one, and it is the kind with
+  // nothing left to fill in but the key, so a row you have just added is not
+  // already wrong.
+  const add = () =>
+    commit([...rows, { id: nextId(), key: "", type: "on", limit: "", unlimited: false }]);
+  const remove = (id: number) => commit(rows.filter((row) => row.id !== id));
+  const patch = (id: number, change: Partial<Row>) =>
+    commit(
+      rows.map((row) => {
+        if (row.id !== id) return row;
+        const next = { ...row, ...change };
+        // Asking for a ceiling, or taking Unlimited off, fills the box with an
+        // explicit zero rather than leaving it blank, so the two readings of a
+        // blank box never arise from a control somebody pressed.
+        //
+        // Only on those two changes, not on every keystroke: re-seeding while
+        // somebody is typing means the box can never be cleared, and clearing
+        // it is how you replace 10 with 25. A box cleared by hand stays empty,
+        // says so in red, and is stored as zero rather than as unlimited.
+        const chose = change.type !== undefined || change.unlimited !== undefined;
+        if (chose && next.type === "limit" && !next.unlimited && next.limit.trim() === "") {
+          next.limit = "0";
+        }
+        return next;
+      }),
+    );
+
+  // The server's own message, when it has one, outranks anything found here.
+  const message = error;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="block text-sm font-medium text-foreground">
+          {field.label}
+          {field.required && <span className="text-danger ml-1">*</span>}
+        </span>
+        <button
+          type="button"
+          onClick={add}
+          className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-accent-text transition-colors hover:bg-bg-hover"
+        >
+          <Plus className="h-3.5 w-3.5" /> Add entitlement
+        </button>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
+          <p className="text-sm text-text-secondary">This tier allows nothing yet.</p>
+          <p className="mt-1 text-xs text-text-muted">
+            Add the keys your routes gate on. A tier with no entitlements is
+            refused by every gate, which is correct for a tier you have not
+            finished describing.
+          </p>
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {rows.map((row) => {
+            const problem = problemWith(row, rows);
+            return (
+              <li
+                key={row.id}
+                className="rounded-xl border border-border bg-bg-tertiary/30 p-3"
+              >
+                <div className="flex flex-wrap items-start gap-2">
+                  <div className="min-w-[10rem] flex-1">
+                    <label className="sr-only" htmlFor={`ent-key-${row.id}`}>
+                      Entitlement key
+                    </label>
+                    <input
+                      id={`ent-key-${row.id}`}
+                      value={row.key}
+                      spellCheck={false}
+                      placeholder="projects"
+                      onChange={(e) => patch(row.id, { key: e.target.value })}
+                      aria-invalid={!!problem || undefined}
+                      className={inputClasses({
+                        invalid: !!problem,
+                        className: "font-mono text-xs",
+                      })}
+                    />
+                  </div>
+
+                  <div
+                    className="inline-flex overflow-hidden rounded-lg border border-border"
+                    role="group"
+                    aria-label={`What ${row.key.trim() || "this key"} grants`}
+                  >
+                    {(
+                      [
+                        ["on", "Included"],
+                        ["limit", "Limited"],
+                      ] as [Kind, string][]
+                    ).map(([kind, label]) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        aria-pressed={row.type === kind}
+                        onClick={() => patch(row.id, { type: kind })}
+                        className={
+                          row.type === kind
+                            ? "bg-accent px-3 py-2 text-xs font-medium text-accent-fg"
+                            : "px-3 py-2 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover"
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {row.type === "limit" && (
+                    <div className="flex items-center gap-2">
+                      <label className="sr-only" htmlFor={`ent-limit-${row.id}`}>
+                        Ceiling
+                      </label>
+                      <input
+                        id={`ent-limit-${row.id}`}
+                        value={row.unlimited ? "" : row.limit}
+                        inputMode="numeric"
+                        placeholder="0"
+                        disabled={row.unlimited}
+                        onChange={(e) => patch(row.id, { limit: e.target.value })}
+                        aria-invalid={!!problem || undefined}
+                        className={inputClasses({
+                          invalid: !!problem,
+                          // fullWidth rather than a w-* in className: input.tsx
+                          // says why, and it is right. Both land in one class
+                          // attribute and which wins is decided by their order
+                          // in the generated stylesheet.
+                          fullWidth: false,
+                          className: "text-xs disabled:opacity-40",
+                        })}
+                      />
+                      <label className="flex items-center gap-1.5 text-xs text-text-secondary">
+                        <input
+                          type="checkbox"
+                          checked={row.unlimited}
+                          onChange={(e) => patch(row.id, { unlimited: e.target.checked })}
+                          className="h-3.5 w-3.5 rounded border-border accent-accent"
+                        />
+                        Unlimited
+                      </label>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => remove(row.id)}
+                    aria-label={`Remove ${row.key.trim() || "this entitlement"}`}
+                    className="ml-auto rounded-lg p-2 text-text-muted transition-colors hover:bg-bg-hover hover:text-danger-text"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {problem && <p className="mt-2 text-xs text-danger-text">{problem}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {field.description && !message && (
+        <p className="text-xs text-text-muted">{field.description}</p>
+      )}
+      {message && <p className="text-xs text-danger-text">{message}</p>}
+    </div>
+  );
+}

@@ -3,6 +3,7 @@ package plugin
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -141,14 +142,40 @@ func TestTheFrontendHookIsMarkedAsDisplayOnly(t *testing.T) {
 	}
 }
 
+// The plugin version has to be past the release the gate shipped in.
+//
+// Compared rather than pinned to a string. A test asserting the exact current
+// version fails on the next feature that moves it, which teaches whoever is
+// shipping that one to edit the number in the test, and a guard people edit
+// to make a release go through is not a guard.
 func TestTheStripePluginVersionMovedForTheGate(t *testing.T) {
 	p := stripePlugin()
-	if p.Version == "1.4.0" {
-		t.Fatal("the plugin still says 1.4.0, so grit plugin update will not offer the entitlement files")
+	const gate = "1.5.0" // entitlements
+	if semverLess(p.Version, gate) {
+		t.Errorf("version %q is below %s, so grit plugin update will not offer the entitlement files", p.Version, gate)
 	}
-	if p.Version != "1.5.0" {
-		t.Errorf("version %q, want 1.5.0", p.Version)
+}
+
+// semverLess compares two plain MAJOR.MINOR.PATCH strings.
+func semverLess(a, b string) bool {
+	part := func(v string) [3]int {
+		var out [3]int
+		for i, piece := range strings.SplitN(v, ".", 3) {
+			n, err := strconv.Atoi(piece)
+			if err != nil {
+				return [3]int{}
+			}
+			out[i] = n
+		}
+		return out
 	}
+	x, y := part(a), part(b)
+	for i := range x {
+		if x[i] != y[i] {
+			return x[i] < y[i]
+		}
+	}
+	return false
 }
 
 // entitlementFiles is what the plugin writes into a project with a Next.js web

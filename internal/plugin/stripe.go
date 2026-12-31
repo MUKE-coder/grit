@@ -36,7 +36,7 @@ var stripeTemplates embed.FS
 func stripePlugin() Plugin {
 	return Plugin{
 		Name:    "stripe",
-		Version: "1.5.0",
+		Version: "1.6.0",
 		Summary: "Stripe payments and subscriptions: server-priced checkout, hosted billing, refunds, and plan entitlements a route can enforce. A publishable key and a secret key are enough; webhooks are optional",
 		Description: `Takes money through Stripe without trusting the browser with the price.
 
@@ -93,6 +93,7 @@ nothing changes, because org_id is simply never set.`,
 			"Subscriptions: make a recurring price in the Stripe dashboard, put its id on the tier (NEXT_PUBLIC_STRIPE_PRICE_ID seeds the Pro one), then POST /subscriptions/checkout {\"plan\": \"pro\"} and send the customer to the url it answers. The slug, not the price: the server reads the price and the trial length off the plan row, so neither is the browser's to choose",
 			"A free trial is a column on the plan, plans.trial_days, and one per account ever: cancelling and coming back does not start another. Set it to 0 to sell with no trial",
 			"What a tier ALLOWS is plans.entitlements, beside the Features prose it has always had: models.On(\"sso\") for a switch and models.Limit(20) for a ceiling. Gate a route with billingGate.Require(\"sso\") or billingGate.RequireRoom(\"projects\"), and tell the gate how to count anything with a ceiling: billingGate.Count(\"projects\", billing.Rows(&models.Project{}))",
+			"Change a tier without a deploy on the admin's Plans screen, under Resources. Price, trial, card copy, which tier is recommended, and the entitlements, which get a real editor rather than a JSON box: the type is two buttons, because \"limit\" typed as \"limits\" is valid JSON that saves fine and grants nothing. Retiring a tier is the Active toggle; deleting one is refused while anybody is subscribed to it",
 			"RequireRoom is the friendly refusal and never the guarantee: two requests pass it in the same instant. The service that writes the row calls billing.CheckRoom inside its transaction, and handlers.WriteNoRoom turns that refusal into the same 402 the middleware gives",
 			"In React: const { allowed, remaining, plan } = useEntitlement(\"projects\"). Display only, so grey out a button with it and never trust it: the API decides, every time",
 			"Grant what a subscription buys in routes.go: subscriptionService.OnActive = func(ctx context.Context, tx *gorm.DB, s models.Subscription) error { ... }, and OnEnded to take it away",
@@ -130,8 +131,8 @@ nothing changes, because org_id is simply never set.`,
 					"The recurring price behind the Pro tier, price_... Make one",
 					"at dashboard.stripe.com/test/products, put it here, and run",
 					"grit seed: Pro becomes buyable. The other tiers take their",
-					"price ids in internal/database/plans_seeder.go, or in the",
-					"plans table directly: there is no admin screen for them yet.",
+					"price ids on the admin's Plans screen, which is also where",
+					"the trial, the card copy and the entitlements are edited.",
 					"Leave this empty and every paid tier says it is not",
 					"configured rather than offering a button that fails at",
 					"Stripe.",
@@ -246,6 +247,12 @@ func stripeFiles(ctx Context) map[string]string {
 			files["apps/web/components/dashboard/PlanStat.tsx"] = stripeTemplate(ctx, "web_plan_stat.tsx.tmpl")
 		}
 	}
+	// The operator's half: a Plans screen in the admin, so changing a tier is
+	// not a deploy. See stripe_admin_plans.go, and grit#343 for why it is here
+	// rather than in GORM Studio.
+	for path, body := range stripeAdminPlanFiles(ctx) {
+		files[path] = body
+	}
 	return files
 }
 
@@ -344,7 +351,17 @@ func stripeInjections(ctx Context) []Injection {
 			File:   apiPath(ctx, "internal/routes/routes.go"),
 			Marker: "// grit:routes:admin",
 			Code: "\t\tadmin.GET(\"/admin/payments\", paymentHandler.List)\n" +
-				"\t\tadmin.POST(\"/admin/payments/:id/refund\", paymentHandler.Refund)",
+				"\t\tadmin.POST(\"/admin/payments/:id/refund\", paymentHandler.Refund)\n" +
+				"\t\t// The price list, writable. models.Plan says the pricing page, the\n" +
+				"\t\t// sign-up flow and the admin all read one list and that changing\n" +
+				"\t\t// what you sell needs no deploy; until grit#343 the admin was the\n" +
+				"\t\t// part that was not true. AdminList includes retired tiers, which\n" +
+				"\t\t// the public GET /plans deliberately does not.\n" +
+				"\t\tadmin.GET(\"/admin/plans\", planHandler.AdminList)\n" +
+				"\t\tadmin.GET(\"/admin/plans/:id\", planHandler.AdminGet)\n" +
+				"\t\tadmin.POST(\"/admin/plans\", planHandler.AdminCreate)\n" +
+				"\t\tadmin.PUT(\"/admin/plans/:id\", planHandler.AdminUpdate)\n" +
+				"\t\tadmin.DELETE(\"/admin/plans/:id\", planHandler.AdminDelete)",
 		},
 	}
 	injections = append(injections, Injection{
@@ -354,6 +371,9 @@ func stripeInjections(ctx Context) []Injection {
 			"\t\treturn fmt.Errorf(\"seeding plans: %w\", err)\n" +
 			"\t}",
 	})
+	// Mount the Plans screen in the admin's resource registry. Nil on a
+	// project with no admin panel, which is an api or a mobile one.
+	injections = append(injections, stripeAdminPlanInjections(ctx)...)
 
 	if hasNextWeb(ctx) {
 		// Stripe.js is a script, its form is frames, and it calls its API

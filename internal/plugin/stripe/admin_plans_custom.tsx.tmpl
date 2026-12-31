@@ -1,0 +1,27 @@
+import type { ResourceCustomisation } from "@/lib/resource";
+import { EntitlementsEditor } from "./entitlements-editor";
+
+/**
+ * Customisations for the Plan resource.
+ *
+ * This file is yours. The plugin writes it once and never again, so anything
+ * you add here survives grit plugin update.
+ *
+ * What it does out of the box is give the entitlements column a real editor
+ * instead of a JSON textarea. The column decides what a paying customer can do
+ * and its one likely mistake is invisible: `"type": "limits"` is valid JSON,
+ * saves without complaint, and grants nothing, because the gate reads a type it
+ * does not recognise. The editor makes the type two buttons.
+ *
+ * The field stays type "json" in plans.ts. component wins over the type's own
+ * input, which means the form's validation, the table's rendering and bulk edit
+ * all carry on knowing what the value really is, and deleting the line below
+ * falls back to the JSON textarea rather than to nothing.
+ */
+const custom: ResourceCustomisation = {
+  fields: {
+    entitlements: { component: EntitlementsEditor },
+  },
+};
+
+export default custom;

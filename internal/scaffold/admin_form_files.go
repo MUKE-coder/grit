@@ -264,6 +264,25 @@ export function FieldRenderer({
       ? () => Promise.resolve(field.generate!(getValues ? getValues() : {})).then(apply)
       : undefined;
 
+  // A component supplied by resources/<name>.custom.tsx wins over the input the
+  // type would give. Before the switch rather than in its default branch, so
+  // the type stays the column's real one: the form still knows it is JSON for
+  // validation and for bulk edit, the table carries on rendering it, and taking
+  // the component away falls back to the built-in input rather than to nothing.
+  if (field.component) {
+    const Field = field.component;
+    return (
+      <Controller
+        name={field.key}
+        control={control}
+        rules={formatRules(field)}
+        render={({ field: formField }) => (
+          <Field field={field} value={formField.value} onChange={formField.onChange} error={error} />
+        )}
+      />
+    );
+  }
+
   switch (field.type) {
     case "text":
       return (

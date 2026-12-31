@@ -788,6 +788,15 @@ function BadgeCell({
     );
   }
 
+  // An entry with an empty label means no chip for this value, not a chip with
+  // nothing in it. A sparse flag is the common case: one plan of three is
+  // recommended, and painting the other two with a blank grey pill reads as a
+  // value that failed to load. Rendered as the same muted dash every other
+  // empty cell in this table uses, so a column of them looks deliberate.
+  if (badge.label === "") {
+    return <span className="text-text-muted">—</span>;
+  }
+
   const colorMap: Record<string, string> = {
     accent: "bg-accent/10 text-accent-text",
     success: "bg-success/10 text-success-text",

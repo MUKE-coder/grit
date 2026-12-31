@@ -91,6 +91,98 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.643.0 */}
+            <div className="mb-12" id="v3.643.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.643.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 31, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A tier you can change without a deploy</h3>
+
+                <p>
+                  <code>models.Plan</code>&apos;s own doc comment said the
+                  pricing page, the sign-up flow and the admin all read one
+                  list, and that changing what you sell does not need a deploy.
+                  Two of those three were true. There was no admin screen and no
+                  write route, so the only ways to change a tier were to edit
+                  the seeder and redeploy, or to open the database. The stripe
+                  plugin now installs a <strong>Plans</strong> screen: price,
+                  trial, the card copy, the order, and the entitlements that
+                  decide what each tier allows.
+                </p>
+
+                <p>
+                  Entitlements get a designed editor rather than a JSON box,
+                  because the one likely mistake there is invisible.{' '}
+                  <code>&quot;type&quot;: &quot;limits&quot;</code> is valid
+                  JSON, saves without complaint and grants nothing, since the
+                  gate reads a type it does not recognise. The editor makes the
+                  type two buttons. Deleting a tier anybody is still subscribed
+                  to is refused, because a subscription whose plan has gone
+                  falls back to the free tier, so a delete is a silent downgrade
+                  for somebody who is paying; the refusal names retiring
+                  instead, which is what an operator almost always meant.
+                </p>
+
+                <p>
+                  <strong>Five faults, and all five came from looking at the
+                  screen rather than from the suite.</strong> Nine unit tests
+                  and a type-check passed over a table whose PRICE column read{' '}
+                  <code>$NaN</code>. The admin&apos;s money cell and money input
+                  both take an <code>{'{'}amount, currency{'}'}</code> object,
+                  because the currency decides the exponent, and{' '}
+                  <code>price_cents</code> is a bare integer: pointing a money
+                  control at one errors nowhere. <code>models.Plan</code>{' '}
+                  projects the two columns into one money field now, so the box
+                  takes 29.00 rather than 2900, which is how a tier gets sold
+                  for 29 cents.
+                </p>
+
+                <p>
+                  The RECOMMENDED column painted a blank grey pill on every tier
+                  that is not recommended, and leaving the value out of the
+                  badge map was worse: an unconfigured value falls through to a
+                  chip with the raw value in it, so two tiers were labelled{' '}
+                  <code>false</code>. An empty label is how a value asks for no
+                  chip now, and the admin&apos;s cell renderer answers with the
+                  same muted dash as any other empty cell.
+                </p>
+
+                <p>
+                  Registering a resource in the admin also puts a tile on the
+                  dashboard, and the tile reads two switches the screen never
+                  touches. Both are whitelists, deliberately, so the dashboard
+                  answered 500 for plans on every load and drew{' '}
+                  <strong>Total Plans 0</strong> over a table of three. The
+                  install registers both.
+                </p>
+
+                <p>
+                  The worst of the five was in the editor built to prevent
+                  exactly it. Unlimited is an absent limit, and a blank ceiling
+                  box was read as absent, so typing a key and pressing Update
+                  without touching the ceiling quietly granted the tier
+                  unlimited of it. A blank is stored as zero now, the row says
+                  so, and unlimited is a box somebody ticks. Fail closed:
+                  silence is never a grant.
+                </p>
+
+                <p>
+                  Plus a sentence that was never true.{' '}
+                  <code>grit plugin update</code> listed the resource overlay
+                  under &quot;No longer part of the plugin&quot; on every single
+                  run, because a <code>.custom.tsx</code> is written once and
+                  then deliberately left out of every later render. A sentence
+                  that is never true is worse than no sentence: it teaches
+                  people to skip the list that carries the real ones.
+                </p>
+              </div>
+            </div>
+
             {/* v3.642.0 */}
             <div className="mb-12" id="v3.642.0">
               <div className="flex items-center gap-3 mb-4">

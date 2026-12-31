@@ -1,0 +1,189 @@
+import { defineResource } from "@/lib/resource";
+import custom from "./plans.custom";
+
+/**
+ * Plans: the tiers on the pricing page.
+ *
+ * models.Plan says a plan is a row rather than a constant so that the pricing
+ * page, the sign-up flow and the admin all read one list, and so that changing
+ * what you sell does not need a deploy. This screen is the third of those: until
+ * grit#343 the only ways to change a tier were to edit the seeder and redeploy,
+ * or to open the database.
+ *
+ * The entitlements column is why it matters more than tidiness. It decides what
+ * a tier actually allows, so raising a ceiling from 3 to 5 should not be a
+ * release, and a hand-written SQL update is exactly where "limit" gets typed as
+ * "limits" and silently grants nothing.
+ */
+export const plansResource = defineResource({
+  name: "Plan",
+  slug: "plans",
+  endpoint: "/api/admin/plans",
+  icon: "CreditCard",
+  label: { singular: "Plan", plural: "Plans" },
+  // A page rather than a sheet: entitlements is a list that grows, and a
+  // drawer makes an operator scroll a form inside a scrolling page.
+  formView: "page",
+
+  table: {
+    columns: [
+      { key: "name", label: "Name", sortable: true, searchable: true },
+      { key: "slug", label: "Slug" },
+      // models.Plan projects price_cents and currency into one money object,
+      // because that is what a money column reads: a bare integer of minor
+      // units renders $NaN. Not sortable, since price is not a column and
+      // ORDER BY price is not a query the list route will run.
+      { key: "price", label: "Price", format: "money" },
+      { key: "interval", label: "Billed" },
+      { key: "trial_days", label: "Trial" },
+      {
+        key: "highlighted",
+        label: "Recommended",
+        format: "badge",
+        // An empty label is how a value asks for no chip: the renderer
+        // answers with the same muted dash as any other empty cell. Leaving
+        // the key out is not the same thing, because an unconfigured value
+        // falls through to a grey pill with the raw value in it, which is how
+        // two tiers came to be labelled "false".
+        badge: {
+          true: { color: "accent", label: "Recommended" },
+          false: { color: "muted", label: "" },
+        },
+      },
+      {
+        key: "active",
+        label: "Status",
+        format: "badge",
+        badge: {
+          true: { color: "success", label: "On sale" },
+          false: { color: "muted", label: "Retired" },
+        },
+      },
+      { key: "sort_order", label: "Order", sortable: true },
+    ],
+    filters: [
+      {
+        key: "active",
+        label: "Status",
+        type: "select",
+        options: [
+          { label: "On sale", value: "true" },
+          { label: "Retired", value: "false" },
+        ],
+      },
+    ],
+    searchable: true,
+    searchPlaceholder: "Search plans by name...",
+    actions: ["create", "view", "edit", "delete"],
+    // No bulk edit. Every column here is per-tier by definition: writing one
+    // price or one entitlement set to several tiers is never what was meant.
+    bulkActions: [],
+    defaultSort: { key: "sort_order", direction: "asc" },
+    pageSize: 20,
+  },
+
+  form: {
+    layout: "single",
+    fields: [
+      {
+        key: "name",
+        label: "Name",
+        type: "text",
+        required: true,
+        placeholder: "Pro",
+        description: "The heading on the pricing card.",
+      },
+      {
+        key: "slug",
+        label: "Slug",
+        type: "text",
+        required: true,
+        placeholder: "pro",
+        description:
+          "What /register?plan= carries. Keep it stable: a bookmarked or emailed link uses it.",
+      },
+      {
+        key: "tagline",
+        label: "Tagline",
+        type: "text",
+        placeholder: "For teams shipping every week",
+        description: "The one line under the name.",
+      },
+      {
+        // One control for both columns. The money input takes the figure a
+        // person reads, 29.00, and sends minor units with the currency's own
+        // exponent applied, which is the whole reason it is not a number box:
+        // 29 typed into a field called "price in cents" sells Pro for 29
+        // cents, and 50000 UGX has no minor unit to divide by at all.
+        key: "price",
+        label: "Price",
+        type: "money",
+        description:
+          "Zero is a free tier. Changing this changes what this app shows and charges nothing differently: the amount taken comes from the Stripe price id below.",
+      },
+      {
+        key: "interval",
+        label: "Billed",
+        type: "select",
+        options: [
+          { label: "Monthly", value: "month" },
+          { label: "Yearly", value: "year" },
+        ],
+        description: "Ignored on a free tier.",
+      },
+      {
+        key: "trial_days",
+        label: "Trial days",
+        type: "number",
+        description:
+          "Zero is no trial. Claimed once per account ever: cancelling and coming back does not start another.",
+      },
+      {
+        key: "features",
+        label: "Features",
+        type: "json",
+        rows: 5,
+        description:
+          "The list under the price, as a JSON array of strings. Prose for a reader: nothing reads it back, so a line here grants nothing on its own.",
+      },
+      {
+        key: "entitlements",
+        label: "Entitlements",
+        // Still "json", which is what the column is. The editor is supplied in
+        // plans.custom.tsx, so validation, bulk edit and the table keep
+        // knowing what the value really is.
+        type: "json",
+        description:
+          'What this tier allows. Gate a route with billingGate.Require("sso") for a switch, or billingGate.RequireRoom("projects") for a ceiling. Anything with a ceiling also needs a counter registered: billingGate.Count("projects", billing.Rows(&models.Project{})).',
+      },
+      {
+        key: "stripe_price_id",
+        label: "Stripe price id",
+        type: "text",
+        placeholder: "price_...",
+        description:
+          "The price this tier checks out against. Empty on a free tier. Empty on a paid one means the tier exists here and not in Stripe, and the pricing page says so rather than offering a button that cannot work.",
+      },
+      {
+        key: "highlighted",
+        label: "Recommended",
+        type: "toggle",
+        description:
+          "The one tier the page recommends. Turning it on here turns it off everywhere else.",
+      },
+      {
+        key: "sort_order",
+        label: "Order",
+        type: "number",
+        description: "Left to right on the pricing page, cheapest first.",
+      },
+      {
+        key: "active",
+        label: "On sale",
+        type: "toggle",
+        description:
+          "Off retires the tier: it leaves the pricing page and everybody already on it keeps what they have.",
+      },
+    ],
+  },
+}, custom);

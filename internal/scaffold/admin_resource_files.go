@@ -260,6 +260,22 @@ export interface TableDefinition {
 
 // ─── Form Field Definitions ─────────────────────────────────────────
 
+/**
+ * What FieldDefinition.component is handed.
+ *
+ * The same four things every built-in input gets, and nothing else: the
+ * descriptor so a label and a hint can be drawn consistently, the current
+ * value, a setter, and the error the resolver produced. No form instance, so a
+ * custom field cannot reach into react-hook-form and invalidate its siblings.
+ */
+export interface CustomFieldProps {
+  field: FieldDefinition;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  error?: string;
+}
+
+
 export type FieldType = "text" | "textarea" | "number" | "money" | "select" | "date" | "datetime" | "toggle" | "checkbox" | "checkbox-group" | "radio" | "richtext" | "image" | "images" | "video" | "videos" | "file" | "files" | "relationship-select" | "multi-relationship-select" | "line-items" | "email" | "url" | "domain" | "tel" | "country" | "color" | "percent" | "rating" | "time" | "json";
 
 export interface FieldDefinition {
@@ -267,6 +283,33 @@ export interface FieldDefinition {
   label: string;
   type: FieldType;
   required?: boolean;
+  /**
+   * Render this field with a component of your own, instead of the input the
+   * type would give.
+   *
+   * FieldType is a closed union, deliberately: a typo in a type should not
+   * compile. That leaves nowhere to put a column whose shape the framework
+   * cannot know. A JSON column is the honest example, because "json" renders a
+   * textarea that validates the syntax and understands nothing about the
+   * meaning, and some JSON columns hold a small structured thing that deserves
+   * a real editor.
+   *
+   * It takes a component rather than a name in a registry because this is set
+   * from resources/<name>.custom.tsx, which already exists to hold functions
+   * and is written once and never rewritten. A registry would need a key, a
+   * lookup, a marker to register at, and a failure mode for when the key is
+   * missing. This has none of those: a component that does not exist is a
+   * compile error.
+   *
+   *   // plans.custom.tsx
+   *   fields: { entitlements: { component: EntitlementsEditor } }
+   *
+   * Checked before the type switch, so type stays whatever the column really
+   * is: the form still knows it is JSON for validation and for bulk edit, and
+   * taking the component away falls back to the built-in input rather than to
+   * nothing.
+   */
+  component?: ComponentType<CustomFieldProps>;
   /**
    * The column carries a unique constraint. Set by the generator from the
    * :unique field modifier. Bulk edit reads it to leave the field out: writing

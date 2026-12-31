@@ -211,9 +211,23 @@ func UpdateWith(ctx Context, p Plugin, opts UpdateOptions) (*UpdateResult, error
 	}
 
 	for _, rel := range installed.Files {
-		if _, still := rendered[rel]; !still {
-			res.Orphaned = append(res.Orphaned, rel)
+		if _, still := rendered[rel]; still {
+			continue
 		}
+		// A .custom.tsx is the project's own overlay. Every resource has one:
+		// the generator and the plugins write it once and then deliberately
+		// leave it out of every later render, which is what keeps somebody's
+		// own renderers through an update.
+		//
+		// So it is never a file the plugin dropped, and listing it here printed
+		// "No longer part of the plugin" on every update of a plugin that ships
+		// a resource, forever, about a file that is still very much part of it.
+		// A sentence that is never true is worse than no sentence: it teaches
+		// people to skip the list that does carry the real ones.
+		if strings.HasSuffix(rel, ".custom.tsx") {
+			continue
+		}
+		res.Orphaned = append(res.Orphaned, rel)
 	}
 
 	// Injections. injectBefore is idempotent against the lines above its own
