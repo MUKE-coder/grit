@@ -344,7 +344,7 @@ import (
 
 func passkeyDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared&_foreign_keys=on"), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared&_pragma=foreign_keys(on)"), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

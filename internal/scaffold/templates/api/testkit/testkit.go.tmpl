@@ -147,19 +147,34 @@ func sqliteHandles(tb testing.TB, n int) []*gorm.DB {
 	tb.Helper()
 
 	// A file, because every connection to ":memory:" is its own empty
-	// database. _busy_timeout so a writer waits for the one ahead of it:
-	// without it SQLite answers "database is locked" and the test reads as a
-	// failure of whatever it was actually testing.
+	// database.
 	//
-	// WAL and synchronous=NORMAL because this is a throwaway database in a
-	// temporary directory, and a file database at the default settings fsyncs
-	// every statement: migrating the schema took 22 seconds a test. It does
-	// not soften what the test can catch. Two writers still serialize, and a
-	// transaction that reads before it writes is still refused the upgrade
-	// immediately, which is measured: the grit#324 shape fails three of eight
-	// callers under WAL too.
+	// The _pragma=name(value) spelling, which is the only one glebarez/sqlite
+	// reads. The mattn/go-sqlite3 names this DSN used until grit#342
+	// (_busy_timeout, _journal_mode, _synchronous, _foreign_keys) are accepted
+	// as unknown query parameters and silently dropped, so the handles ran at
+	// the driver's default busy_timeout of 5000, on the rollback journal, with
+	// synchronous untouched. Measured, not inferred.
+	//
+	// busy_timeout so a writer waits for the one ahead of it rather than being
+	// told "database is locked", which reads as a failure of whatever the test
+	// was actually about. journal_mode(WAL) because internal/database sets it
+	// on every SQLite file a project opens, and a concurrency test on the
+	// rollback journal is testing a configuration no Grit project runs.
+	// synchronous(NORMAL) because this is a throwaway database in a temporary
+	// directory and the default fsyncs every statement.
+	//
+	// Deliberately NOT _txlock=immediate, and there is a test that fails if
+	// anybody adds it. It takes the write lock at BEGIN, which serializes every
+	// transaction and makes an unguarded read-modify-write correct by accident:
+	// against the grit#324 shape, 12 of 12 goroutines succeed with a correct
+	// counter, so the bug this helper exists to catch becomes invisible. Left
+	// deferred, the two shapes still separate, which is the whole job: the
+	// write-first code the sequence package ships passes 12 of 12, and
+	// read-then-write is caught.
 	dsn := filepath.ToSlash(filepath.Join(tb.TempDir(), "concurrent.db")) +
-		"?_busy_timeout=10000&_foreign_keys=on&_journal_mode=WAL&_synchronous=NORMAL"
+		"?_pragma=busy_timeout(10000)&_pragma=foreign_keys(on)" +
+		"&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 
 	handles := make([]*gorm.DB, 0, n)
 	for i := 0; i < n; i++ {

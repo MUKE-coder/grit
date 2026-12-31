@@ -91,6 +91,70 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.642.0 */}
+            <div className="mb-12" id="v3.642.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.642.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 31, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>Four pragmas asked for and none of them set</h3>
+
+                <p>
+                  <code>testkit.Handles</code> is the helper a concurrency test
+                  uses to get real contending connections. Its SQLite DSN asked
+                  for four pragmas in the{' '}
+                  <code>mattn/go-sqlite3</code> spelling, and a Grit project
+                  uses <code>glebarez/sqlite</code>, which reads only{' '}
+                  <code>_pragma=name(value)</code> and drops anything else as an
+                  unknown query parameter without a word. Measured on a generated
+                  project: the handles ran at the driver&apos;s default{' '}
+                  <code>busy_timeout</code> of 5000, on the rollback journal,
+                  with <code>synchronous</code> untouched and{' '}
+                  <strong>foreign keys off</strong>, while the function&apos;s
+                  own comment described all four as set. Nothing failed. Every
+                  handle opened and every test passed, against a configuration
+                  no Grit project runs: <code>internal/database</code> sets{' '}
+                  <code>journal_mode(WAL)</code> on every SQLite file a project
+                  opens, correctly, in the other form.
+                </p>
+
+                <p>
+                  The interesting part is what the fix is not. The issue
+                  recommended the <code>_pragma=</code> form plus{' '}
+                  <code>_txlock=immediate</code>, on the evidence that 12 of 12
+                  goroutines then succeed with no{' '}
+                  <code>database is locked</code>. Measuring it against the
+                  grit#324 shape showed that is the symptom, not the cure:{' '}
+                  <code>_txlock=immediate</code> takes the write lock at{' '}
+                  <code>BEGIN</code>, so every transaction serializes and an
+                  unguarded read-modify-write becomes{' '}
+                  <strong>correct by accident</strong>. All 12 succeed and the
+                  counter ends right, so the bug the helper exists to catch
+                  becomes invisible. Left deferred, the two shapes separate: the
+                  write-first code the sequence package ships passes 12 of 12,
+                  and read-then-write is caught. So the DSN is the{' '}
+                  <code>_pragma=</code> form, WAL, deferred, and there is a test
+                  that fails if anybody adds <code>_txlock</code>.
+                </p>
+
+                <p>
+                  The same four names were in the passkey and recovery service
+                  tests too, which is how the mistake got written twice. A sweep
+                  reads every emitted and template source, 1172 of them, and
+                  fails on any mattn parameter name: two guards on two files
+                  would have left the third. Verified by mutation on a real
+                  project rather than asserted, with the write-first create
+                  removed from <code>sequence.Next</code>: eight of eight callers
+                  fail under the new DSN, and the full generated suite is green
+                  across 63 packages with foreign keys now actually on.
+                </p>
+              </div>
+            </div>
+
             {/* v3.640.0 */}
             {/* v3.641.2 */}
             <div className="mb-12" id="v3.641.2">
