@@ -91,6 +91,70 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.643.2 */}
+            <div className="mb-12" id="v3.643.2">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.643.2
+                </span>
+                <span className="text-sm text-muted-foreground">December 31, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>The finding behind the finding</h3>
+
+                <p>
+                  Fixing gosec in v3.643.1 did not turn the Scan job green. It
+                  revealed a second failure underneath, in a step that had not
+                  run at all for nine nights, and the reason is worth more than
+                  the fix: a failing step ends a GitHub Actions job, so gosec&apos;s
+                  two findings meant govulncheck and Trivy never executed. One
+                  scanner&apos;s red had been costing the other two a release each.
+                </p>
+
+                <p>
+                  Trivy was reporting a HIGH against{' '}
+                  <code>github.com/xuri/excelize/v2</code>:
+                  GHSA-fq3v-74gv-27gm, an unbounded <code>&lt;col max&gt;</code>{' '}
+                  attribute loaded with no ceiling and then expanded per column,
+                  so any column mutator hangs or exhausts memory. It is reached
+                  from the spreadsheet import, which is an upload endpoint.
+                </p>
+
+                <p>
+                  The pin was a pseudo-version, deliberately, because for months
+                  every excelize fix landed on master with no release behind it.
+                  The advisory was published four days after the commit it was
+                  pinned at, and <code>v2.11.1</code> was cut on 2 November as
+                  the first real tag above all six. The trap has now inverted:{' '}
+                  <code>v2.11.1-0.&lt;date&gt;</code> is a prerelease{' '}
+                  <em>of</em> v2.11.1 and so sorts below it, which means a pin
+                  &quot;forward&quot; to a commit is a pin backwards from here.
+                  The guard reads it that way round now, in both the API and the
+                  desktop go.mod, and <code>grit upgrade</code> raises an
+                  existing project.
+                </p>
+
+                <p>
+                  The part worth keeping: govulncheck never said a word about
+                  this. GHSA-fq3v-74gv-27gm is not in the Go vulnerability
+                  database, so a project checked only with govulncheck reads as
+                  clean. Trivy reads the GitHub advisory database, which has it.
+                  Two scanners, two databases, and the second one is the only
+                  reason it was found.
+                </p>
+
+                <p>
+                  So each scanner is gated on the scaffold rather than on the
+                  step before it. The job still fails if any of them fails; it
+                  just stops hiding the rest. Verified by querying GitHub&apos;s
+                  own advisory API for every one of the 154 modules a generated
+                  project pins, with the old pin as a control to prove the query
+                  reports something.
+                </p>
+              </div>
+            </div>
+
             {/* v3.643.1 */}
             <div className="mb-12" id="v3.643.1">
               <div className="flex items-center gap-3 mb-4">

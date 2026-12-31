@@ -13,6 +13,16 @@ export type RollupWeek = { label: string; count: number; entries: RollupEntry[] 
 
 export const changelogRollup: RollupWeek[] = [
   {
+    label: "December 28 to January 3, 2027",
+    count: 4,
+    entries: [
+      { version: "3.643.2", title: "The finding behind the finding" },
+      { version: "3.643.1", title: "The two findings the scanner had been reporting for nine days" },
+      { version: "3.643.0", title: "A tier you can change without a deploy" },
+      { version: "3.642.0", title: "Four pragmas asked for and none of them set" },
+    ],
+  },
+  {
     label: "December 14 to 20, 2026",
     count: 14,
     entries: [

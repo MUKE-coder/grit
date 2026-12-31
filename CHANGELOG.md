@@ -23,6 +23,21 @@ Also worth knowing:
 ---
 
 
+## v3.643.2 - December 31, 2026
+
+### The finding behind the finding
+
+Fixing gosec in v3.643.1 did not turn the Scan job green. It revealed a second failure underneath, in a step that had not run at all for nine nights, and the reason is worth more than the fix: a failing step ends a GitHub Actions job, so gosec's two findings meant govulncheck and Trivy never executed. One scanner's red had been costing the other two a release each.
+
+Trivy was reporting a HIGH against `github.com/xuri/excelize/v2`: GHSA-fq3v-74gv-27gm, an unbounded `<col max>` attribute loaded with no ceiling and then expanded per column, so any column mutator hangs or exhausts memory. It is reached from the spreadsheet import, which is an upload endpoint.
+
+The pin was a pseudo-version, deliberately, because for months every excelize fix landed on master with no release behind it. The advisory was published four days after the commit it was pinned at, and `v2.11.1` was cut on 2 November as the first real tag above all six. The trap has now inverted: `v2.11.1-0.<date>` is a prerelease *of* v2.11.1 and so sorts below it, which means a pin "forward" to a commit is a pin backwards from here. The guard reads it that way round now, in both the API and the desktop go.mod, and `grit upgrade` raises an existing project.
+
+The part worth keeping: govulncheck never said a word about this. GHSA-fq3v-74gv-27gm is not in the Go vulnerability database, so a project checked only with govulncheck reads as clean. Trivy reads the GitHub advisory database, which has it. Two scanners, two databases, and the second one is the only reason it was found.
+
+So each scanner is gated on the scaffold rather than on the step before it. The job still fails if any of them fails; it just stops hiding the rest. Verified by querying GitHub's own advisory API for every one of the 154 modules a generated project pins, with the old pin as a control to prove the query reports something.
+
+
 ## v3.643.1 - December 31, 2026
 
 ### The two findings the scanner had been reporting for nine days

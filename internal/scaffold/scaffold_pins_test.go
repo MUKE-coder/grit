@@ -92,10 +92,15 @@ func TestScaffoldPinsMatchTheUpgradeFloors(t *testing.T) {
 	}
 }
 
-// excelize specifically, because the four advisories it was behind are
-// reachable from the spreadsheet import in both the API and the desktop app,
-// and the fix is a commit rather than a tag, which is easy to "tidy up" into a
-// plain version that reintroduces them.
+// excelize specifically, because the six advisories it was behind are
+// reachable from the spreadsheet import in both the API and the desktop app.
+//
+// This was a pseudo-version for months, because every fix landed on master
+// with no release behind it. v2.11.1 is a real tag and sorts above all six, so
+// the trap has inverted: a pseudo-version is now the WRONG answer, because
+// v2.11.1-0.<date>-<commit> is a prerelease OF v2.11.1 and so sorts below it.
+// Anything that looks like a pin "forward" to a commit is a pin backwards from
+// here, which is how GHSA-fq3v-74gv-27gm would come back.
 func TestExcelizeIsPinnedPastItsAdvisories(t *testing.T) {
 	const mod = "github.com/xuri/excelize/v2"
 	for name, src := range map[string]string{
@@ -107,11 +112,13 @@ func TestExcelizeIsPinnedPastItsAdvisories(t *testing.T) {
 			t.Errorf("%s does not pin excelize at all", name)
 			continue
 		}
-		for _, bad := range []string{"v2.11.0", "v2.10", "v2.9", "v2.8", "v2.11.1-0.202609"} {
+		for _, bad := range []string{"v2.11.0", "v2.10", "v2.9", "v2.8", "v2.11.1-"} {
 			if strings.HasPrefix(version, bad) {
-				t.Errorf("%s pins excelize %s, which is affected by GO-2026-6684, "+
-					"6685, 6688 and 6689: panics and unbounded allocation on a "+
-					"crafted workbook, all reachable from the import.", name, version)
+				t.Errorf("%s pins excelize %s, which is below v2.11.1 and so is "+
+					"affected by GO-2026-6684, 6685, 6688, 6689, 6695 and "+
+					"GHSA-fq3v-74gv-27gm: panics, unbounded allocation and an "+
+					"unbounded <col max> attribute on a crafted workbook, all "+
+					"reachable from the import.", name, version)
 			}
 		}
 	}

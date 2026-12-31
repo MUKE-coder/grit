@@ -1,6 +1,8 @@
 package scaffold
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -67,5 +69,79 @@ func TestARestoreWillNotReadAnArchiveEntryWithoutABound(t *testing.T) {
 	// with a message, never as the limit itself.
 	if !strings.Contains(src, "f.UncompressedSize64 > claimed") {
 		t.Error("the restore no longer refuses an entry whose header already says it is too big")
+	}
+}
+
+// Every scanner in the Scan job runs, whatever the one before it reported.
+//
+// This is the reason the two findings above took nine days and the reason a
+// third, GHSA-fq3v-74gv-27gm, was invisible behind them. A failing step ends a
+// GitHub Actions job, so gosec's two findings meant govulncheck and Trivy did
+// not run at all from 2026-12-21 to 2026-12-31. Fixing gosec did not turn the
+// job green: it revealed a HIGH in a dependency that had been sitting there,
+// unreported, the whole time.
+//
+// Three scanners read three different databases. govulncheck reads
+// vuln.go.dev, which did not have GHSA-fq3v-74gv-27gm at all; Trivy reads the
+// GitHub advisory database, which did. Serialising them means one scanner's
+// red costs the other two a release each, one at a time.
+//
+// So each scanner is gated on the scaffold rather than on its predecessor. The
+// job still fails if any of them fails; it just stops hiding the rest.
+func TestEveryScannerInTheScanJobRuns(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "scan.yml"))
+	if err != nil {
+		t.Fatalf("reading the Scan workflow: %v", err)
+	}
+	src := strings.ReplaceAll(string(raw), "\r\n", "\n")
+
+	// The gate names the scaffold's own outcome, not `always()`, because a
+	// scaffold that failed leaves nothing to scan and three scanners would
+	// then report three confusing failures instead of one real one.
+	const gate = "if: ${{ !cancelled() && steps.scaffold.outcome == 'success' }}"
+	if !strings.Contains(src, "id: scaffold\n") {
+		t.Fatal("the Scaffold step has no id, so no scanner can be gated on it")
+	}
+
+	// Read the step names out of the job rather than hard-coding them, so a
+	// fourth scanner added below Trivy is covered without editing this test.
+	var scanners []string
+	for _, line := range strings.Split(src, "\n") {
+		name := strings.TrimSpace(line)
+		if !strings.HasPrefix(name, "- name: ") {
+			continue
+		}
+		name = strings.TrimPrefix(name, "- name: ")
+		switch {
+		case strings.HasPrefix(name, "gosec"),
+			strings.HasPrefix(name, "govulncheck"),
+			strings.HasPrefix(name, "Trivy"),
+			strings.HasPrefix(name, "Scout"),
+			strings.HasPrefix(name, "Semgrep"):
+			scanners = append(scanners, name)
+		}
+	}
+	if len(scanners) < 3 {
+		t.Fatalf("found %d scanner steps in the Scan workflow, expected at least "+
+			"gosec, govulncheck and Trivy: this test is reading the wrong file "+
+			"or the step names changed", len(scanners))
+	}
+
+	// The first one needs no gate: nothing ran before it that could hide it.
+	for _, name := range scanners[1:] {
+		at := strings.Index(src, "- name: "+name)
+		if at < 0 {
+			t.Fatalf("lost the %q step between reading it and looking it up", name)
+		}
+		// The step's own block, up to the next step.
+		block := src[at:]
+		if next := strings.Index(block[1:], "\n      - name: "); next >= 0 {
+			block = block[:next+1]
+		}
+		if !strings.Contains(block, gate) {
+			t.Errorf("the %q step is not gated on the scaffold, so a scanner above "+
+				"it failing stops it from running at all.\nAdd:\n        %s",
+				name, gate)
+		}
 	}
 }

@@ -47,6 +47,7 @@ jobs:
       # Resources, not just the base project: the generated handlers, services
       # and queries are most of what a user deploys.
       - name: Scaffold
+        id: scaffold
         run: |
           mkdir -p /tmp/scan && cd /tmp/scan
           grit new app --api
@@ -75,6 +76,12 @@ jobs:
       # accepted and the issue tracking the real fix. Listed ones are printed as
       # warnings on every run so they stay in view; anything new still fails.
       - name: govulncheck (generated API)
+        # Three scanners, three databases, and a failing step ends the job: for
+        # nine nights two gosec findings hid this step and the Trivy one
+        # entirely, so fixing gosec revealed a HIGH nobody had seen. Each
+        # scanner runs whatever the one before it said, as long as there is a
+        # generated app to scan. The job still fails if any of them does.
+        if: ${{ !cancelled() && steps.scaffold.outcome == 'success' }}
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           cd /tmp/scan/app/apps/api
@@ -93,6 +100,7 @@ jobs:
           echo "govulncheck: $(wc -l < /tmp/called.txt) called, all accepted in the allowlist"
 
       - name: Trivy (dependencies, secrets, Dockerfiles)
+        if: ${{ !cancelled() && steps.scaffold.outcome == 'success' }}
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs

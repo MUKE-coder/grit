@@ -34,17 +34,25 @@ var frameworkDeps = []FrameworkDep{
 		"a table in TablePolicy.Hidden is refused by the raw SQL editor too, and a crafted XLSX import returns an error instead of panicking the request"},
 	{"github.com/MUKE-coder/pulse", "v1.5.1",
 		"the N+1 table names the file and line that issued the query rather than hiding it in a CSV export, the flame graph defaults to real CPU time instead of goroutine stacks (where a parked connection counted on every tick and the hot code was a sliver), and a registered load-test run carries a CPU profile of its own window, which is what `grit generate perf` now records. Earlier, in v1.3.0: an idle process stopped carrying ~38MB of ring buffers reserved at startup, and per-route baselines tell a route that got slower from one that was always slow"},
-	// Five advisories against the XLSX reader, all reachable from the import
-	// endpoint, all fixed upstream and none of them in a tag yet: v2.11.0 is
-	// still the newest release. The pin is the commit carrying the last of the
-	// five (GO-2026-6695, 3 October); the other four landed earlier on the same
-	// history. Move to v2.11.1 when it is cut.
+	// Six advisories against the XLSX reader, all reachable from the import
+	// endpoint. For months there was no tag carrying them, so this floor was a
+	// pseudo-version; v2.11.1 was cut on 2 November and is the first release
+	// above all six.
+	//
+	// The sixth is the reason the pseudo-version was not enough.
+	// GHSA-fq3v-74gv-27gm (CVE-2026-107223) was published on 7 October, four
+	// days after the commit this was pinned at, and it is NOT in the Go
+	// vulnerability database, so govulncheck never said a word about it. Trivy
+	// reads the GitHub advisory database and reported it every night. Two
+	// scanners, two databases, and the second one is the only reason this was
+	// found: check both before calling a dependency clean.
 	//
 	// They arrive in ones and twos, so this is worth re-checking rather than
-	// assuming settled: the 30 September pin was correct for four of them and
-	// a fifth was published against it three days later.
-	{"github.com/xuri/excelize/v2", "v2.11.1-0.20261003002531-6258dcebc4e2",
-		"GO-2026-6684, 6685, 6688, 6689 and 6695: a crafted workbook panics the request or exhausts memory through unbounded CFB stream allocation, and every one of them is reachable from the spreadsheet import"},
+	// assuming settled: the 30 September pin was correct for four of them, a
+	// fifth was published against it three days later, and a sixth four days
+	// after that.
+	{"github.com/xuri/excelize/v2", "v2.11.1",
+		"GO-2026-6684, 6685, 6688, 6689, 6695 and GHSA-fq3v-74gv-27gm: a crafted workbook panics the request or exhausts memory through unbounded CFB stream allocation or an unbounded <col max> attribute, and every one of them is reachable from the spreadsheet import"},
 	{"golang.org/x/crypto", "v0.57.0", "govulncheck flags releases before v0.56.0"},
 	// The toolchain half of GO-2026-7051 and -7052 is go1.26.12, which
 	// repairGoToolchain raises. This is the other half: x/net vendors its own
