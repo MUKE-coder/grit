@@ -91,6 +91,84 @@ export default function ChangelogPage() {
               </p>
             </div>
 
+            {/* v3.644.0 */}
+            <div className="mb-12" id="v3.644.0">
+              <div className="flex items-center gap-3 mb-4">
+                <span className="inline-flex items-center rounded-lg bg-accent/15 px-3 py-1 text-sm font-semibold text-accent-text">
+                  v3.644.0
+                </span>
+                <span className="text-sm text-muted-foreground">December 31, 2026</span>
+              </div>
+
+              <div className="prose-grit">
+                <h3>A comment that was not true, and the dead panel behind it</h3>
+
+                <p>
+                  Every resource generated since the chart builder was split off
+                  had working stat tiles and an Insights panel that answered{' '}
+                  <code>CHART_FAILED</code>. <code>grit generate resource</code>{' '}
+                  injected a case into{' '}
+                  <code>services/resource_stats_dispatch.go</code> and never
+                  into <code>services/chart_dispatch.go</code>, so the sparkline
+                  worked and the chart did not (grit#348).
+                </p>
+
+                <p>
+                  The reason nobody looked is the part worth reading.{' '}
+                  <code>chart_dispatch.go</code> carries the same marker name,
+                  and its own doc comment said so: &quot;the chart service shares
+                  the v3.31.44 marker so one generator injection covers both&quot;.
+                  That sentence is false. <code>injectBefore</code> takes one
+                  path and writes one file, so a shared marker name buys nothing
+                  at all. A comment asserting a behaviour the code does not have
+                  is worse than no comment, because it answers the question
+                  before anybody asks it.
+                </p>
+
+                <p>
+                  So there are two injections now, each with its own existence
+                  check and its own warning, and the generator prints three
+                  dispatch lines where it used to print two. Removal already took
+                  both out, which is the asymmetry that was visible the whole
+                  time if anybody had compared the two outputs.
+                </p>
+
+                <p>
+                  The other half is the one that reaches projects that already
+                  exist, because a new injection only helps resources generated
+                  after it. <code>grit upgrade</code> now reads the cases in the
+                  resource-stats switch and writes the missing ones into the
+                  chart switch. That switch is the <em>record</em> of what was
+                  generated: there is no manifest entry or lockfile naming a
+                  project&apos;s resources, and that injection is the one that
+                  always worked, so every generated resource left a case there.
+                  It matches the case as a two-line pair rather than on{' '}
+                  <code>case &quot;x&quot;:</code> alone, because both files
+                  contain other switches, and it reads only the span between{' '}
+                  <code>ComputeChart</code> and the marker when deciding what is
+                  already registered, so a preset arm named{' '}
+                  <code>group_by</code> cannot answer for a resource.
+                </p>
+
+                <p>
+                  The guard that was missing: one test reads{' '}
+                  <code>inject.go</code> and <code>remove.go</code> together and
+                  fails when the two name different dispatch files. A test per
+                  side was green throughout, which is exactly why this lasted
+                  three releases.
+                </p>
+
+                <p>
+                  Measured on a real project before and after, which is the only
+                  proof that counts here: <code>invoices</code> answered{' '}
+                  <code>CHART_FAILED</code> while <code>users</code> returned
+                  rows, and after one <code>grit upgrade</code> both return rows.
+                  Two lines added, in the right place, builds clean, and a second
+                  upgrade changes nothing.
+                </p>
+              </div>
+            </div>
+
             {/* v3.643.2 */}
             <div className="mb-12" id="v3.643.2">
               <div className="flex items-center gap-3 mb-4">

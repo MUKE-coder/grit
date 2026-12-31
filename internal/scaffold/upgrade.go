@@ -1105,6 +1105,21 @@ func Upgrade(uOpts UpgradeOptions) error {
 		fmt.Printf("  ⚠ fixing the sequence counter's first use: %v\n", err)
 	}
 
+	// Every resource the stats dashboard knows about, registered with the
+	// chart builder too (grit#348). The generator injected one of the two
+	// files for three releases, so a generated resource had working stat tiles
+	// and an Insights panel answering CHART_FAILED.
+	//
+	// Its own pass rather than a check folded into a repair that already edits
+	// internal/services, because such a check runs behind that repair's gate
+	// and the projects carrying this gap have run every earlier repair
+	// already. Last of the services repairs: it reads what is in
+	// resource_stats_dispatch.go, so anything that adds a case there should
+	// have done so by now.
+	if err := repairChartDispatch(root, opts); err != nil {
+		fmt.Printf("  ⚠ registering generated resources with the chart builder: %v\n", err)
+	}
+
 	// --- Shared package ---
 	if hasShared {
 		spinner.Printf("  → Updating shared package config...\n")

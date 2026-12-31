@@ -380,6 +380,34 @@ func (g *Generator) injectAll(names Names) error {
 		}
 	}
 
+	// 5c-ii. The same case, in the chart service (grit#348).
+	//
+	// This is a SECOND injection and not a second beneficiary of the one
+	// above. chart_dispatch.go carries the same marker name and its own doc
+	// comment used to claim that "the chart service shares the v3.31.44 marker
+	// so one generator injection covers both", which is not how injectBefore
+	// works: one call, one file. So every resource generated since the chart
+	// builder was split off had working stat tiles and a dead Insights panel,
+	// answering CHART_FAILED, and the comment is the reason nobody looked.
+	//
+	// Its own fileExists gate and its own warning, because a project can have
+	// one file and not the other: the chart builder arrived three releases
+	// after the stats service.
+	chartFile := filepath.Join(apiRoot, "internal", "services", "chart_dispatch.go")
+	if fileExists(chartFile) {
+		chartCase := fmt.Sprintf(`	case %q:
+		return reflectiveChart(db, &models.%s{}, params)
+`,
+			names.Plural,
+			names.Pascal,
+		)
+		if err := injectBefore(chartFile, "// grit:resource-stats:dispatch", chartCase); err != nil {
+			fmt.Println("  ⚠ resource-stats:dispatch marker missing in the chart service; the Insights panel for " + names.Plural + " will answer CHART_FAILED. Add `// grit:resource-stats:dispatch` to services/chart_dispatch.go inside ComputeChart().")
+		} else {
+			fmt.Println("  ✓ Injected chart dispatch case")
+		}
+	}
+
 	// 5d. Register the resource's permissions in the authz catalog, so a new
 	// resource is immediately grantable in the roles UI instead of needing a
 	// hand-edit. The block goes into generatedModules(), which exists purely to

@@ -23,6 +23,23 @@ Also worth knowing:
 ---
 
 
+## v3.644.0 - December 31, 2026
+
+### A comment that was not true, and the dead panel behind it
+
+Every resource generated since the chart builder was split off had working stat tiles and an Insights panel that answered `CHART_FAILED`. `grit generate resource` injected a case into `services/resource_stats_dispatch.go` and never into `services/chart_dispatch.go`, so the sparkline worked and the chart did not (grit#348).
+
+The reason nobody looked is the part worth reading. `chart_dispatch.go` carries the same marker name, and its own doc comment said so: "the chart service shares the v3.31.44 marker so one generator injection covers both". That sentence is false. `injectBefore` takes one path and writes one file, so a shared marker name buys nothing at all. A comment asserting a behaviour the code does not have is worse than no comment, because it answers the question before anybody asks it.
+
+So there are two injections now, each with its own existence check and its own warning, and the generator prints three dispatch lines where it used to print two. Removal already took both out, which is the asymmetry that was visible the whole time if anybody had compared the two outputs.
+
+The other half is the one that reaches projects that already exist, because a new injection only helps resources generated after it. `grit upgrade` now reads the cases in the resource-stats switch and writes the missing ones into the chart switch. That switch is the *record* of what was generated: there is no manifest entry or lockfile naming a project's resources, and that injection is the one that always worked, so every generated resource left a case there. It matches the case as a two-line pair rather than on `case "x":` alone, because both files contain other switches, and it reads only the span between `ComputeChart` and the marker when deciding what is already registered, so a preset arm named `group_by` cannot answer for a resource.
+
+The guard that was missing: one test reads `inject.go` and `remove.go` together and fails when the two name different dispatch files. A test per side was green throughout, which is exactly why this lasted three releases.
+
+Measured on a real project before and after, which is the only proof that counts here: `invoices` answered `CHART_FAILED` while `users` returned rows, and after one `grit upgrade` both return rows. Two lines added, in the right place, builds clean, and a second upgrade changes nothing.
+
+
 ## v3.643.2 - December 31, 2026
 
 ### The finding behind the finding

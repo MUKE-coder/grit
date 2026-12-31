@@ -5,14 +5,18 @@ package scaffold
 // What gets generated:
 //   - services/chart_dispatch.go -- reflective helper with 4 presets
 //     (count_over_time, group_by, sum_over_time, avg_over_time) and
-//     a per-resource dispatch switch sharing the
-//     // grit:resource-stats:dispatch marker with v3.31.44.
+//     a per-resource dispatch switch below the same marker name the
+//     resource-stats service uses (v3.31.44).
 //   - handlers/chart.go -- the admin endpoint at
 //     GET /api/admin/dashboard/chart/:resource.
 //
-// Reuses the same marker as resource-stats (v3.31.44) so a single
-// `grit generate` injection wires both the v3.31.44 sparkline + the
-// v3.31.47 chart presets for a new resource.
+// The marker NAME is shared with resource-stats and the injection is not.
+// This header used to say a single `grit generate` injection wired both, and
+// it was wrong for three releases: injectBefore takes one path and writes one
+// file, so a shared marker name buys nothing. Every resource generated in that
+// time had working stat tiles and an Insights panel answering CHART_FAILED
+// (grit#348). internal/generate injects into both files now, and
+// repairChartDispatch backfills the projects that already have the gap.
 
 import (
 	"fmt"
@@ -91,8 +95,12 @@ type ChartParams struct {
 
 // ComputeChart dispatches to the right model based on resourceName.
 // Same pattern as ComputeResourceStats -- adding a resource means
-// adding a case below the marker. The chart service shares the
-// v3.31.44 marker so one generator injection covers both.
+// adding a case below the marker. The marker NAME is the same one
+// that service uses; the injection is a separate one. grit generate
+// resource writes a case into both files, and grit remove resource
+// takes both out again. Until v3.644.0 only the stats file was
+// written, so a generated resource had stat tiles and no chart
+// (grit#348).
 func ComputeChart(db *gorm.DB, resourceName string, params ChartParams) (*ChartResult, error) {
 	switch resourceName {
 	case "users":
