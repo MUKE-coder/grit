@@ -67,6 +67,13 @@ export default function HirePage() {
                 </Link>
               </Button>
             </div>
+            <p className="mt-6 text-sm text-muted-foreground">
+              Deciding whether to build at all?{' '}
+              <Link href="/business-case" className="text-accent hover:underline">
+                The business case
+              </Link>{' '}
+              sets out what this replaces, what it costs to be wrong, and what we do not do.
+            </p>
           </div>
         </div>
       </section>

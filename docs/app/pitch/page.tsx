@@ -249,6 +249,13 @@ export default function PitchPage() {
                 Why Grit exists
               </Link>
             </div>
+            <p className="mt-6 text-sm text-muted-foreground">
+              Making the case to a client rather than to yourself?{' '}
+              <Link href="/business-case" className="text-accent hover:underline">
+                The business case
+              </Link>{' '}
+              is the same argument without a command in it.
+            </p>
           </FadeIn>
         </div>
       </section>

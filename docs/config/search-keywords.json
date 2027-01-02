@@ -621,5 +621,10 @@
     "keywords": "pocketbase vs alternative sqlite single binary backend baas admin hooks realtime",
     "section": "Comparisons",
     "title": "Grit and PocketBase"
+  },
+  "/business-case": {
+    "keywords": "business case pitch client company board excel spreadsheet manual books legacy php laravel rewrite replace migrate strangler security audit compliance cost roi proposal pilot two weeks decision makers non technical buyer",
+    "section": "Grit",
+    "title": "The business case for Grit"
   }
 }

@@ -53,6 +53,14 @@ export default function ProblemsPage() {
           </Link>
           .
         </p>
+        <p className="mt-4 leading-relaxed text-muted-foreground">
+          Putting this in front of a client rather than a developer?{' '}
+          <Link href="/business-case" className="text-accent hover:underline">
+            The business case
+          </Link>{' '}
+          answers the fourteen in their vocabulary, with the measured numbers and a list of what
+          Grit does not do.
+        </p>
 
         <section className="mt-12">
           <h2 className="font-mono text-xs uppercase tracking-widest text-muted-foreground">

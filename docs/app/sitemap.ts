@@ -56,6 +56,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '/showcase', priority: 0.8, changeFrequency: 'monthly' as const },
     { path: '/donate', priority: 0.7, changeFrequency: 'monthly' as const },
     { path: '/pitch', priority: 0.8, changeFrequency: 'monthly' as const },
+    { path: '/business-case', priority: 0.8, changeFrequency: 'monthly' as const },
     { path: '/talk', priority: 0.7, changeFrequency: 'yearly' as const },
     { path: '/problems', priority: 0.8, changeFrequency: 'monthly' as const },
     // One per problem, from the same config the pages render from, so a new

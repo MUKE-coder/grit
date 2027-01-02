@@ -2388,6 +2388,12 @@
     "keywords": "blueprint install run clone support tickets helpdesk sla assignment canned replies inbox"
   },
   {
+    "title": "The business case for Grit",
+    "href": "/business-case",
+    "section": "Grit",
+    "keywords": "business case pitch client company board excel spreadsheet manual books legacy php laravel rewrite replace migrate strangler security audit compliance cost roi proposal pilot two weeks decision makers non technical buyer"
+  },
+  {
     "title": "Grid Data Entry (Bulk Create)",
     "href": "/docs/admin/datatable#grid-data-entry",
     "section": "Admin Panel",
