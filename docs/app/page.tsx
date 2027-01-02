@@ -541,10 +541,18 @@ export default function HomePage() {
               wrote.
             </p>
 
-            {/* The three questions a team asks before adopting something,
+            {/* The four questions a team asks before adopting something,
                 and the answers, at the bottom where they are looking for
-                them rather than buried in the docs tree (grit#246). */}
+                them rather than buried in the docs tree (grit#246).
+
+                The business case is first because it is the earliest of the
+                four and the only one a developer cannot answer alone: the
+                person who approves the spend is not reading a landing page. */}
             <p className="mt-10 text-[14px] leading-[1.7] text-fg-muted">
+              <Link href="/business-case" className="g-link">
+                Making the case internally
+              </Link>
+              {' · '}
               <Link href="/roadmap" className="g-link">
                 What is next
               </Link>

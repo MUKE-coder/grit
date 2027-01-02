@@ -6,6 +6,17 @@ import { SiteHeader } from '@/components/site-header'
 import { Button, ButtonArrow } from '@/components/grit/button'
 import { Section, SectionHeader, Highlight } from '@/components/grit/section'
 import { Reveal } from '@/components/grit/reveal'
+import {
+  Shot,
+  CopiesVersusRecord,
+  StranglerDiagram,
+  DefenceStack,
+  ThroughputChart,
+  LatencyChart,
+  ChartLegend,
+  StatBand,
+  type Scenario,
+} from '@/components/business-case/art'
 import { GRIT_VERSION } from '@/config/site'
 
 export const metadata: Metadata = {
@@ -106,49 +117,12 @@ const QUESTIONS: { q: string; a: string }[] = [
  * imported because this page states them in a business vocabulary and rounds
  * nothing: if the source changes, change these and say so.
  */
-const SCENARIOS: {
-  label: string
-  short: string
-  rival: number
-  grit: number
-  ratio: string
-  medians: string
-}[] = [
-  {
-    label: 'Read one record by id',
-    short: 'Read one record',
-    rival: 275,
-    grit: 7167,
-    ratio: '26.06x',
-    medians: '68.8 ms to 5.2 ms',
-  },
-  {
-    label: 'Write a record',
-    short: 'Write a record',
-    rival: 318,
-    grit: 4497,
-    ratio: '14.14x',
-    medians: '23.9 ms to 8.0 ms',
-  },
-  {
-    label: 'Filtered, paginated list',
-    short: 'Filtered list page',
-    rival: 220,
-    grit: 1130,
-    ratio: '5.14x',
-    medians: '71.7 ms to 37.6 ms',
-  },
-  {
-    label: 'Mixed read and write',
-    short: 'Mixed traffic',
-    rival: 210,
-    grit: 1180,
-    ratio: '5.62x',
-    medians: '78.7 ms to 34.7 ms',
-  },
+const SCENARIOS: Scenario[] = [
+  { label: 'Read one record by id', short: 'Read one record', rival: 275, grit: 7167, ratio: '26.06x', rivalMs: 68.8, gritMs: 5.2 },
+  { label: 'Write a record', short: 'Write a record', rival: 318, grit: 4497, ratio: '14.14x', rivalMs: 23.9, gritMs: 8.0 },
+  { label: 'Filtered, paginated list', short: 'Filtered list page', rival: 220, grit: 1130, ratio: '5.14x', rivalMs: 71.7, gritMs: 37.6 },
+  { label: 'Mixed read and write', short: 'Mixed traffic', rival: 210, grit: 1180, ratio: '5.62x', rivalMs: 78.7, gritMs: 34.7 },
 ]
-
-const PEAK = Math.max(...SCENARIOS.map((s) => s.grit))
 
 /** What the numbers do not say. The honest half, and it stays. */
 const CAVEATS: string[] = [
@@ -159,19 +133,30 @@ const CAVEATS: string[] = [
 ]
 
 /** The measured counts. Each was taken on the version in the footer. */
-const MEASURED: { figure: string; body: string }[] = [
+const MEASURED: { figure: string; body: string; token: string }[] = [
   {
     figure: '2,663',
     body: 'automated tests over the code generator and the command line tool, across 641 files. They run with race detection on every change.',
+    token: '--flow-accent',
   },
   {
     figure: '912',
     body: 'tests are written into your project itself, across 142 files, covering permissions, concurrency, money, files and background work. They are yours, and they run on your build.',
+    token: '--flow-blue',
   },
   {
     figure: '45',
     body: 'checks in the offline project audit, covering the security and configuration mistakes that produce no error at all until they matter.',
+    token: '--flow-green',
   },
+]
+
+/** The band under the hero. Four measured figures, four flow colours. */
+const HERO_STATS: { figure: string; label: string; token: string }[] = [
+  { figure: '45', label: 'security and configuration checks your own project runs, offline, in your build', token: '--flow-green' },
+  { figure: '912', label: 'tests written into your project on the day it is generated', token: '--flow-blue' },
+  { figure: '5', label: 'scanners over a freshly generated project every night, across two vulnerability databases', token: '--flow-violet' },
+  { figure: '1', label: 'security advisory published against our own code, by us', token: '--flow-amber' },
 ]
 
 const CLAIMS: { claim: string; backing: React.ReactNode }[] = [
@@ -240,41 +225,6 @@ function Eyebrow({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * A bar pair. Grit carries the accent, the rival is one neutral grey, and the
- * value sits in a column of its own rather than inside the bar: at 275 against
- * 7,167 the rival's bar is four percent wide and a label inside it is unreadable.
- */
-function BarPair({ scenario }: { scenario: (typeof SCENARIOS)[number] }) {
-  const rows = [
-    { width: (scenario.grit / PEAK) * 100, value: scenario.grit, grit: true },
-    { width: (scenario.rival / PEAK) * 100, value: scenario.rival, grit: false },
-  ]
-  return (
-    <div className="grid items-center gap-2 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4">
-      <div className="text-body-sm text-fg">{scenario.short}</div>
-      <div className="flex flex-col gap-2">
-        {rows.map((row) => (
-          <div
-            key={row.grit ? 'grit' : 'rival'}
-            className="grid grid-cols-[minmax(0,1fr)_56px] items-center gap-3"
-          >
-            <div
-              className={`h-[22px] min-w-[3px] rounded-sm ${
-                row.grit ? 'bg-chart-grit' : 'bg-chart-rival'
-              }`}
-              style={{ width: `${row.width}%` }}
-            />
-            <span className="text-right font-mono text-[12px] tabular-nums text-fg-muted">
-              {row.value.toLocaleString('en-GB')}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-/**
  * A wide table. overflow-x-auto, never hidden: with hidden, the last two
  * columns of the benchmark table are cut off at 375px with nothing to show
  * for it and no way to reach them.
@@ -336,6 +286,28 @@ export default function BusinessCasePage() {
               is the one to read instead.
             </p>
           </div>
+
+          {/* The most convincing thing on a page shown to a buyer is the real
+              product, so it goes near the top, full width, and it is a
+              screenshot of a generated project rather than a drawing of one.
+              Full width rather than beside the headline because at half the
+              column the tiles and the chart labels are too small to read,
+              and an illegible product shot argues nothing. */}
+          <Reveal delay={80}>
+            <div className="mt-14">
+              <Shot
+                priority
+                src="/images/themes/midnight.png"
+                alt="The generated administrative dashboard: four statistic tiles, an activity chart over seven days, a severity breakdown and a list of recent sign-in events"
+                label="localhost:3001/dashboard"
+                caption="A screenshot of a project Grit generated, on the day it was generated. Nothing here was assembled by hand, and it is not a mockup or a design for one."
+              />
+            </div>
+          </Reveal>
+
+          <div className="mt-14">
+            <StatBand items={HERO_STATS} />
+          </div>
         </Section>
 
         {/* ═══ THE TWO SITUATIONS ═══ */}
@@ -394,7 +366,11 @@ export default function BusinessCasePage() {
             lead="The honest version of this argument does not start with speed."
           />
 
-          <div className="mt-12 max-w-[68ch]">
+          <div className="mt-12">
+            <CopiesVersusRecord />
+          </div>
+
+          <div className="mt-14 max-w-[68ch]">
             <h3 className="text-h3 text-fg">What is actually wrong, in order of cost</h3>
             <p className="mt-3 text-body text-fg-muted">
               A spreadsheet is a very good tool. It is a bad system of record, and the difference
@@ -454,6 +430,15 @@ export default function BusinessCasePage() {
                 duplicating them.
               </p>
             </div>
+          </div>
+
+          <div className="mt-10">
+            <Shot
+              src="/images/admin/table.png"
+              alt="A generated administrative table with search, column filters, sorting, row selection and pagination"
+              label="localhost:3001/users"
+              caption="What the spreadsheet becomes: the same rows, with search, filters, sorting and permissions, generated from the same description as the database."
+            />
           </div>
 
           <h3 className="mt-14 text-h3 text-fg">
@@ -534,6 +519,10 @@ export default function BusinessCasePage() {
             </div>
           </div>
 
+          <div className="mt-8">
+            <StranglerDiagram />
+          </div>
+
           <div className="mt-14 max-w-[68ch]">
             <h3 className="text-h3 text-fg">On performance, with the caveats</h3>
             <p className="mt-3 text-body text-fg-muted">
@@ -549,26 +538,14 @@ export default function BusinessCasePage() {
           </div>
 
           <div className="mt-8 rounded-2xl border border-border bg-surface-1 p-6 md:p-8">
-            <h4 className="text-h4 text-fg">Requests per second, same hardware, same database</h4>
-            <p className="mt-1.5 text-caption text-fg-subtle">
-              Higher is better. Four scenarios against an identical Postgres instance.
-            </p>
+            <ThroughputChart scenarios={SCENARIOS} />
 
-            <div className="mt-6 flex flex-col gap-5">
-              {SCENARIOS.map((scenario) => (
-                <BarPair key={scenario.label} scenario={scenario} />
-              ))}
+            <div className="mt-10 border-t border-border pt-8">
+              <LatencyChart scenarios={SCENARIOS} />
             </div>
 
-            <div className="mt-6 flex flex-wrap gap-5 text-body-sm text-fg-muted">
-              <span className="inline-flex items-center gap-2">
-                <i aria-hidden="true" className="h-2.5 w-2.5 rounded-sm bg-chart-grit" />
-                Grit, Go with Gin and GORM
-              </span>
-              <span className="inline-flex items-center gap-2">
-                <i aria-hidden="true" className="h-2.5 w-2.5 rounded-sm bg-chart-rival" />
-                Laravel 13, PHP 8.4
-              </span>
+            <div className="mt-8">
+              <ChartLegend />
             </div>
 
             <hr className="my-7 border-0 border-t border-border" />
@@ -580,7 +557,6 @@ export default function BusinessCasePage() {
                   <th className={TH}>Laravel</th>
                   <th className={TH}>Grit</th>
                   <th className={TH}>Ratio</th>
-                  <th className={TH}>Median response</th>
                 </tr>
               </thead>
               <tbody>
@@ -594,7 +570,6 @@ export default function BusinessCasePage() {
                       {s.grit.toLocaleString('en-GB')} req/s
                     </td>
                     <td className={`${TD} font-mono tabular-nums text-accent`}>{s.ratio}</td>
-                    <td className={`${TD} font-mono tabular-nums text-fg-muted`}>{s.medians}</td>
                   </tr>
                 ))}
               </tbody>
@@ -683,6 +658,38 @@ export default function BusinessCasePage() {
             </div>
           </div>
 
+          <div className="mt-8">
+            <DefenceStack />
+          </div>
+
+          <div className="mt-10 grid items-center gap-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+            <Reveal>
+              <Shot
+                src="/images/system/audit.png"
+                alt="The audit log screen, showing a chain integrity check that has found a modified row and names the first bad entry"
+                label="localhost:3001/system/audit"
+                caption="The chain integrity check, in a generated project, having found a row that was altered. It names the first bad entry and says that everything before it is still trustworthy."
+              />
+            </Reveal>
+            <div>
+              <Eyebrow>WHY THIS SCREEN MATTERS</Eyebrow>
+              <h4 className="text-h3 text-fg">
+                An audit log you can <Highlight>prove was not edited</Highlight>
+              </h4>
+              <p className="mt-4 text-body text-fg-muted">
+                Most systems have a history table, and a history table is only as honest as whoever
+                has database access. Here each entry carries a hash of the one before it, so
+                removing or changing a row breaks the chain and the check says which entry broke
+                it.
+              </p>
+              <p className="mt-3 text-body text-fg-muted">
+                That is the difference between telling an auditor what happened and showing them.
+                The screenshot above is the failure case on purpose: a log that cannot report
+                tampering is not evidence of anything.
+              </p>
+            </div>
+          </div>
+
           <h3 className="mt-14 text-h3 text-fg">How we know it is true, rather than claimed</h3>
           <div className="mt-6 grid gap-4 md:grid-cols-3">
             {[
@@ -768,8 +775,16 @@ export default function BusinessCasePage() {
           <div className="mt-10 grid gap-4 md:grid-cols-3">
             {MEASURED.map((item, i) => (
               <Reveal key={item.figure} delay={i * 60}>
-                <div className="h-full rounded-xl border border-border p-6">
-                  <div className="text-[44px] font-medium leading-none tracking-[-0.04em] tabular-nums text-fg">
+                <div className="relative h-full overflow-hidden rounded-xl border border-border p-6">
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-0 h-full w-[3px]"
+                    style={{ background: `var(${item.token})` }}
+                  />
+                  <div
+                    className="text-[44px] font-medium leading-none tracking-[-0.04em] tabular-nums"
+                    style={{ color: `var(${item.token})` }}
+                  >
                     {item.figure}
                   </div>
                   <p className="mt-4 text-body-sm text-fg-muted">{item.body}</p>
@@ -843,8 +858,9 @@ export default function BusinessCasePage() {
             that generates the most email.
           </p>
 
-          <div className="mt-8 flex flex-col gap-5">
-            <div className="g-card">
+          {/* Side by side from md, so the two weeks read as a sequence. */}
+          <div className="mt-8 grid items-start gap-5 md:grid-cols-2">
+            <div className="g-card h-full">
               <span className="font-mono text-[12px] tracking-[0.08em] text-accent">WEEK ONE</span>
               <h3 className="text-h3 text-fg">
                 That process, running, with your real data in it
@@ -867,7 +883,7 @@ export default function BusinessCasePage() {
               </ul>
             </div>
 
-            <div className="g-card">
+            <div className="g-card h-full">
               <span className="font-mono text-[12px] tracking-[0.08em] text-accent">WEEK TWO</span>
               <h3 className="text-h3 text-fg">Your own people using it, and an honest report</h3>
               <ul className="mt-2 flex flex-col gap-2.5">

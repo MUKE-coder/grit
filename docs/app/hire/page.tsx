@@ -271,6 +271,9 @@ export default function HirePage() {
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-muted-foreground/50">
           <span>Grit Framework: Describe your data. Get the whole app.</span>
           <div className="flex items-center gap-4">
+            <Link href="/business-case" className="hover:text-foreground transition-colors">
+              The business case
+            </Link>
             <Link href="/docs" className="hover:text-foreground transition-colors">
               Docs
             </Link>
